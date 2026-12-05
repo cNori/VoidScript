@@ -67,7 +67,7 @@ valuetype* = `const int | const bool | const float | const enum | reg`
 | **xor** 		| out reg 			| in valuetype 	| in valuetype 						| Bitwise XOR 																											|
 | **lshift** 	| out reg 			| in valuetype 	| in valuetype 						| Logical left shift 																									|
 | **rshift** 	| out reg 			| in valuetype 	| in valuetype 						| Logical right shift 																									|
-| **yield** 	| — 				| — 			| — 								| No-op; wastes one CPU cycle if executed else it can be used to optimize a function 									|
+| **yield** 	| — 				| — 			| — 								| wastes one CPU cycle if executed also used in async depends on host implementation 									|
 | **ret** 		| — 				| — 			| — 								| Return from node/function 																							|
 | **call** 		| in node \| event 	| args... 		| — 								| Call node or event; all args must be specified; use `_` to discard outputs 											|
 

@@ -67,9 +67,12 @@ valuetype* = `const int | const bool | const float | const enum | reg`
 | **xor** 		| out reg 			| in valuetype 	| in valuetype 						| Bitwise XOR 																											|
 | **lshift** 	| out reg 			| in valuetype 	| in valuetype 						| Logical left shift 																									|
 | **rshift** 	| out reg 			| in valuetype 	| in valuetype 						| Logical right shift 																									|
-| **yield** 	| — 				| — 			| — 								| wastes one CPU cycle if executed also used in async depends on host implementation 									|
+| **yield** 	| — 				| — 			| — 								| Yields execution according to the current execution context. </br>**Synchronous:** emits a no-operation; execution continues immediately. </br>**Asynchronous:** uses the host-provided yield implementation, if available; otherwise behaves as a synchronous no-operation.</br> Takes no operands and produces no value.</br> Does not guarantee a particular delay or number of CPU cycles. 									|
 | **ret** 		| — 				| — 			| — 								| Return from node/function 																							|
 | **call** 		| in node \| event 	| args... 		| — 								| Call node or event; all args must be specified; use `_` to discard outputs 											|
+
+
+
 
 ## Void Script Format
 

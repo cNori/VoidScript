@@ -1,0 +1,28 @@
+﻿{
+	"Name": "VoidScript",
+	"Version": "0.0.1",
+	"Company": "",
+	"Copyright": "",
+	"GameTarget": "VoidScriptTarget",
+	"EditorTarget": "VoidScriptEditorTarget",
+	"References": [
+		{
+			"Name": "$(EnginePath)/Flax.flaxproj"
+		}
+	],
+	"DefaultScene": null,
+	"DefaultSceneSpawn": {
+		"Position": {
+			"X": 0.0,
+			"Y": 0.0,
+			"Z": 0.0
+		},
+		"Direction": {
+			"X": 0.0,
+			"Y": 0.0,
+			"Z": 0.0
+		}
+	},
+	"MinEngineVersion": "1.13",
+	"EngineNickname": null
+}

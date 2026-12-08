@@ -1,6 +1,8 @@
 # VoidScript Language Specification
 
-Version: 0.1
+Version: 0.3
+
+Parameter, literal-storage and graph-ownership clarification: 2026-12-07.
 
 ## Overview
 
@@ -40,10 +42,10 @@ valuetype* = `const int | const bool | const float | const enum | reg`
 | **load** 		| out reg 			| in var 		| — 								| Load variable into register; may be optimized to move or discarded 													|
 | **store** 	| in reg 			| out var 		| — 								| Store register into variable; may be optimized to move or discarded 													|
 | **move** 		| out reg 			| in valuetype 	| — 								| Move value; discarded if source and destination are the same register 												|
-| **copy** 		| in reg 			| in reg 		| in valuetype 						| Copy memory A[0..arg3] → B[0..arg3]; unsafe and unchecked 															|
-| **fill** 		| in reg 			| in valuetype 	| - 								| Fill memory A[0..arg2]; unsafe and unchecked 																			|
-| **new** 		| in reg 			| in valuetype 	| — 								| Allocate memory blob A[arg1]; size in QWORDs; leaks if not tracked 													|
-| **free** 		| in reg 			| in valuetype 	| — 								| Free memory blob A[arg1]; size in QWORDs; leaks if not tracked 														|
+| **copy** | in source | in destination | in byteCount | Copies byteCount bytes from source to destination (VASM source-first order; C memcpy semantics). |
+| **fill** | in address reg | in value_type | — | Fill the valid address from a typed payload. Its size is known at compile time; repeated-byte payloads can use C memset. |
+| **new** | in reg | in value_type | — | Allocate sizeof(value_type) bytes using C malloc; store the numeric address in the register. |
+| **free** | in address reg | in value_type | — | Release the allocation using C free; value_type supplies its compile-time object layout. |
 | **cast** 		| in reg 			| out reg 		| — 								| Type-safe cast 																										|
 | **rcast** 	| in reg 			| out reg 		| — 								| Reinterpret (bitwise) cast 																							|
 | **min** 		| out reg 			| in valuetype 	| in valuetype 						| Minimum 																												|
@@ -81,89 +83,315 @@ A VoidScript program is composed of:
 - graphs
 - enums
 - structs
+- interfaces
 
 ### Library
 
 A library is a collection of static functions and global variables.
-
-```
-library <Name> <: BaseLibrary>
-{
-    asm ...
-    macro ...
-    node ...
-    event ...
-}
-```
-
 Libraries may contain:
 - asm nodes (Void Assembly blocks)
 - macro nodes (macros)
 - node nodes (functions)
 - event nodes (function pointers)
-- `<type> <name> = <default>` global variables
+- global variables
 
 ### Graph
 
-A graph is a collection of functions and variables.
+A graph is a reference-counted shared object containing functions and variables.
+It is **not** an ordinary struct value. A variable of type `GraphName` normally
+stores an owning handle to an instance, rather than a copy of that instance's data.
 
-Graphs are reference-counted shared objects.  
-A graph is not copied unless `<Name>.Copy(graph)` is called.
+Graphs must implement `Make`, `Copy` and `Destroy`. Graphs may contain asm nodes,
+macros, normal nodes, events and variables. Object copying uses an explicit
+`<Name>.Copy(graph)` operation; its implementation determines the copy behavior.
+Copying a handle is not that operation.
 
-Graphs must implement:
-- Make
-- Copy
-- Destroy
+#### Owning graph handles
 
-Graphs support a special keyword `softref` when used as a variable; a softref does not keep a hard reference to another graph.
+Ordinary graph handles participate in reference counting by default:
 
+```text
+GraphName owned;
 ```
-graph <Name> <: interface>
+
+- Creating another owning handle to a live graph retains the same instance.
+- Copying an owning handle increments the owning reference count; it does not
+  clone the graph's fields or call the graph's `Copy` node.
+- Releasing an owning handle releases its contribution to that count.
+- Replacing an owning handle must retain the new referent and release the old
+  one with a valid lifetime throughout the operation, including self-assignment.
+- `const` does not suppress retention or release. A readonly owning handle is
+  still an owner and still keeps its referent alive.
+
+The graph's lifetime follows its owning references. Reference counting alone
+does not collect owning cycles; non-owning links are explicit, not inferred.
+Automatic lowering of ownership operations remains implementation work; this
+section specifies their required meaning rather than claiming it is complete.
+
+#### Graph fields and soft references
+
+Fields in graphs, structs and libraries may explicitly opt out of ownership:
+
+```text
+GraphName owned;
+softref GraphName borrowed;
+```
+
+`softref` belongs to the field declaration, not to the graph instance globally.
+Creating, copying or assigning a soft-reference field does not increment the
+referent's owning count. Releasing or overwriting that field does not decrement
+the owning count either: it never acquired an owning reference. Other normal
+handles to the same graph retain their ownership behavior.
+
+Copying a containing struct must preserve each field's policy: owning graph
+fields retain their referents, while soft-reference fields remain non-owning.
+Library fields have the same owning/non-owning distinction; being global does
+not make a field implicitly soft. A soft reference does not keep a graph alive,
+prevent its destruction or call `Copy` to produce another object.
+
+The specified field syntax is `softref GraphName name;`. It is graph-specific:
+it does not make structs, enums or scalars reference-counted. The old
+`<GraphName>& name` spelling is not soft-reference syntax.
+
+Soft references must support lifetime queries even after their referent is
+destroyed; a raw pointer null check is insufficient. The concrete control-block,
+identity/generation or invalidation mechanism remains a runtime implementation
+choice. Any clearing policy must preserve enough state for the graph validity
+contract below; it must not confuse a destroyed instance with a never-set handle.
+
+#### Standard graph validity queries
+
+The standard graph API must provide `Graph.IsValid(value)` and
+`Graph.IsDestroyed(value)`. These names denote typed operations over graph
+handles, not new ASM instructions or arbitrary pointer probes. The generic graph input accepts concrete graph handles while retaining their concrete type identity.
+
+| Handle state | `Graph.IsValid` | `Graph.IsDestroyed` |
+|---|---|---|
+| Empty/never assigned | `false` | `false` |
+| Refers to a live graph instance | `true` | `false` |
+| Identifies a graph instance whose lifetime has ended | `false` | `true` |
+
+`IsDestroyed` is not simply `bool.Not(IsValid(value))`: an empty handle has never
+identified a destroyed instance. Destroyed handle identity must not become valid
+again if the allocator reuses the same object address for a different graph.
+
+The operations inspect runtime-owned lifetime information. They must not
+dereference released graph storage, call a node on the dead instance, or rely on
+a user-defined field such as `alive`. The check itself must work on invalid
+referents; dispatch therefore cannot require invoking a method through the
+referent. A function named `Destroy` alone is not evidence that the runtime has
+performed a lifetime transition; runtime lifecycle handling owns that state.
+
+Both queries are readonly and have no lifetime side effects. They do not retain,
+release, resurrect, copy graph state or convert a soft handle into an owning one.
+They are applicable to owning handles and soft-reference fields. Bindings must
+read a valid handle slot without creating a temporary owning copy just to ask
+whether the referent is alive.
+
+A validity result describes the state observed by the query. It does not by
+itself guarantee lifetime for a subsequent use across another thread, an async
+suspension or another destruction point. Access must still satisfy the graph
+ownership/borrowing rules; any atomic validate-and-retain operation needs its
+own specified contract.
+
+**Implementation status:** the core script implements Graph.IsValid using the
+readonly runtime-owned Graph.RefCount metadata operand. The interpreter requires
+an explicit InterpreterHost.GraphRefCount provider. GraphLifetime supplies
+generation-tagged identities, retain/release, destruction and safe stale-handle
+queries. Its host must serialize access and keep the service alive while handles
+can be queried. No dead payload is dereferenced. Hosts using raw addresses are
+not silently converted to tracked handles. Automatic source-level owning/softref
+lifetime insertion and the source Graph.IsDestroyed binding remain pending.
+
+#### Generic categories and reflection
+
+Lowercase graph, interface, struct and enum in type position are category
+constraints. A concrete type matches only its own category and compatible array
+shape. Overload lookup prefers concrete signatures, then category signatures,
+then Wildcard. Matching does not erase the concrete symbol identity or supply
+an unknown aggregate layout. Generic output/mutable reference execution still
+requires concrete specialization; category matching is not a writable cast.
+
+Reflection must preserve that concrete identity, including through Wildcard.
+The intended VEReflect.GetType(value) operation returns type metadata rather
+than reinterpreting payload memory. Metadata for editor parameter drawing must
+include type/category, shape, flow, const/reference flags, defaults and source
+attributes. Attributes remain universal host-interpreted metadata, not a closed
+compiler list of editor controls. Runtime construction requires a resolved
+layout, an available constructor and host permission for the type/operation.
+The runtime Wildcard owning value and static any.Type specialization are described below.
+VEReflect.GetType, runtime dispatch and arbitrary reflected construction are not implemented yet.
+Current SymbolId values are compilation-local, not serialized stable type IDs.
+
+#### Wildcard values and dependent types
+
+Both `wildcard` and `Wildcard` spell the same language type. A Wildcard parameter
+retains the actual input type rather than erasing its identity to a scalar.
+
+`any.Type` refers to the type carried by parameter `any`. For a statically known
+argument the compiler generates a typed declaration, substituting that type in
+the signature and dependent references. For example:
+
+```text
+asm Identity(in const wildcard any, out any.Type value) pure
 {
-    asm ...
-    macro ...
-    node ...
-    event ...
-    node Make() {}
-    node Copy(in <Name>) {}
-    node Destroy() {}
+    load r0, any;
+    store r0, value;
+    ret;
 }
 ```
 
-Graphs may contain:
-- asm nodes
-- macro nodes
-- node nodes
-- event nodes
-- `<type> <name> = <default>` variables
+Calls with int and float produce separate typed variants. A second parameter's
+dependent type is written using its own name, such as `other.Type`; unrelated
+Wildcard pins are not implicitly unified. Bare Wildcard outputs need their own
+connection type. Const, reference, flow and source attributes are preserved.
+Specialization creates a separate compilation declaration and leaves the saved
+source unchanged. Runtime-bound arguments do not become guessed static types.
+
+The runtime representation is an owning `VoidScriptRuntime::WildcardValue`.
+Ordinary scalars, arrays and structs own their contained storage. A value copy
+creates independent storage; moving transfers ownership. Scalar/enum data can
+use trivial copies. Structs with nontrivial storage require type-specific copy
+and destruction hooks (or compiler-confirmed trivial-copy metadata). No managed
+boxing or conversion of the actual payload representation is involved.
+
+A graph-valued Wildcard owns a shared graph reference. Copying retains it and
+releasing drops it. Its `void** DataRef` points to a stable shared graph control
+slot. Explicit destruction clears that slot for every copy. The control remains
+alive while references exist, including after registry slot reuse or shutdown;
+old values cannot start referring to a replacement graph. Non-graph values stay
+valid when their bytes are zero or a contained pointer is nullptr. An unbound
+Wildcard is not a value; a bound graph value is null when its graph is gone.
+
+`wildcard&` borrows the Wildcard container at a call boundary. It does not turn
+the contained value into a soft reference. Readonly access remains separate from
+validity. Type descriptors must outlive the values that use them. Registry access
+remains serialized by the host. This ownership contract does not add memory
+instructions or enable runtime type-dispatch execution in VoidAssembly yet.
+
+`WildcardSpecializer::Generate` and LLMLink `node.specialize` expose generated
+source and a specialization key. Runtime arguments return a runtime-dispatch
+requirement rather than an invented typed function. Automatic runtime dispatch
+and memory forms such as `new r0, any.Type[r1]` still await the revised
+VoidAssembly instruction contract. Substituting that source type is supported;
+validating or executing the new allocation form is not enabled by this change.
+
+
+#### Graph parameters: handles versus references
+
+Node parameters retain the normal `in`/`out`, `const` and `&` syntax. `softref`
+is not a node-parameter modifier, and `&` must never be translated into `softref`
+implicitly. Borrowing a handle slot and storing a non-owning graph handle are
+different operations.
+
+| Input parameter | Local representation | Ownership and access |
+|---|---|---|
+| `in GraphName value` | Local owning handle copy. | Retains the same graph for the invocation; the local handle may be replaced. |
+| `in const GraphName value` | Readonly local owning handle copy. | Still retains the graph; the local handle cannot be replaced. |
+| `in GraphName& value` | Mutable reference to the caller's handle slot. | No independent handle copy or retain/release pair merely for passing it; replacing the handle updates the caller's slot. |
+| `in const GraphName& value` | Readonly reference to the caller's handle slot. | No independent owning copy merely for passing it; the node cannot replace the handle through this reference. |
+
+`in const GraphName` is valid and useful: it retains the graph independently of
+later changes to the caller's handle while prohibiting replacement of its local
+copy. It does not duplicate graph state, and it is not a soft reference.
+
+A borrowed `GraphName&` must refer to a live handle slot for every use. The
+referent must also remain alive while accessed. There is no new owner merely
+because a reference parameter exists. Replacing an owning slot through a mutable
+reference must perform that slot's normal retain/release operations; the absence
+of a parameter copy does not suppress ownership updates caused by assignment.
+
+**Still to define:** binding borrowed parameters to soft-reference fields,
+promoting a soft field into an owning parameter, and retaining/pinning borrowed
+handles across async suspension or external lifetime changes. None may silently
+assume that `&` supplies ownership or that a soft field is still valid. No unchecked
+soft-to-owning conversion or automatic soft-parameter behavior is specified.
+
+#### Graph output parameters
+
+Graph results also require handle semantics rather than copying object data:
+
+| Output parameter | Required distinction |
+|---|---|
+| `out GraphName value` | Owning handle result. Under the current provisional value-output rule, publication transfers/copies the result handle with correct retention, not graph state. |
+| `out GraphName& value` | Mutable reference to an external handle slot; writes affect that slot and must respect its ownership policy. |
+| `out const GraphName& value` | Readonly reference result; valid slot/referent lifetimes are required. General reference-result binding remains incomplete. |
+| `out const GraphName value` | Remains reserved under the ordinary output-const rule until initialization-only output semantics are defined. |
+
+Automatic source-level promotion from `out GraphName` to `out GraphName&` is not
+settled. Backend use of a native reference for transporting an owning value
+result must not silently change its source-level ownership, publication timing
+or aliasing. Completion/async behavior must preserve the result's lifetime.
+
+#### Const access and enforcement status
+
+For the parameter tables above, the minimum defined restriction is on the handle
+slot: `const` prevents replacing that slot through the parameter. Whether it also
+restricts writes to graph members or calls to mutating graph nodes needs a
+separate graph-object constness rule. No deep/global immutability is implied, and
+the spec must not confuse readonly handles with immutable graph objects.
+
+The axes remain separate:
+
+- `softref`: field ownership and reference-count participation.
+- `&`: aliasing/passing mode, never automatic soft ownership.
+- `const`: write access, with graph-member constness still to be completed.
+- `in` / `out`: data flow and binding restrictions.
+
+General automatic graph ownership lowering, soft-reference invalidation,
+reference-result lifetime validation and the async borrowing rules are not yet
+fully implemented. The native interpreter host currently accepts host-supplied
+graph storage; this is not evidence that the full ownership contract is enforced.
 
 ### Interface
 
-An interface is a collection of function declarations without bodies.  
+An interface is a collection of events.  
 Interfaces may only be applied to graphs.
-
-```
-interface <Name>
-{
-    asm ...
-    node ...
-}
-```
 
 ### Struct
 
-A struct is a collection of variables.
+A struct is a value type. Values are copied unless a declaration explicitly uses
+`&`. Struct extension combines the fields of the derived and base declarations:
 
-Structs are copied by default unless passed by reference.
-
+```text
+struct B { int b; }
+struct A : B { float a; }
 ```
-struct <Name>
+
+A's lowered storage contains both `a` and `b`. The source type remains A;
+flattening does not introduce another runtime object. Cycles, unknown/non-struct
+bases and duplicate flattened field names are invalid. Field offsets and padding
+belong to the target backend, not to source-order guesses.
+
+#### Compiler literal storage
+
+The core script declares value APIs over compiler-supplied literal types:
+
+```text
+struct bool : const bool
 {
+    asm Make(out bool value) pure
+    {
+        move r0, false;
+        store r0, value;
+        ret;
+    }
 }
 ```
 
-Structs may contain:
-- `<type> <name> = <default>` variables
+Here `const bool` denotes the known literal representation. `bool` is typedef-like
+in storage: it reuses that representation and adds the type's API. The compiler
+can describe its backing field automatically; no extra wrapper allocation or
+second value is required. A literal-backed struct may define API methods but may
+not add instance fields that would change the aliased representation.
+
+`true` and `false` are readonly literal values. Copying one into writable `bool`
+storage produces a mutable runtime value. Declaring `const bool` can also create
+readonly **runtime** storage: `const` alone never requires compile-time evaluation.
+
+The shared definitions live in [the core script](Content/Standard/Standard.VoidScript).
+Imported core source is editor-readonly but remains available for source/assembly
+inspection and debugging. This is separate from the mutability of program values.
 
 ### Enum
 
@@ -172,32 +400,28 @@ An enum is a collection of constant values.
 Enums are copied by default.  
 Enum values cannot be mixed between types.
 
-```
-enum <Name> : <float | int>
-{
-}
-```
-
 Enums may contain:
-- `<name> = <default>` values
+- values
 
 ## Nodes
 
-Nodes are defined as:
+Nodes format is defined as:
 
 ```
-nodetype <name>(params...) <const> <pure>
+<optional:[Attribute]> <node|event|macro|asm> <name>(<optional:[Attribute]> <in|out> <optional:const> <type><optional:array-shape><optional:&> <paramname><optional: = defaultvalue>, ...) <optional: const> <optional: pure>
 ```
 
 ### const
 
-The `const` modifier restricts a function from writing to:
-- graph variables
-- struct variables
-- global variables
+`const` on a value or parameter makes access through that declaration readonly.
+It does not specify whether storage is a copy or a reference, does not remove
+runtime storage, and does not imply compile-time evaluation. `&` independently
+selects reference semantics; see [parameter flow and storage](#parameter-flow-and-storage).
 
-`const` is currently a programmer hint only.  
-The compiler does not enforce it yet but will emit warnings.
+The trailing function qualifier `const` is a separate restriction: the function
+must not write graph, struct or global state through its execution context.
+Full compiler enforcement of that function-level restriction remains incomplete.
+This implementation limitation does not make parameter `const` an optional hint.
 
 ### pure
 
@@ -221,35 +445,114 @@ The `pure` modifier marks a function as pure:
 
 Recursive functions are not allowed.
 
-VoidScript does not have traditional stack frames due to WASM and Void Assembly constraints.
+VoidScript does not have traditional stack frames due to WASM,GPU targets and VoidScript being non linear scripting lang.
 
 Recursion may only exist in external/native calls.
 
 ### Parameters
 
-Node parameters follow this order:
+Parameter syntax is:
 
-1. direction (`in`, `out`)
-2. optional `const`
-3. type
-4. optional `[]` (array, must be const)
-5. optional `&` (pass by reference)
-6. optional default value (`=`)
+```text
+[attributes] in|out [const] Type[array-shape][&] name [= default]
+```
 
-Arrays are always passed by reference.
+The order is direction, optional `const`, type, optional array shape, optional
+`&`, parameter name, and optional default. Defaults may be declared for inputs
+or outputs; they do not change flow, mutability or passing mode.
 
-The `&` ref modifier is recommended for struct parameters.
+Arrays retain their existing const/reference requirements. The scalar table below
+does not redefine array layout or ownership. Graph-handle ownership and native
+pointer representation are also separate from these parameter access rules; see
+[graph parameters and ownership](#graph-parameters-handles-versus-references).
+
+#### Parameter flow and storage
+
+The three parts of a parameter declaration are independent:
+
+- `in` / `out` describe data flow and constrain which bindings are valid.
+- `const` restricts writes through this parameter.
+- `&` selects an alias to existing storage; without `&`, the parameter is a value.
+
+Using bool as the example, with the same rules applying to other value types:
+
+| Parameter | Meaning inside the node | Caller-visible effect |
+|---|---|---|
+| `in const bool& value` | Readonly reference to the input's storage. | The node cannot write through it. |
+| `in const bool value` | Readonly local copy of the input. It is not a reference. | The caller's value is unaffected. |
+| `in bool value` | Writable local copy of the input. | Local writes do not modify the caller. |
+| `in bool& value` | Writable reference to the caller's storage. | Writes are immediately visible through the alias. |
+| `out const bool& value` | Reference result exposing readonly storage. | Produces a readonly reference, not permission to overwrite its referent. |
+| `out const bool value` | Reserved/rejected ordinary output form in this design revision. | No implicit compile-time interpretation is defined. |
+| `out bool value` | Writable value result; see the provisional copy-back rule below. | Supplies a result to the output connection. |
+| `out bool& value` | Writable output reference to external storage. | Writes update that storage directly. |
+
+Readonly means access through the declaration, not global immutability of the
+underlying object. Other valid mutable aliases may change storage observed by a
+`const T&`. A readonly **copy** has its own storage and does not observe such writes.
+
+#### Copying literals and binding references
+
+`const bool&`, `const bool`, `bool`, and `bool&` mean readonly reference, readonly
+copy, writable copy, and writable reference respectively. Flow direction further
+restricts their use; it does not erase `const` or `&`.
+
+A readonly literal may be copied into a writable value. That does not grant
+write access to the original literal. A mutable `T&` cannot bind to a literal,
+readonly storage or a readonly reference. Any temporary storage used for a
+readonly input reference must have a lifetime valid for the call.
+
+An `out const T&` must refer to storage whose lifetime remains valid for the
+consumer. A node cannot expose a dangling reference to its temporary/local copy.
+Producing the reference binding and writing the referred-to value are different
+operations; `const` forbids the latter through that reference.
+
+`out const T` is normally not a useful writable result. Initialization-only or
+compile-time outputs need a separately specified mechanism. Until one is defined,
+this spelling is reserved for ordinary high-level outputs rather than being
+silently treated as mutable or as compile-time evaluation.
+
+#### Value output versus explicit output reference
+
+The current interpreter's working rule for `out T` is a writable local result
+copied back when the invocation completes. `out T&` aliases external storage,
+so writes are visible immediately. Async suspension is not completion and does
+not itself publish a value output.
+
+**Open design decision:** whether source-level `out T` should ever be promoted
+automatically to `out T&` remains unresolved. The existing copy-back behavior is
+the provisional baseline, not a claim that this decision has been finalized.
+Any promotion must account for aliases, execution order and async visibility.
+
+A C++ backend may use a hidden native reference to transport a value result.
+That ABI choice must preserve the chosen source semantics; it must not silently
+turn a value output into an immediately observable alias. Explicit `&` remains
+the source spelling for reference semantics.
+
+#### Enforcement status
+
+The declarations above record the language intent. They do not claim complete
+implementation in every backend. Parsing records direction, constness and
+reference flags separately. The current native interpreter uses input copies,
+reference aliases and completion-time copy-back for value outputs; readonly
+storage checks exist in the validator/runtime.
+
+Full high-level enforcement still needs consistent checks for mutable-reference
+binding, writes through const aliases, reference-result lifetime, output validity,
+and the reserved `out const T` form. General reference-result binding is not yet
+complete. Native C++ reflection must preserve the actual C++ signature and cannot
+discard native const/reference requirements to satisfy a graph connection.
 
 Example:
 
+```text
+node Inspect(in const bool& source, out bool result)
+node Edit(in bool& target)
+node Compute(in bool source, out bool result)
 ```
-node FindItem(
-    in itemType type = ItemType.Neutral,
-    in const MyStruct[] arr = [],
-    out MyStruct& result,
-    out int ID
-) const pure
-```
+
+`Inspect` reads shared storage, `Edit` mutates shared storage, and `Compute` may
+modify its local input copy. These declarations describe interfaces only.
 
 ### Node Execution Context
 
@@ -277,7 +580,7 @@ Nodes may declare local variables using a `local` block.
 ```
 local
 {
-    <type> <name> = <default>
+    <optional:[Attribute]> <type> <name> = <default>
 }
 ```
 
@@ -293,7 +596,7 @@ Macros **cannot** declare local variables.
 To create state inside a macro, use `<type>.Make()` explicitly.
 
 ```
-node localVar = <type>.Make();
+<optional:[Attribute]> node localVar = <type>.Make();
 ```
 
 This creates a state variable in the **parent node scope**, not inside the macro.
@@ -553,7 +856,13 @@ Execution always ends explicitly or by exhaustion of all exec paths.
 Sequencing is explicit and typically expressed using nodes that expose `out exec[] then`.
 Each index in `then[]` represents a distinct ordered execution output.
 
-## Example
+## Historical prototype example (non-normative)
+
+This older example retains superseded library-based scalar APIs, assignment
+signatures and prototype syntax. It is not authoritative for current parameter
+or ISA rules. Use the parameter sections above and the
+[current core script](Content/Standard/Standard.VoidScript) for those definitions.
+
 ```cs
 library bool
 {
@@ -816,3 +1125,59 @@ library FlowControl : global
         }
     }
 ```
+
+## Native Void Assembly execution
+
+The standalone C++ interpreter supports per-instance registers, native/assembly calls, typed storage and resumable async execution. LLMLink exposes assembly.execute and assembly.resume. See [interpreter API and validation](Tests/Interpreter.md).
+
+Fixed VASM operand contracts and the parse/resolve/validate pipeline are documented in [instruction validation](Tests/InstructionValidation.md). Earlier branch-based HL-Tetris output is nonconforming and its lowering is blocked until rewritten against the fixed ISA.
+
+## Automatic C++ external binding
+
+Native externals are matched against compiler-generated VE_Reflect bridges at
+link time. A unique compatible signature is required; failures report a source
+error and candidate signatures. External attributes may select a qualified native
+name or a conventional C++ signature, while ABI validation remains mandatory.
+VoidScript nodes implement conversions explicitly around raw external calls.
+See [native binding rules and examples](Tests/CallBindings.md#native-c).
+
+## Logical namespaces and imports
+
+Namespace and Using are compiler-interpreted attributes. They do not change the
+saved declaration spelling or require namespace blocks.
+
+    [Namespace("FlaxEngine")]
+    struct Rectangle { }
+
+    [Namespace("FlaxEngine")]
+    library Rectangle
+    {
+        [External("C++", "Rectangle::Rectangle(float,float,float,float) -> Rectangle [cc=1]")]
+        event Make(in float x, in float y, in float width, in float height, out FlaxEngine.Rectangle value);
+    }
+
+    [Using("FlaxEngine")]
+    graph Example
+    {
+        node Draw()
+        {
+            node rect = Rectangle.Make(0.0f, 0.0f, 100.0f, 40.0f);
+        }
+    }
+
+Namespace assigns an absolute dotted prefix to the decorated container.
+Namespace("") explicitly selects the global namespace. Unannotated members
+inherit their container path. A type and its API library may share a logical
+name; type lookup selects the type, and function lookup selects its nodes.
+
+Using imports apply to the graph/node and its nested declarations, never to
+unrelated graphs. Repeat Using for multiple namespaces. Existing fully qualified
+names are authoritative; lexical scopes precede global and imported names.
+Ambiguous imported overloads/types require qualification. Namespace/Using strings
+must be valid dotted identifiers. Attributes remain preserved in the source.
+
+Native generation accepts an explicit SourceFiles/include list plus
+CPPGlobalDefaultNamespaceOverride. Only C++ declarations in the global namespace
+receive the override. Existing C++ namespaces keep their own names. For example,
+global Rectangle maps to FlaxEngine.Rectangle while ThirdParty::Sample maps to
+ThirdParty.Sample. Original C++ signatures remain the native link identity.

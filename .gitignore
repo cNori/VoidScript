@@ -68,3 +68,4 @@ __pycache__/
 *.py[cod]
 *.cache.json
 /Tests
+*.ps1

@@ -1,0 +1,1 @@
+Reflection generation moved to [Tools/VEReflect](../../../Tools/VEReflect/README.md). Build with Tools/BuildVEReflect.cmd and run Binaries/Tools/VE_Reflect.exe. Historical Python code is archived under Tests/Reference/Legacy/PythonReflect and is not a dependency.

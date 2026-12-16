@@ -61,3 +61,10 @@ packages/
 *.vcxitems
 *.vcxitems.filters
 Content/GameSettings.json
+/Content/Examples/Generated
+
+# Local tooling caches
+__pycache__/
+*.py[cod]
+*.cache.json
+/Tests

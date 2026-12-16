@@ -1,0 +1,4016 @@
+// Default VoidScript standard library. Canonical, editable language source.
+// The host supplies core scalar types; all operations below use the fixed ISA.
+struct double : const double
+{
+	asm Make(out double value) pure
+	{
+		move r0, 0.0d;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in double& target, in double value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in double A, in double B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in double A, out double value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in double A, out double value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Ceil(in double A, out double value) pure
+	{
+		load r0, A;
+		ceil r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Floor(in double A, out double value) pure
+	{
+		load r0, A;
+		floor r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Trunc(in double A, out double value) pure
+	{
+		load r0, A;
+		trunc r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Sqrt(in double A, out double value) pure
+	{
+		load r0, A;
+		sqrt r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm CopySign(in double A, in double B, out double value) pure
+	{
+		load r0, A;
+		load r1, B;
+		copysign r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], double[r1];
+		ret;
+	}
+	asm Cast(in float A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], double[r1];
+		ret;
+	}
+	asm Cast(in half A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], double[r1];
+		ret;
+	}
+	asm Cast(in long A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], double[r1];
+		ret;
+	}
+	asm Cast(in int A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], double[r1];
+		ret;
+	}
+	asm Cast(in short A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], double[r1];
+		ret;
+	}
+	asm Cast(in byte A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], double[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], double[r1];
+		ret;
+	}
+	asm Cast(in uint A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], double[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], double[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], double[r1];
+		ret;
+	}
+	asm Cast(in char A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], double[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out double value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], double[r1];
+		ret;
+	}
+}
+
+struct float : const float
+{
+	asm Make(out float value) pure
+	{
+		move r0, 0.0f;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in float& target, in float value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in float A, in float B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in float A, out float value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in float A, out float value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Ceil(in float A, out float value) pure
+	{
+		load r0, A;
+		ceil r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Floor(in float A, out float value) pure
+	{
+		load r0, A;
+		floor r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Trunc(in float A, out float value) pure
+	{
+		load r0, A;
+		trunc r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Sqrt(in float A, out float value) pure
+	{
+		load r0, A;
+		sqrt r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm CopySign(in float A, in float B, out float value) pure
+	{
+		load r0, A;
+		load r1, B;
+		copysign r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], float[r1];
+		ret;
+	}
+	asm Cast(in float A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], float[r1];
+		ret;
+	}
+	asm Cast(in half A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], float[r1];
+		ret;
+	}
+	asm Cast(in long A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], float[r1];
+		ret;
+	}
+	asm Cast(in int A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], float[r1];
+		ret;
+	}
+	asm Cast(in short A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], float[r1];
+		ret;
+	}
+	asm Cast(in byte A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], float[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], float[r1];
+		ret;
+	}
+	asm Cast(in uint A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], float[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], float[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], float[r1];
+		ret;
+	}
+	asm Cast(in char A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], float[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out float value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], float[r1];
+		ret;
+	}
+}
+
+struct half : const half
+{
+	asm Make(out half value) pure
+	{
+		move r0, 0.0h;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in half& target, in half value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in half A, in half B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in half A, out half value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in half A, out half value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Ceil(in half A, out half value) pure
+	{
+		load r0, A;
+		ceil r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Floor(in half A, out half value) pure
+	{
+		load r0, A;
+		floor r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Trunc(in half A, out half value) pure
+	{
+		load r0, A;
+		trunc r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Sqrt(in half A, out half value) pure
+	{
+		load r0, A;
+		sqrt r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm CopySign(in half A, in half B, out half value) pure
+	{
+		load r0, A;
+		load r1, B;
+		copysign r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], half[r1];
+		ret;
+	}
+	asm Cast(in float A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], half[r1];
+		ret;
+	}
+	asm Cast(in half A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], half[r1];
+		ret;
+	}
+	asm Cast(in long A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], half[r1];
+		ret;
+	}
+	asm Cast(in int A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], half[r1];
+		ret;
+	}
+	asm Cast(in short A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], half[r1];
+		ret;
+	}
+	asm Cast(in byte A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], half[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], half[r1];
+		ret;
+	}
+	asm Cast(in uint A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], half[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], half[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], half[r1];
+		ret;
+	}
+	asm Cast(in char A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], half[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out half value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], half[r1];
+		ret;
+	}
+}
+
+struct long : const long
+{
+	asm Make(out long value) pure
+	{
+		move r0, 0l;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in long& target, in long value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in long A, in long B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in long A, out long value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in long A, out long value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in long A, in long B, out long value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], long[r1];
+		ret;
+	}
+	asm Cast(in float A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], long[r1];
+		ret;
+	}
+	asm Cast(in half A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], long[r1];
+		ret;
+	}
+	asm Cast(in long A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], long[r1];
+		ret;
+	}
+	asm Cast(in int A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], long[r1];
+		ret;
+	}
+	asm Cast(in short A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], long[r1];
+		ret;
+	}
+	asm Cast(in byte A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], long[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], long[r1];
+		ret;
+	}
+	asm Cast(in uint A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], long[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], long[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], long[r1];
+		ret;
+	}
+	asm Cast(in char A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], long[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out long value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], long[r1];
+		ret;
+	}
+}
+
+struct int : const int
+{
+	asm Make(out int value) pure
+	{
+		move r0, 0i;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in int& target, in int value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in int A, in int B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in int A, out int value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in int A, out int value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in int A, in int B, out int value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], int[r1];
+		ret;
+	}
+	asm Cast(in float A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], int[r1];
+		ret;
+	}
+	asm Cast(in half A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], int[r1];
+		ret;
+	}
+	asm Cast(in long A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], int[r1];
+		ret;
+	}
+	asm Cast(in int A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], int[r1];
+		ret;
+	}
+	asm Cast(in short A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], int[r1];
+		ret;
+	}
+	asm Cast(in byte A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], int[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], int[r1];
+		ret;
+	}
+	asm Cast(in uint A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], int[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], int[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], int[r1];
+		ret;
+	}
+	asm Cast(in char A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], int[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out int value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], int[r1];
+		ret;
+	}
+}
+
+struct short : const short
+{
+	asm Make(out short value) pure
+	{
+		move r0, 0s;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in short& target, in short value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in short A, in short B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in short A, out short value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in short A, out short value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in short A, in short B, out short value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], short[r1];
+		ret;
+	}
+	asm Cast(in float A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], short[r1];
+		ret;
+	}
+	asm Cast(in half A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], short[r1];
+		ret;
+	}
+	asm Cast(in long A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], short[r1];
+		ret;
+	}
+	asm Cast(in int A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], short[r1];
+		ret;
+	}
+	asm Cast(in short A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], short[r1];
+		ret;
+	}
+	asm Cast(in byte A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], short[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], short[r1];
+		ret;
+	}
+	asm Cast(in uint A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], short[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], short[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], short[r1];
+		ret;
+	}
+	asm Cast(in char A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], short[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out short value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], short[r1];
+		ret;
+	}
+}
+
+struct byte : const byte
+{
+	asm Make(out byte value) pure
+	{
+		move r0, 0sb;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in byte& target, in byte value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in byte A, in byte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in byte A, out byte value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm Negate(in byte A, out byte value) pure
+	{
+		load r0, A;
+		neg r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in byte A, in byte B, out byte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in float A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in half A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in long A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in int A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in short A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in byte A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in uint A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in char A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], byte[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out byte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], byte[r1];
+		ret;
+	}
+}
+
+struct ulong : const ulong
+{
+	asm Make(out ulong value) pure
+	{
+		move r0, 0ul;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in ulong& target, in ulong value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in ulong A, in ulong B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in ulong A, out ulong value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in ulong A, in ulong B, out ulong value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in float A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in half A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in long A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in int A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in short A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in byte A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in uint A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in char A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], ulong[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out ulong value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], ulong[r1];
+		ret;
+	}
+}
+
+struct uint : const uint
+{
+	asm Make(out uint value) pure
+	{
+		move r0, 0u;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in uint& target, in uint value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in uint A, in uint B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in uint A, out uint value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in uint A, in uint B, out uint value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in float A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in half A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in long A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in int A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in short A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in byte A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in uint A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in char A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], uint[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out uint value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], uint[r1];
+		ret;
+	}
+}
+
+struct ushort : const ushort
+{
+	asm Make(out ushort value) pure
+	{
+		move r0, 0us;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in ushort& target, in ushort value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in ushort A, in ushort B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in ushort A, out ushort value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in ushort A, in ushort B, out ushort value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in float A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in half A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in long A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in int A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in short A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in byte A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in uint A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in char A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], ushort[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out ushort value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], ushort[r1];
+		ret;
+	}
+}
+
+struct ubyte : const ubyte
+{
+	asm Make(out ubyte value) pure
+	{
+		move r0, 0b;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in ubyte& target, in ubyte value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Add(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		add r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Sub(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		sub r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mul(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		mul r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Div(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		div r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Mod(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rem r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Min(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		min r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Max(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		max r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Less(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Greater(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gthan r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm LessEqual(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		ltequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm GreaterEqual(in ubyte A, in ubyte B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		gtequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Abs(in ubyte A, out ubyte value) pure
+	{
+		load r0, A;
+		abs r2, r0;
+		store r2, value;
+		ret;
+	}
+	asm And(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftLeft(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		lshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm ShiftRight(in ubyte A, in ubyte B, out ubyte value) pure
+	{
+		load r0, A;
+		load r1, B;
+		rshift r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Cast(in double A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in float A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in half A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in long A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in int A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in short A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in byte A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in uint A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in char A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], ubyte[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out ubyte value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], ubyte[r1];
+		ret;
+	}
+}
+
+struct char : const char
+{
+	asm Make(out char value) pure
+	{
+		move r0, 0b;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in char& target, in char value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Cast(in double A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], char[r1];
+		ret;
+	}
+	asm Cast(in float A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], char[r1];
+		ret;
+	}
+	asm Cast(in half A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], char[r1];
+		ret;
+	}
+	asm Cast(in long A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], char[r1];
+		ret;
+	}
+	asm Cast(in int A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], char[r1];
+		ret;
+	}
+	asm Cast(in short A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], char[r1];
+		ret;
+	}
+	asm Cast(in byte A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], char[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], char[r1];
+		ret;
+	}
+	asm Cast(in uint A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], char[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], char[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], char[r1];
+		ret;
+	}
+	asm Cast(in char A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], char[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out char value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], char[r1];
+		ret;
+	}
+}
+
+struct char16 : const char16
+{
+	asm Make(out char16 value) pure
+	{
+		move r0, 0us;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in char16& target, in char16 value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Cast(in double A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast double[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in float A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast float[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in half A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast half[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in long A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast long[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in int A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast int[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in short A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast short[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in byte A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast byte[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in ulong A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ulong[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in uint A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast uint[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in ushort A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ushort[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in ubyte A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast ubyte[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in char A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char[r0], char16[r1];
+		ret;
+	}
+	asm Cast(in char16 A, out char16 value) pure
+	{
+		load r0, A.Data;
+		load r1, value.Data;
+		cast char16[r0], char16[r1];
+		ret;
+	}
+}
+
+struct bool : const bool
+{
+	asm Make(out bool value) pure
+	{
+		move r0, false;
+		store r0, value;
+		ret;
+	}
+	asm Assign(in bool& target, in bool value)
+	{
+		load r0, value;
+		store r0, target;
+		ret;
+	}
+	asm Not(in bool A, out bool value) pure
+	{
+		load r0, A;
+		equal r1, r0, false;
+		store r1, value;
+		ret;
+	}
+	asm And(in bool A, in bool B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		and r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Or(in bool A, in bool B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		or r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Xor(in bool A, in bool B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		xor r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm Equal(in bool A, in bool B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		equal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+	asm NotEqual(in bool A, in bool B, out bool value) pure
+	{
+		load r0, A;
+		load r1, B;
+		nequal r2, r0, r1;
+		store r2, value;
+		ret;
+	}
+}
+
+library FlowControl : global
+{
+	asm Branch(in exec execute, in bool Condition, out exec true, out exec false)
+	{
+		execute:
+		load r0, Condition;
+		jump r0, true;
+		jump false;
+	}
+	asm Sequence(in exec execute, out exec[Count] then)
+	{
+		execute:
+		#for then.Count,i
+		#coppy link then[i];
+		#end
+		ret;
+	}
+	asm Trap()
+	{
+		trap;
+	}
+	asm DebugBreak()
+	{
+		debugbreak;
+		ret;
+	}
+
+	// Condition aliases caller storage and is read again after every body execution.
+	asm While(in exec execute, in const bool& Condition, out exec LoopBody, out exec Completed)
+	{
+		execute:
+		load r0, Condition;
+		jump r0, body;
+		jump Completed;
+		body:
+		link LoopBody;
+		jump execute;
+	}
+
+	// Inclusive bounds. Index is published before LoopBody. Test the final index
+	// before incrementing so LastIndex == int.MaxValue cannot overflow.
+	macro ForLoop(in exec execute, in int FirstIndex = 0, in int LastIndex = 1, out exec LoopBody, out int Index, out exec Completed)
+	{
+		node index = int.Make();
+		node control = Branch(execute, int.LessEqual(index, LastIndex))
+		{
+			true:
+			{
+				node sequence = Sequence(control.true)
+				{
+					then 0:
+					{
+						int.Assign(Index, index);
+						goto LoopBody;
+					}
+					then 1:
+					{
+						Branch(sequence.then[1], int.Less(index, LastIndex))
+						{
+							true:
+							{
+								int.Assign(index, int.Add(index, 1));
+								goto control.execute;
+							}
+							false:
+							{
+								goto Completed;
+							}
+						}
+					}
+				}
+			}
+			false:
+			{
+				goto Completed;
+			}
+		}
+		execute:
+		{
+			int.Assign(index, FirstIndex);
+			goto control.execute;
+		}
+	}
+
+	// Break marks this loop instance. Completion is dispatched once, by the
+	// continuation after LoopBody. Execute resets the flag for reuse.
+	macro ForLoopWithBreak(in exec execute, in int FirstIndex = 0, in int LastIndex = 1, in exec Break, out exec LoopBody, out int Index, out exec Completed)
+	{
+		node index = int.Make();
+		node broken = bool.Make();
+		node control = Branch(execute, bool.And(bool.Not(broken), int.LessEqual(index, LastIndex)))
+		{
+			true:
+			{
+				node sequence = Sequence(control.true)
+				{
+					then 0:
+					{
+						int.Assign(Index, index);
+						goto LoopBody;
+					}
+					then 1:
+					{
+						Branch(sequence.then[1], bool.And(bool.Not(broken), int.Less(index, LastIndex)))
+						{
+							true:
+							{
+								int.Assign(index, int.Add(index, 1));
+								goto control.execute;
+							}
+							false:
+							{
+								goto Completed;
+							}
+						}
+					}
+				}
+			}
+			false:
+			{
+				goto Completed;
+			}
+		}
+		execute:
+		{
+			int.Assign(index, FirstIndex);
+			bool.Assign(broken, false);
+			goto control.execute;
+		}
+		Break:
+		{
+			bool.Assign(broken, true);
+			return;
+		}
+	}
+}
+
+library Graph
+{
+	asm IsValid(in const graph& Graph, out bool IsValid) pure
+	{
+		load r0, Graph.RefCount;
+		gthan r1, r0, 0ul;
+		store r1, IsValid;
+		ret;
+	}
+}
+
+// Validity belongs to the contained value. No payload/type-dispatch is needed.
+library wildcard
+{
+    asm IsValid(in const wildcard& Value, out bool IsValid) pure
+    {
+        load r0, Value.IsValid;
+        store r0, IsValid;
+        ret;
+    }
+}
+
+// Flat vector storage. Only [0, Size) contains constructed values.
+// Compiler-generated Element operations implement typed value lifecycle.
+[ArrayStorage(Data, Size)]
+graph Array<Wildcard Element> : const Element[]
+{
+private:
+    MemoryAddress Data;
+    ulong Size;
+    ulong Capacity;
+    node InitializeElement(in MemoryAddress address)
+    {
+        local { Element initial; }
+        StoreElement(address, initial);
+    }
+    asm StoreElement(in MemoryAddress address, in const Element& value)
+    {
+        load r97, address;
+        call Element.Copy, Element[r97], value;
+        ret;
+    }
+public:
+    asm Make()
+    {
+        call Element.SizeOf, r0;
+        div r1, 64ul, r0;
+        gthan r2, r1, 4ul;
+        jump r2, allocate;
+        move r1, 4ul;
+    allocate:
+        new r0, Element[r1];
+        fill r0, Element[r1], 0b;
+        store r0, this.Data;
+        store r1, this.Capacity;
+        move r0, 0ul;
+        store r0, this.Size;
+        ret;
+    }
+
+    asm Make(in const Element[count]& compTimeBuffer)
+    {
+        load r0, compTimeBuffer.Data;
+        load r1, compTimeBuffer.Count;
+        move r2, r1;
+        gthan r3, r2, 4ul;
+        jump r3, allocate;
+        move r2, 4ul;
+    allocate:
+        new r4, Element[r2];
+        fill r4, Element[r2], 0b;
+        store r4, this.Data;
+        store r2, this.Capacity;
+        move r5, 0ul;
+    copy:
+        equal r6, r1, r5;
+        jump r6, done;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r0, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        call Element.Copy, Element[r8], Element[r7];
+        add r5, r5, 1ul;
+        store r5, this.Size;
+        jump copy;
+    done:
+        ret;
+    }
+
+    asm Copy(in const Array<Element>& source)
+    {
+        load r0, this.Data;
+        load r1, source.Data;
+        equal r2, r0, r1;
+        jump r2, done;
+        load r2, this.Size;
+        move r3, 0ul;
+    destroy:
+        equal r4, r3, r2;
+        jump r4, allocate;
+        call Element.SizeOf, r98;
+        mul r99, r3, r98;
+        add r5, r0, r99;
+        call Element.Destroy, Element[r5];
+        add r3, r3, 1ul;
+        jump destroy;
+    allocate:
+        free r0;
+        move r0, null;
+        store r0, this.Data;
+        move r3, 0ul;
+        store r3, this.Size;
+        store r3, this.Capacity;
+        load r1, source.Size;
+        load r2, source.Capacity;
+        new r0, Element[r2];
+        fill r0, Element[r2], 0b;
+        store r0, this.Data;
+        store r2, this.Capacity;
+        move r3, 0ul;
+        store r3, this.Size;
+        load r4, source.Data;
+    copy:
+        equal r5, r3, r1;
+        jump r5, done;
+        call Element.SizeOf, r98;
+        mul r99, r3, r98;
+        add r6, r4, r99;
+        call Element.SizeOf, r98;
+        mul r99, r3, r98;
+        add r7, r0, r99;
+        call Element.Copy, Element[r7], Element[r6];
+        add r3, r3, 1ul;
+        store r3, this.Size;
+        jump copy;
+    done:
+        ret;
+    }
+
+    asm Destroy()
+    {
+        load r0, this.Data;
+        load r1, this.Size;
+        move r2, 0ul;
+    destroy:
+        equal r3, r2, r1;
+        jump r3, done;
+        call Element.SizeOf, r98;
+        mul r99, r2, r98;
+        add r4, r0, r99;
+        call Element.Destroy, Element[r4];
+        add r2, r2, 1ul;
+        jump destroy;
+    done:
+        free r0;
+        move r0, null;
+        store r0, this.Data;
+        move r0, 0ul;
+        store r0, this.Size;
+        store r0, this.Capacity;
+        ret;
+    }
+
+    asm GetCount(out ulong value) pure
+    {
+        load r0, this.Size;
+        store r0, value;
+        ret;
+    }
+
+    asm GetCapacity(out ulong value) pure
+    {
+        load r0, this.Capacity;
+        store r0, value;
+        ret;
+    }
+
+    // Matches Blueprint array operations; mutation nodes have implicit exec pins.
+    // Invalid Get/Insert indices trap. Set ignores absent indices unless sizeToFit.
+    // RemoveIndex reports false when absent.
+    asm Length(out ulong value) pure
+    {
+        load r0, this.Size;
+        store r0, value;
+        ret;
+    }
+
+    asm LastIndex(out long index) pure
+    {
+        move r0, -1l;
+        store r0, index;
+        load r0, this.Size;
+        equal r1, r0, 0ul;
+        jump r1, done;
+        sub r0, r0, 1ul;
+        store r0, index;
+    done:
+        ret;
+    }
+
+    asm IsValidIndex(in ulong index, out bool valid) pure
+    {
+        load r0, this.Size;
+        load r1, index;
+        lthan r2, r1, r0;
+        store r2, valid;
+        ret;
+    }
+
+    asm Get(in ulong index, out Element value) pure
+    {
+        load r0, this.Size;
+        load r1, index;
+        lthan r3, r1, r0;
+        jump r3, read;
+        trap;
+    read:
+        load r2, this.Data;
+        call Element.SizeOf, r98;
+        mul r99, r1, r98;
+        add r3, r2, r99;
+        call Element.Copy, value, Element[r3];
+        ret;
+    }
+
+    // Reserve relocates rather than invoking graph Copy or deep-copying Wildcards.
+    asm Reserve(in ulong minimumCapacity)
+    {
+        load r0, this.Size;
+        load r3, minimumCapacity;
+        load r1, this.Capacity;
+        load r2, this.Data;
+        gthan r4, r3, r1;
+        jump r4, grow;
+        jump ready;
+    grow:
+        mul r1, r1, 2ul;
+        lthan r4, r1, r3;
+        jump r4, useRequired;
+        jump minCapacity;
+    useRequired:
+        move r1, r3;
+    minCapacity:
+        lthan r4, r1, 4ul;
+        jump r4, useMinimum;
+        jump allocate;
+    useMinimum:
+        move r1, 4ul;
+    allocate:
+        new r4, Element[r1];
+        fill r4, Element[r1], 0b;
+        move r5, 0ul;
+    relocate:
+        equal r6, r5, r0;
+        jump r6, release;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        copy r7, Element[1], r8, Element[1];
+        add r5, r5, 1ul;
+        jump relocate;
+    release:
+        free r2;
+        move r2, r4;
+        store r2, this.Data;
+        store r1, this.Capacity;
+    ready:
+        ret;
+    }
+
+    asm AddItem(in const Element& item, out ulong index)
+    {
+        new r10, Element[1];
+        fill r10, Element[1], 0b;
+        call Element.Copy, Element[r10], item;
+        load r0, this.Size;
+        add r3, r0, 1ul;
+        equal r4, r3, 0ul;
+        jump r4, overflow;
+        load r1, this.Capacity;
+        load r2, this.Data;
+        gthan r4, r3, r1;
+        jump r4, grow;
+        jump ready;
+    grow:
+        mul r1, r1, 2ul;
+        lthan r4, r1, r3;
+        jump r4, useRequired;
+        jump minCapacity;
+    useRequired:
+        move r1, r3;
+    minCapacity:
+        lthan r4, r1, 4ul;
+        jump r4, useMinimum;
+        jump allocate;
+    useMinimum:
+        move r1, 4ul;
+    allocate:
+        new r4, Element[r1];
+        fill r4, Element[r1], 0b;
+        move r5, 0ul;
+    relocate:
+        equal r6, r5, r0;
+        jump r6, release;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        copy r7, Element[1], r8, Element[1];
+        add r5, r5, 1ul;
+        jump relocate;
+    release:
+        free r2;
+        move r2, r4;
+        store r2, this.Data;
+        store r1, this.Capacity;
+    ready:
+        call Element.SizeOf, r98;
+        mul r99, r0, r98;
+        add r7, r2, r99;
+        copy r10, Element[1], r7, Element[1];
+        free r10;
+        store r0, index;
+        store r3, this.Size;
+        ret;
+    overflow:
+        trap;
+    }
+
+    asm InsertItem(in const Element& item, in ulong index)
+    {
+        load r0, this.Size;
+        load r12, index;
+        gthan r4, r12, r0;
+        jump r4, invalid;
+        new r10, Element[1];
+        fill r10, Element[1], 0b;
+        call Element.Copy, Element[r10], item;
+        add r3, r0, 1ul;
+        equal r4, r3, 0ul;
+        jump r4, invalid;
+        load r1, this.Capacity;
+        load r2, this.Data;
+        gthan r4, r3, r1;
+        jump r4, grow;
+        jump ready;
+    grow:
+        mul r1, r1, 2ul;
+        lthan r4, r1, r3;
+        jump r4, useRequired;
+        jump minCapacity;
+    useRequired:
+        move r1, r3;
+    minCapacity:
+        lthan r4, r1, 4ul;
+        jump r4, useMinimum;
+        jump allocate;
+    useMinimum:
+        move r1, 4ul;
+    allocate:
+        new r4, Element[r1];
+        fill r4, Element[r1], 0b;
+        move r5, 0ul;
+    relocate:
+        equal r6, r5, r0;
+        jump r6, release;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        copy r7, Element[1], r8, Element[1];
+        add r5, r5, 1ul;
+        jump relocate;
+    release:
+        free r2;
+        move r2, r4;
+        store r2, this.Data;
+        store r1, this.Capacity;
+    ready:
+        move r9, r0;
+    shift:
+        equal r4, r9, r12;
+        jump r4, insert;
+        sub r5, r9, 1ul;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r6, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        copy r6, Element[1], r7, Element[1];
+        sub r9, r9, 1ul;
+        jump shift;
+    insert:
+        call Element.SizeOf, r98;
+        mul r99, r12, r98;
+        add r7, r2, r99;
+        copy r10, Element[1], r7, Element[1];
+        free r10;
+        store r3, this.Size;
+        ret;
+    invalid:
+        trap;
+    }
+
+    asm Clear()
+    {
+        load r0, this.Size;
+        load r2, this.Data;
+    clear:
+        equal r1, r0, 0ul;
+        jump r1, done;
+        sub r0, r0, 1ul;
+        call Element.SizeOf, r98;
+        mul r99, r0, r98;
+        add r3, r2, r99;
+        call Element.Destroy, Element[r3];
+        store r0, this.Size;
+        jump clear;
+    done:
+        ret;
+    }
+
+    asm RemoveIndex(in ulong index, out bool removed)
+    {
+        move r4, false;
+        store r4, removed;
+        load r0, this.Size;
+        load r9, index;
+        gtequal r4, r9, r0;
+        jump r4, done;
+        load r2, this.Data;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        call Element.Destroy, Element[r7];
+        sub r0, r0, 1ul;
+    shift:
+        equal r4, r9, r0;
+        jump r4, shifted;
+        add r5, r9, 1ul;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r6, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        copy r6, Element[1], r7, Element[1];
+        add r9, r9, 1ul;
+        jump shift;
+    shifted:
+        store r0, this.Size;
+        move r4, true;
+        store r4, removed;
+    done:
+        ret;
+    }
+
+    asm Resize(in ulong count)
+    {
+        load r0, this.Size;
+        load r3, count;
+        lthan r4, r3, r0;
+        jump r4, shrink;
+        load r1, this.Capacity;
+        load r2, this.Data;
+        gthan r4, r3, r1;
+        jump r4, grow;
+        jump ready;
+    grow:
+        mul r1, r1, 2ul;
+        lthan r4, r1, r3;
+        jump r4, useRequired;
+        jump minCapacity;
+    useRequired:
+        move r1, r3;
+    minCapacity:
+        lthan r4, r1, 4ul;
+        jump r4, useMinimum;
+        jump allocate;
+    useMinimum:
+        move r1, 4ul;
+    allocate:
+        new r4, Element[r1];
+        fill r4, Element[r1], 0b;
+        move r5, 0ul;
+    relocate:
+        equal r6, r5, r0;
+        jump r6, release;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        copy r7, Element[1], r8, Element[1];
+        add r5, r5, 1ul;
+        jump relocate;
+    release:
+        free r2;
+        move r2, r4;
+        store r2, this.Data;
+        store r1, this.Capacity;
+    ready:
+        move r9, r0;
+    defaults:
+        equal r4, r9, r3;
+        jump r4, initialized;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        call InitializeElement, this, r7;
+        add r9, r9, 1ul;
+        store r9, this.Size;
+        jump defaults;
+    initialized:
+        ret;
+    shrink:
+        load r2, this.Data;
+    destroy:
+        equal r4, r0, r3;
+        jump r4, done;
+        sub r0, r0, 1ul;
+        call Element.SizeOf, r98;
+        mul r99, r0, r98;
+        add r7, r2, r99;
+        call Element.Destroy, Element[r7];
+        store r0, this.Size;
+        jump destroy;
+    done:
+        ret;
+    }
+
+    asm SetArrayElem(in ulong index, in const Element& item, in bool sizeToFit = false)
+    {
+        load r0, this.Size;
+        load r12, index;
+        lthan r4, r12, r0;
+        jump r4, capture;
+        load r4, sizeToFit;
+        jump r4, capture;
+        // An invalid index with growth disabled is a no-op, not a panic.
+        ret;
+    capture:
+        new r10, Element[1];
+        fill r10, Element[1], 0b;
+        call Element.Copy, Element[r10], item;
+        lthan r4, r12, r0;
+        jump r4, existing;
+        add r3, r12, 1ul;
+        equal r4, r3, 0ul;
+        jump r4, overflow;
+        load r1, this.Capacity;
+        load r2, this.Data;
+        gthan r4, r3, r1;
+        jump r4, grow;
+        jump ready;
+    grow:
+        mul r1, r1, 2ul;
+        lthan r4, r1, r3;
+        jump r4, useRequired;
+        jump minCapacity;
+    useRequired:
+        move r1, r3;
+    minCapacity:
+        lthan r4, r1, 4ul;
+        jump r4, useMinimum;
+        jump allocate;
+    useMinimum:
+        move r1, 4ul;
+    allocate:
+        new r4, Element[r1];
+        fill r4, Element[r1], 0b;
+        move r5, 0ul;
+    relocate:
+        equal r6, r5, r0;
+        jump r6, release;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r7, r2, r99;
+        call Element.SizeOf, r98;
+        mul r99, r5, r98;
+        add r8, r4, r99;
+        copy r7, Element[1], r8, Element[1];
+        add r5, r5, 1ul;
+        jump relocate;
+    release:
+        free r2;
+        move r2, r4;
+        store r2, this.Data;
+        store r1, this.Capacity;
+    ready:
+        move r9, r0;
+    defaults:
+        equal r4, r9, r3;
+        jump r4, initialized;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        call InitializeElement, this, r7;
+        add r9, r9, 1ul;
+        store r9, this.Size;
+        jump defaults;
+    initialized:
+    existing:
+        load r2, this.Data;
+        call Element.SizeOf, r98;
+        mul r99, r12, r98;
+        add r7, r2, r99;
+        call Element.Destroy, Element[r7];
+        copy r10, Element[1], r7, Element[1];
+        free r10;
+        ret;
+    overflow:
+        trap;
+    }
+
+    asm FindItem(in const Element& item, out long index) pure
+    {
+        move r4, -1l;
+        store r4, index;
+        load r0, this.Size;
+        load r2, this.Data;
+        load r3, item.Data;
+        move r1, 0ul;
+    search:
+        equal r4, r1, r0;
+        jump r4, done;
+        call Element.SizeOf, r98;
+        mul r99, r1, r98;
+        add r5, r2, r99;
+        call Element.Equles, item, this[r1], r4;
+        jump r4, found;
+        add r1, r1, 1ul;
+        jump search;
+    found:
+        store r1, index;
+    done:
+        ret;
+    }
+
+    asm ContainsItem(in const Element& item, out bool found) pure
+    {
+        move r4, false;
+        store r4, found;
+        load r0, this.Size;
+        load r2, this.Data;
+        load r3, item.Data;
+        move r1, 0ul;
+    search:
+        equal r4, r1, r0;
+        jump r4, done;
+        call Element.SizeOf, r98;
+        mul r99, r1, r98;
+        add r5, r2, r99;
+        call Element.Equles, item, this[r1], r4;
+        jump r4, foundItem;
+        add r1, r1, 1ul;
+        jump search;
+    foundItem:
+        store r4, found;
+    done:
+        ret;
+    }
+
+    // Decide matches before mutating storage, so item may alias an array entry.
+    asm RemoveItem(in const Element& item, out bool removed)
+    {
+        load r0, this.Size;
+        load r2, this.Data;
+        new r10, bool[r0];
+        load r11, removed.Data;
+        move r12, 0ul;
+    search:
+        equal r4, r12, r0;
+        jump r4, compactBegin;
+        call Element.Equles, item, this[r12], removed;
+        add r13, r12, 1ul;
+        copy r11, bool[1], r10, bool[r12..r13];
+        add r12, r12, 1ul;
+        jump search;
+    compactBegin:
+        move r12, 0ul;
+        move r9, 0ul;
+    compact:
+        equal r4, r12, r0;
+        jump r4, done;
+        add r13, r12, 1ul;
+        copy r10, bool[r12..r13], r11, bool[1];
+        load r4, removed;
+        call Element.SizeOf, r98;
+        mul r99, r12, r98;
+        add r6, r2, r99;
+        jump r4, discard;
+        equal r4, r12, r9;
+        jump r4, keep;
+        call Element.SizeOf, r98;
+        mul r99, r9, r98;
+        add r7, r2, r99;
+        copy r6, Element[1], r7, Element[1];
+    keep:
+        add r9, r9, 1ul;
+        jump next;
+    discard:
+        call Element.Destroy, Element[r6];
+    next:
+        add r12, r12, 1ul;
+        jump compact;
+    done:
+        store r9, this.Size;
+        nequal r4, r9, r0;
+        store r4, removed;
+        free r10;
+        ret;
+    }
+}

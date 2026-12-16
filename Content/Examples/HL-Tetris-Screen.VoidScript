@@ -1,0 +1,213 @@
+// Native screen frontend. ApplicationLibraryPath loads HL-Tetris.VoidScript.
+// VoidScript.Screen is generated from the C++ ScreenHost.h interface.
+// Arrow keys move/drop/rotate, Space hard-drops, P pauses, R restarts.
+
+[Using("VoidScript")]
+library TetrisScreen
+{
+    node Repeat(in int key, in float deltaTime, in float& timer, out bool fired)
+    {
+        bool.Assign(fired, false);
+        node pressed = Screen.KeyDown(key);
+        Branch(pressed.then, pressed.value)
+        {
+            true:
+            {
+                bool.Assign(fired, true);
+                float.Assign(timer, 0.18f);
+            }
+            false:
+            {
+                node held = Screen.Key(key);
+                Branch(held.then, held.value)
+                {
+                    true:
+                    {
+                        float.Assign(timer, float.Sub(timer, deltaTime));
+                        Branch(execute, float.LessEqual(timer, 0.0f))
+                        {
+                            true:
+                            {
+                                bool.Assign(fired, true);
+                                float.Assign(timer, 0.07f);
+                            }
+                            false: {}
+                        }
+                    }
+                    false: { float.Assign(timer, 0.0f); }
+                }
+            }
+        }
+    }
+
+    node AddButton(in bool pressed, in int mask, in int& buttons)
+    {
+        Branch(execute, pressed)
+        {
+            true: { int.Assign(buttons, int.Or(buttons, mask)); }
+            false: {}
+        }
+    }
+
+    node Poll(in float deltaTime)
+    {
+        local { int buttons = 0; }
+        node left = Repeat(0x25, deltaTime, leftTimer);
+        node right = Repeat(0x27, deltaTime, rightTimer);
+        node down = Repeat(0x28, deltaTime, downTimer);
+        AddButton(left.fired, 1, buttons);
+        AddButton(right.fired, 2, buttons);
+        node rotate = Screen.KeyDown(0x26);
+        node hard = Screen.KeyDown(0x20);
+        node pause = Screen.KeyDown(0x50);
+        node restart = Screen.KeyDown(0x52);
+        AddButton(rotate.value, 4, buttons);
+        AddButton(down.fired, 8, buttons);
+        AddButton(hard.value, 16, buttons);
+        AddButton(pause.value, 32, buttons);
+        AddButton(restart.value, 64, buttons);
+        TetrisHost.SetButtons(buttons);
+    }
+
+    asm ReadAlpha(in MemoryAddress data, in int index, out float value) pure
+    {
+        load r0, data;
+        load r1, value.Data;
+        load r2, index;
+        add r3, r2, 1;
+        copy r0, float[r2..r3], r1, float[1];
+        ret;
+    }
+
+    node Tile(in int color, in float x, in float y, in float cell, in float alpha)
+    {
+        node packed = TetrisBuffer.Read(palette.Data, color);
+        node red = float.Div(float.Cast(int.And(int.ShiftRight(packed, 16), 255)), 255.0f);
+        node green = float.Div(float.Cast(int.And(int.ShiftRight(packed, 8), 255)), 255.0f);
+        node blue = float.Div(float.Cast(int.And(packed, 255)), 255.0f);
+        Screen.FillRect(float.Add(x, 1.0f), float.Add(y, 1.0f), float.Sub(cell, 2.0f), float.Sub(cell, 2.0f), red, green, blue, alpha);
+        Screen.FillRect(float.Add(x, 2.0f), float.Add(y, 2.0f), float.Sub(cell, 4.0f), float.Mul(cell, 0.10f), 1.0f, 1.0f, 1.0f, float.Mul(alpha, 0.22f));
+    }
+
+    node Text(in MemoryAddress letters, in int count, in float x, in float y, in float scale)
+    {
+        node chars = For(execute, 0, int.Sub(count, 1))
+        {
+            body:
+            {
+                Screen.Glyph(TetrisBuffer.Read(letters, chars.index), float.Add(x, float.Mul(float.Cast(chars.index), float.Mul(scale, 6.0f))), y, scale, 0.7f, 0.8f, 0.95f, 1.0f);
+            }
+            completed: {}
+        }
+    }
+
+    node Draw(in HLTetrisGame& game)
+    {
+        local
+        {
+            float cell = 20.0f;
+            float x = 0.0f;
+            float y = 0.0f;
+            float side = 0.0f;
+            float font = 1.0f;
+        }
+        node width = Screen.Width();
+        node height = Screen.Height();
+        float.Assign(cell, float.Max(3.0f, float.Min(float.Div(width, 17.0f), float.Div(height, 23.0f))));
+        float.Assign(x, float.Div(float.Sub(width, float.Mul(cell, 16.0f)), 2.0f));
+        float.Assign(y, float.Div(float.Sub(height, float.Mul(cell, 20.0f)), 2.0f));
+        float.Assign(side, float.Add(x, float.Mul(cell, 11.0f)));
+        float.Assign(font, float.Mul(cell, 0.11f));
+        Screen.FillRect(0.0f, 0.0f, width, height, 0.012f, 0.018f, 0.033f, 1.0f);
+        Screen.FillRect(x, y, float.Mul(cell, 10.0f), float.Mul(cell, 20.0f), 0.035f, 0.05f, 0.08f, 1.0f);
+        Screen.OutlineRect(x, y, float.Mul(cell, 10.0f), float.Mul(cell, 20.0f), 0.2f, 0.35f, 0.55f, 1.0f, 1.0f);
+        game.Draw();
+        node colors = TetrisHost.GetColors();
+        node opacity = TetrisHost.GetOpacity();
+        node pixels = For(execute, 0, 199)
+        {
+            body:
+            {
+                node color = TetrisBuffer.Read(colors, pixels.index);
+                Branch(execute, int.Greater(color, 0))
+                {
+                    true:
+                    {
+                        Tile(color, float.Add(x, float.Mul(float.Cast(int.Mod(pixels.index, 10)), cell)), float.Add(y, float.Mul(float.Cast(int.Div(pixels.index, 10)), cell)), cell, ReadAlpha(opacity, pixels.index));
+                    }
+                    false: {}
+                }
+            }
+            completed: {}
+        }
+        Text(title.Data, 6, side, y, font);
+        Text(scoreText.Data, 5, side, float.Add(y, float.Mul(cell, 2.0f)), font);
+        Screen.Number(game.GetScore(), side, float.Add(y, float.Mul(cell, 3.0f)), font, 1.0f, 1.0f, 1.0f, 1.0f);
+        Text(linesText.Data, 5, side, float.Add(y, float.Mul(cell, 5.0f)), font);
+        Screen.Number(game.GetTotalLines(), side, float.Add(y, float.Mul(cell, 6.0f)), font, 1.0f, 1.0f, 1.0f, 1.0f);
+        Text(levelText.Data, 5, side, float.Add(y, float.Mul(cell, 8.0f)), font);
+        Screen.Number(game.GetLevel(), side, float.Add(y, float.Mul(cell, 9.0f)), font, 1.0f, 1.0f, 1.0f, 1.0f);
+        Text(nextText.Data, 4, side, float.Add(y, float.Mul(cell, 11.0f)), font);
+        node next = For(execute, 0, 3)
+        {
+            body:
+            {
+                node block = game.Block(TetrisHost.frameNext, 0, next.index);
+                Tile(int.Add(TetrisHost.frameNext, 1), float.Add(side, float.Mul(float.Cast(block.dx), cell)), float.Add(y, float.Mul(float.Add(float.Cast(block.dy), 12.0f), cell)), cell, 1.0f);
+            }
+            completed: {}
+        }
+        Text(moveText.Data, 6, side, float.Add(y, float.Mul(cell, 16.0f)), font);
+        Text(dropText.Data, 5, side, float.Add(y, float.Mul(cell, 17.0f)), font);
+        Text(pauseText.Data, 7, side, float.Add(y, float.Mul(cell, 18.0f)), font);
+        Text(resetText.Data, 7, side, float.Add(y, float.Mul(cell, 19.0f)), font);
+        Branch(execute, bool.Or(int.NotEqual(game.GetIsPaused(), 0), int.NotEqual(game.GetIsGameOver(), 0)))
+        {
+            true:
+            {
+                Screen.FillRect(x, float.Add(y, float.Mul(cell, 8.0f)), float.Mul(cell, 10.0f), float.Mul(cell, 3.0f), 0.01f, 0.02f, 0.04f, 0.94f);
+                Branch(execute, int.NotEqual(game.GetIsGameOver(), 0))
+                {
+                    true: { Text(overText.Data, 9, float.Add(x, cell), float.Add(y, float.Mul(cell, 9.0f)), float.Mul(cell, 0.14f)); }
+                    false: { Text(pausedText.Data, 6, float.Add(x, float.Mul(cell, 2.0f)), float.Add(y, float.Mul(cell, 9.0f)), float.Mul(cell, 0.14f)); }
+                }
+            }
+            false: {}
+        }
+    }
+
+    float leftTimer = 0.0f;
+    float rightTimer = 0.0f;
+    float downTimer = 0.0f;
+    const int[8] palette = [0, 0x28D7ED, 0xF5CA45, 0xB577EF, 0x66D995, 0xEE6F88, 0x598CE6, 0xEEA052];
+    const int[6] title = [84, 69, 84, 82, 73, 83];
+    const int[5] scoreText = [83, 67, 79, 82, 69];
+    const int[5] linesText = [76, 73, 78, 69, 83];
+    const int[5] levelText = [76, 69, 86, 69, 76];
+    const int[4] nextText = [78, 69, 88, 84];
+    const int[6] moveText = [65, 82, 82, 79, 87, 83];
+    const int[5] dropText = [83, 80, 65, 67, 69];
+    const int[7] pauseText = [80, 32, 80, 65, 85, 83, 69];
+    const int[7] resetText = [82, 32, 82, 69, 83, 69, 84];
+    const int[9] overText = [71, 65, 77, 69, 32, 79, 86, 69, 82];
+    const int[6] pausedText = [80, 65, 85, 83, 69, 68];
+}
+
+[ProgramEnttry, Export]
+library Entry : global
+{
+    HLTetrisGame game;
+    node main(out int errorcode)
+    {
+        game.Make();
+        int.Assign(errorcode, 0);
+    }
+    node Tick(in float deltaTime)
+    {
+        TetrisScreen.Poll(deltaTime);
+        game.Tick(deltaTime);
+        TetrisHost.ConsumeButtons();
+    }
+    node Draw() { TetrisScreen.Draw(game); }
+    node Destroy() { game.Destroy(); }
+}

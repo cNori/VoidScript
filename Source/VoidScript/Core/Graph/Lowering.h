@@ -1,0 +1,79 @@
+#pragma once
+#include "Containers.h"
+#include "../ASM/Optimizer.h"
+#include "../ASM/Preprocessor.h"
+#include "../ASM/Validator.h"
+
+class VOID_SCRIPT_CORE_API NodeLowerer
+{
+public:
+    struct ArrayCount { AssemblyProgram::Text Pin; size_t Count=0; };
+    struct Specialization { VEUtils::Array<ArrayCount> ArrayCounts; };
+    struct Result
+    {
+        bool Success = false;
+        AssemblyProgram Raw, Optimized;
+        AssemblyOptimizer::Stats Optimization;
+        AssemblyProgram::Text Error;
+    };
+    // Normal nodes accept bound Instances or straight-line source calls with
+    // typed nested pure expressions. Exec entries/goto resolve pins separately.
+    // Unbound callbacks, macros and explicit graphs fail instead of being discarded.
+    static Result Lower(const NodeDeclaration& declaration, bool optimize = true);
+    static Result Lower(const NodeDeclaration& declaration, const IContainer& owner, bool optimize = true);
+    static Result Lower(const NodeDeclaration&, const Specialization&, bool optimize = true);
+    static Result Lower(const NodeDeclaration&, const IContainer&, const Specialization&, bool optimize = true);
+    static Result Lower(const Source&, const NodeDeclaration&, bool optimize = true);
+    static Result Lower(const Source&, const NodeDeclaration&, const Specialization&, bool optimize = true);
+    static Result LowerInstance(const NodeInstance&, bool optimize = true);
+    // Find the actual declaring container, including property accessors. Does
+    // not infer ownership by splitting names or by guessing field spelling.
+    static const IContainer* FindOwner(const Source&, const NodeDeclaration&);
+    struct Data
+    {
+        const IContainer* Declaration = nullptr;
+        AssemblyProgram::Text Name, Header;
+        IContainer::ContainerKind Kind = IContainer::ContainerKind::Struct;
+        bool IsExported=false;
+        AssemblyProgram::Text LiteralArrayField;
+        VEUtils::Array<AssemblyProgram::Field> Fields;
+        VEUtils::Array<TypeInfo> Bases; // Retained type references; no guessed byte offsets.
+    };
+    struct Module
+    {
+        bool Success = false;
+        AssemblyProgram::Text Error;
+        VEUtils::SharedObject<Source> ExpandedSource;
+        const Source& Symbols(const Source& original)const{return ExpandedSource?*ExpandedSource:original;}
+        AssemblyProgram::Text ProgramEntryOwner; // [ProgramEnttry] global library, if supplied.
+        VEUtils::Array<Source::Anchor> SourceOwners;
+        VEUtils::Array<Data> Containers;
+        struct Event { Source::Anchor Declaration; AssemblyProgram::Text Owner,Name; };
+        VEUtils::Array<Event> Events; // Function-pointer declarations only, never executable bodies.
+        VEUtils::Array<AssemblyProgram> Functions;
+        VEUtils::Array<Source::Anchor> Templates; // Uninstantiated compile-time array-count definitions.
+        VOID_SCRIPT_CORE_API AssemblyProgram::Text Generate() const;
+    };
+    // Bound node bodies become typed ASM functions. Unbound/macro bodies fail
+    // explicitly; containers, fields and signatures are never silently dropped.
+    struct CompilationScheduler
+    {
+        using Job=void (*)(void*,size_t);
+        void* Context=nullptr;
+        // One independent function pipeline per job: node expansion, type
+        // resolution, optimization and final typed validation. Source is immutable.
+        // Must join all jobs before returning; the caller owns source publication.
+        void (*Run)(void*,size_t,Job,void*)=nullptr;
+    };
+    using ValidationScheduler=CompilationScheduler; // Existing host adapters remain source-compatible.
+    static Module LowerModule(const Source&, bool optimize = true,const CompilationScheduler* scheduler=nullptr);
+    // Rebuild instruction-to-declaration indices after editing/optimizing Code.
+    static void BindOperands(AssemblyProgram&);
+    // Scalar temporaries become registers. Compiler-projected native records
+    // retain aligned memory slots. Other aggregates/pressure need explicit memory
+    // lowering; no invented ISA instructions or registers beyond r99.
+    static bool AssignRegisters(AssemblyProgram&, AssemblyProgram::Text& error, bool eliminateDeadStores = false);
+private:
+    class Builder;
+    static Result LowerOwned(const NodeDeclaration&, const IContainer*, bool, const Specialization* = nullptr, const Source* = nullptr,bool retainRaw=true,bool deferValidation=false);
+};

@@ -1,0 +1,278 @@
+// Generated native class blueprint bases. Do not edit.
+[Namespace("FlaxEngine"), NativeCppType("WindowsWindow"), NativeCppHeader("D:/FlaxFork/Flax_master/Source/Engine/Platform/Windows/WindowsWindow.h")]
+graph __Native_Window {}
+
+[Namespace("FlaxEngine")]
+blueprint Window : FlaxEngine.__Native_Window
+{
+    [NativeCppConstructor("WindowsWindow::WindowsWindow(const CreateWindowSettings &) -> WindowsWindow [cc=1]")]
+    node Make(in const FlaxEngine.CreateWindowSettings& settings) {}
+
+    [NativeCppCopyConstructor("WindowsWindow::WindowsWindow(const WindowsWindow &) -> WindowsWindow [cc=1]")]
+    node Copy(in const FlaxEngine.__Native_Window& source) {}
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindClosed(void *) -> void [cc=1]")]
+    event BindClosed(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindDragLeave(void *) -> void [cc=1]")]
+    event BindDragLeave(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindDraw(void *) -> void [cc=1]")]
+    event BindDraw(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindGotFocus(void *) -> void [cc=1]")]
+    event BindGotFocus(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindHidden(void *) -> void [cc=1]")]
+    event BindHidden(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindLostFocus(void *) -> void [cc=1]")]
+    event BindLostFocus(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindMouseLeave(void *) -> void [cc=1]")]
+    event BindMouseLeave(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "WindowBase::BindShown(void *) -> void [cc=1]")]
+    event BindShown(in Event callback);
+
+    [NativeCallback("float")]
+    [External("C++", "WindowBase::BindUpdate(void *) -> void [cc=1]")]
+    event BindUpdate(in Event callback);
+
+    [External("C++", "WindowsWindow::BringToFront(bool) -> void [cc=1]")]
+    event BringToFront(in bool force);
+
+    [External("C++", "WindowsWindow::EndClippingCursor() -> void [cc=1]")]
+    event EndClippingCursor();
+
+    [External("C++", "WindowBase::EndTextInput() -> void [cc=1]")]
+    event EndTextInput();
+
+    [External("C++", "WindowsWindow::EndTrackingMouse() -> void [cc=1]")]
+    event EndTrackingMouse();
+
+    [External("C++", "WindowsWindow::FlashWindow() -> void [cc=1]")]
+    event FlashWindow();
+
+    [External("C++", "WindowsWindow::Focus() -> void [cc=1]")]
+    event Focus();
+
+    [External("C++", "WindowBase::GetClientBounds() const -> Rectangle [cc=1]")]
+    event GetClientBounds(out FlaxEngine.Rectangle value);
+
+    [External("C++", "WindowBase::GetDpi() const -> int [cc=1]")]
+    event GetDpi(out int value);
+
+    [External("C++", "WindowBase::GetDpiScale() const -> float [cc=1]")]
+    event GetDpiScale(out float value);
+
+    [External("C++", "WindowBase::GetMouseScrollDelta() const -> float [cc=1]")]
+    event GetMouseScrollDelta(out float value);
+
+    [External("C++", "WindowsWindow::GetOpacity() const -> float [cc=1]")]
+    event GetOpacity(out float value);
+
+    [External("C++", "WindowBase::GetRenderingEnabled() const -> bool [cc=1]")]
+    event GetRenderingEnabled(out bool value);
+
+    [External("C++", "WindowsWindow::Hide() -> void [cc=1]")]
+    event Hide();
+
+    [External("C++", "WindowBase::InitSwapChain() -> bool [cc=1]")]
+    event InitSwapChain(out bool value);
+
+    [External("C++", "WindowBase::IsAlwaysOnTop() const -> bool [cc=1]")]
+    event IsAlwaysOnTop(out bool value);
+
+    [External("C++", "WindowsWindow::IsClosed() const -> bool [cc=1]")]
+    event IsClosed(out bool value);
+
+    [External("C++", "WindowBase::IsCursorClipping() const -> bool [cc=1]")]
+    event IsCursorClipping(out bool value);
+
+    [External("C++", "WindowBase::IsFocused() const -> bool [cc=1]")]
+    event IsFocused(out bool value);
+
+    [External("C++", "WindowsWindow::IsForegroundWindow() const -> bool [cc=1]")]
+    event IsForegroundWindow(out bool value);
+
+    [External("C++", "WindowBase::IsFullscreen() const -> bool [cc=1]")]
+    event IsFullscreen(out bool value);
+
+    [External("C++", "WindowBase::IsMain() const -> bool [cc=1]")]
+    event IsMain(out bool value);
+
+    [External("C++", "WindowBase::IsMaximized() const -> bool [cc=1]")]
+    event IsMaximized(out bool value);
+
+    [External("C++", "WindowBase::IsMinimized() const -> bool [cc=1]")]
+    event IsMinimized(out bool value);
+
+    [External("C++", "WindowBase::IsMouseFlippingHorizontally() const -> bool [cc=1]")]
+    event IsMouseFlippingHorizontally(out bool value);
+
+    [External("C++", "WindowBase::IsMouseFlippingVertically() const -> bool [cc=1]")]
+    event IsMouseFlippingVertically(out bool value);
+
+    [External("C++", "WindowBase::IsMouseTracking() const -> bool [cc=1]")]
+    event IsMouseTracking(out bool value);
+
+    [External("C++", "WindowBase::IsVisible() const -> bool [cc=1]")]
+    event IsVisible(out bool value);
+
+    [External("C++", "WindowBase::IsWindowed() const -> bool [cc=1]")]
+    event IsWindowed(out bool value);
+
+    [External("C++", "WindowsWindow::Maximize() -> void [cc=1]")]
+    event Maximize();
+
+    [External("C++", "WindowsWindow::Minimize() -> void [cc=1]")]
+    event Minimize();
+
+    [External("C++", "WindowBase::OnCharInput(wchar_t) -> void [cc=1]")]
+    event OnCharInput(in short c);
+
+    [External("C++", "WindowBase::OnClosed() -> void [cc=1]")]
+    event OnClosed();
+
+    [External("C++", "WindowBase::OnDeleteObject() -> void [cc=1]")]
+    event OnDeleteObject();
+
+    [External("C++", "WindowBase::OnDragLeave() -> void [cc=1]")]
+    event OnDragLeave();
+
+    [External("C++", "WindowBase::OnDraw() -> void [cc=1]")]
+    event OnDraw();
+
+    [External("C++", "WindowBase::OnGotFocus() -> void [cc=1]")]
+    event OnGotFocus();
+
+    [External("C++", "WindowBase::OnLostFocus() -> void [cc=1]")]
+    event OnLostFocus();
+
+    [External("C++", "WindowBase::OnMouseLeave() -> void [cc=1]")]
+    event OnMouseLeave();
+
+    [External("C++", "WindowBase::OnResize(int,int) -> void [cc=1]")]
+    event OnResize(in int width, in int height);
+
+    [External("C++", "WindowBase::OnShow() -> void [cc=1]")]
+    event OnShow();
+
+    [External("C++", "WindowBase::OnUpdate(float) -> void [cc=1]")]
+    event OnUpdate(in float dt);
+
+    [External("C++", "WindowsWindow::Restore() -> void [cc=1]")]
+    event Restore();
+
+    [External("C++", "WindowsWindow::SetBorderless(bool,bool) -> void [cc=1]")]
+    event SetBorderless(in bool isBorderless, in bool maximized);
+
+    [External("C++", "WindowsWindow::SetClientBounds(const Rectangle &) -> void [cc=1]")]
+    event SetClientBounds(in const FlaxEngine.Rectangle& clientArea);
+
+    [External("C++", "WindowBase::SetIsAlwaysOnTop(bool) -> void [cc=1]")]
+    event SetIsAlwaysOnTop(in bool isAlwaysOnTop);
+
+    [External("C++", "WindowsWindow::SetIsFullscreen(bool) -> void [cc=1]")]
+    event SetIsFullscreen(in bool isFullscreen);
+
+    [External("C++", "WindowBase::SetIsVisible(bool) -> void [cc=1]")]
+    event SetIsVisible(in bool isVisible);
+
+    [External("C++", "WindowsWindow::SetOpacity(float) -> void [cc=1]")]
+    event SetOpacity(in float opacity);
+
+    [External("C++", "WindowBase::SetRenderingEnabled(bool) -> void [cc=1]")]
+    event SetRenderingEnabled(in bool in_value);
+
+    [External("C++", "WindowsWindow::Show() -> void [cc=1]")]
+    event Show();
+
+    [External("C++", "WindowsWindow::StartClippingCursor(const Rectangle &) -> void [cc=1]")]
+    event StartClippingCursor(in const FlaxEngine.Rectangle& bounds);
+
+    [External("C++", "WindowBase::StartTextInput() -> void [cc=1]")]
+    event StartTextInput();
+
+    [External("C++", "WindowsWindow::StartTrackingMouse(bool) -> void [cc=1]")]
+    event StartTrackingMouse(in bool useMouseScreenOffset);
+
+    [External("C++", "WindowsWindow::AddRef() -> unsigned long [cc=1]")]
+    event AddRef(out uint value);
+
+    [External("C++", "WindowsWindow::DragLeave() -> long [cc=1]")]
+    event DragLeave(out int value);
+
+    [External("C++", "WindowsWindow::GetScreenInfo(int &,int &,int &,int &) const -> void [cc=1]")]
+    event GetScreenInfo(in int& x, in int& y, in int& width, in int& height);
+
+    [External("C++", "WindowsWindow::HasHWND() const -> bool [cc=1]")]
+    event HasHWND(out bool value);
+
+    [External("C++", "WindowsWindow::Release() -> unsigned long [cc=1]")]
+    event Release(out uint value);
+
+    [External("C++", "WindowsWindow::WndProc(unsigned int,unsigned long long,long long) -> long long [cc=1]")]
+    event WndProc(in uint msg, in ulong wParam, in long lParam, out long value);
+
+    [NativeCppDestructor]
+    node Destroy() {}
+
+}
+
+[Namespace("FlaxEngine"), NativeCppType("VEEditorDockWindow"), NativeCppHeader("D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/UI/EditorWindowBridge.h")]
+graph __Native_EditorWindow {}
+
+[Namespace("FlaxEngine")]
+blueprint EditorWindow : FlaxEngine.__Native_EditorWindow
+{
+    [NativeCppConstructor("VEEditorDockWindow::VEEditorDockWindow() -> VEEditorDockWindow [cc=1]")]
+    node Make() {}
+
+    [NativeCallback("")]
+    [External("C++", "VEEditorDockWindow::BindClosed(void *) -> void [cc=1]")]
+    event BindClosed(in Event callback);
+
+    [NativeCallback("")]
+    [External("C++", "VEEditorDockWindow::BindDraw(void *) -> void [cc=1]")]
+    event BindDraw(in Event callback);
+
+    [NativeCallback("float")]
+    [External("C++", "VEEditorDockWindow::BindUpdate(void *) -> void [cc=1]")]
+    event BindUpdate(in Event callback);
+
+    [External("C++", "VEEditorDockWindow::Close() -> void [cc=1]")]
+    event Close();
+
+    [External("C++", "VEEditorDockWindow::GetHandle() const -> int [cc=1]")]
+    event GetHandle(out int value);
+
+    [External("C++", "VEEditorDockWindow::GetHeight() const -> float [cc=1]")]
+    event GetHeight(out float value);
+
+    [External("C++", "VEEditorDockWindow::GetWidth() const -> float [cc=1]")]
+    event GetWidth(out float value);
+
+    [External("C++", "VEEditorDockWindow::IsOpen() const -> bool [cc=1]")]
+    event IsOpen(out bool value);
+
+    [External("C++", "VEEditorDockWindow::ShowDocked() -> bool [cc=1]")]
+    event ShowDocked(out bool value);
+
+    [External("C++", "VEEditorDockWindow::ShowFloating() -> bool [cc=1]")]
+    event ShowFloating(out bool value);
+
+    [NativeCppDestructor]
+    node Destroy() {}
+
+}
+

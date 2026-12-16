@@ -1,0 +1,69 @@
+library VoidProjectInfo
+{
+	//Void Engine spec don't touch it
+	const char[] Type = u8"FE_VES_HOST";
+	const ulong Version = 0;
+	//end spec
+	
+	//Library = 0,Executable = 1;
+	const ulong Info = 0;
+
+	
+	//path to dir with .VoidScript files
+	//in flax is "Content/" , "Plugins/VoidScript/Content/Standard"
+	const char16[,] SourceFolders= [u"Content"];
+	//VE_RefectSettings
+	const char16[,] VEReflectSourceFolders;
+
+	const char[] VEReflectGlobalNamespaceOverwrite= u8"FlaxEngine";
+	
+	//VES_Interpreter settings
+	const bool Enabled = true;
+	//compile as we run
+	const bool JustInTimeCompile = true;
+	//compile funcions as we run
+	const bool PreferedCppCompile = true;
+
+	
+	//VES_Compiler settings
+	const char16[] CppOutputFolder= u"Cache/VoidScript/Cpp";
+
+	const char16[] ReflectOutputFolder= u"Source/VoidScript/Host/Generated";
+
+	const char16[] VASMOutputFolder= u"Cache/VoidScript/VASM";
+
+	const char16[] OutputCasheFolder= u"Cache/VoidScript";
+	const char[,] Defines = [
+        "BUILD_DEVELOPMENT": "1",
+        "PLATFORM_WINDOWS": "1",
+        "PLATFORM_WIN32": "1",
+        "WIN32": "1",
+        "WIN64": "1",
+        "USE_EDITOR": "1",
+        "FLAXENGINE_API": "__declspec(dllimport)",
+        "VOIDSCRIPT_API": "__declspec(dllimport)"
+      ];
+	const char[,] CompilerArguments = [
+        "--target=x86_64-pc-windows-msvc",
+        "-fms-extensions",
+        "-U_MSC_VER"
+      ];
+
+const char16[] VEReflectEngineFolder = u"../../../../FlaxFork/Flax_master";
+
+const char[] VEReflectModule = u8"FlaxRender2D";
+
+const char16[,] VEReflectSourceFiles = [u"$(EnginePath)/Source/Engine/Render2D/Render2D.h",u"$(EnginePath)/Source/Engine/Core/Math/Rectangle.h",u"$(EnginePath)/Source/Engine/Core/Math/Color.h",u"Source/VoidScript/Host/ScreenHost.h",u"Source/VoidScript/UI/EditorWindowBridge.h",u"$(EnginePath)/Source/Engine/Platform/Base/WindowBase.h",u"$(EnginePath)/Source/Engine/Platform/Windows/WindowsWindow.h",u"$(EnginePath)/Source/Engine/Platform/CreateWindowSettings.h"];
+
+const char16[,] VEReflectIncludeFolders = [u"$(EnginePath)/Source",u"$(EnginePath)/Source/ThirdParty",u"Source"];
+
+const bool VEReflectInstanceMethods = true;
+
+const char[,] VEReflectNativeClasses = ["WindowsWindow":"Window", "VEEditorDockWindow":"EditorWindow"];
+
+const char[] VEReflectLifetimePolicy = u8"VoidScriptHost::NativeLifetime";
+
+const char16[] VEReflectLifetimeHeader = u"Source/VoidScript/Host/NativeLifetime.h";
+
+const char[,] VEReflectMetadataOnlyFields = ["CreateWindowSettings::TypeInitializer", "CreateWindowSettings::IsRegularWindow"];
+}

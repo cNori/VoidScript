@@ -1,0 +1,1259 @@
+// Self-contained high-level Tetris. Compose with Content/Standard/Standard.VoidScript.
+// Entry.main initializes; Entry.Tick consumes one input mask; Entry.Draw snapshots.
+// No external C++ calls: the same source executes in the interpreter and native code.
+// Buttons: left=1, right=2, rotate=4, soft drop=8, hard drop=16, pause=32, restart=64.
+// Board and bag use the shared tracked heap. Frame buffers are library-owned arrays.
+// Rotation uses simple kicks around a 4x4 pivot, not guideline/SRS rotation.
+
+enum Tetromino : int { I=0, O=1, T=2, S=3, Z=4, J=5, L=6 }
+enum TetrisKey : int { Left=0, Right=1, Rotate=2, SoftDrop=3, HardDrop=4, Pause=5, Restart=6 }
+
+// Internal implementations. No external array signatures or native helper contracts.
+library Pointer
+{
+    asm Assign(in MemoryAddress& target, in MemoryAddress value)
+    {
+        load r0, value;
+        store r0, target;
+        ret;
+    }
+}
+
+library TetrisBuffer
+{
+    asm Allocate(in int count, out MemoryAddress value)
+    {
+        load r2, count;
+        new r0, int[r2];
+        store r0, value;
+        ret;
+    }
+    asm Release(in MemoryAddress data)
+    {
+        load r0, data;
+        free r0;
+        ret;
+    }
+    asm Read(in MemoryAddress data, in int index, out int value) pure
+    {
+        load r0, data;
+        load r1, value.Data;
+        load r2, index;
+        add r3, r2, 1;
+        copy r0, int[r2..r3], r1, int[1];
+        ret;
+    }
+    asm Write(in MemoryAddress data, in int index, in int value)
+    {
+        load r0, value.Data;
+        load r1, data;
+        load r2, index;
+        add r3, r2, 1;
+        copy r0, int[1], r1, int[r2..r3];
+        ret;
+    }
+    asm Clear(in MemoryAddress data, in int count)
+    {
+        load r0, data;
+        load r2, count;
+        fill r0, int[r2], 0;
+        ret;
+    }
+    asm Copy(in MemoryAddress source, in MemoryAddress target, in int count)
+    {
+        load r0, source;
+        load r1, target;
+        load r2, count;
+        copy r0, int[r2], r1, int[r2];
+        ret;
+    }
+}
+
+// Embedders submit edge-triggered input bits and consume a 10x20 frame snapshot.
+// No engine, keyboard, rendering or random-number functions are invented here.
+library TetrisHost
+{
+    [Export]
+    node SetButtons(in int mask)
+    {
+        int.Assign(buttons, int.And(mask, 127));
+    }
+    node ConsumeButtons()
+    {
+        int.Assign(buttons, 0);
+    }
+    [Export]
+    node SetSeed(in int value)
+    {
+        int.Assign(seed, int.Or(int.And(value, 2147483647), 1));
+    }
+    asm Pressed(in int key, out int value)
+    {
+        load r0, key;
+        move r1, 1;
+        lshift r1, r1, r0;
+        load r0, TetrisHost.buttons;
+        and r2, r0, r1;
+        store r2, value;
+        ret;
+    }
+    asm Random(in int exclusiveMax, out int value)
+    {
+        load r1, exclusiveMax;
+        gthan r2, r1, 0;
+        jump r2, Positive;
+        move r0, 0;
+        store r0, value;
+        ret;
+    Positive:
+        load r0, TetrisHost.seed;
+        lshift r2, r0, 13;
+        xor r0, r0, r2;
+        rshift r2, r0, 17;
+        xor r0, r0, r2;
+        lshift r2, r0, 5;
+        xor r0, r0, r2;
+        and r0, r0, 2147483647;
+        nequal r2, r0, 0;
+        jump r2, NonZero;
+        move r0, 1234567;
+    NonZero:
+        store r0, TetrisHost.seed;
+        rem r2, r0, r1;
+        store r2, value;
+        ret;
+    }
+    node BeginFrame()
+    {
+        TetrisBuffer.Clear(colors.Data, 200);
+    }
+    node Cell(in int cellX, in int cellY, in int color, in float alpha)
+    {
+        node index = int.Add(int.Mul(cellY, 10), cellX);
+        TetrisBuffer.Write(colors.Data, index.value, color);
+        WriteAlpha(opacity.Data, index.value, alpha);
+    }
+    asm WriteAlpha(in MemoryAddress data, in int index, in float value)
+    {
+        load r0, value.Data;
+        load r1, data;
+        load r2, index;
+        add r3, r2, 1;
+        copy r0, float[1], r1, float[r2..r3];
+        ret;
+    }
+    node Hud(in int score, in int lines, in int level, in int nextPiece, in int paused, in int gameOver)
+    {
+        int.Assign(frameScore, score);
+        int.Assign(frameLines, lines);
+        int.Assign(frameLevel, level);
+        int.Assign(frameNext, nextPiece);
+        int.Assign(framePaused, paused);
+        int.Assign(frameGameOver, gameOver);
+    }
+    node EndFrame() {}
+    [Export]
+    asm GetColors(out MemoryAddress value) pure
+    {
+        load r0, TetrisHost.colors.Data;
+        store r0, value;
+        ret;
+    }
+    [Export]
+    asm GetOpacity(out MemoryAddress value) pure
+    {
+        load r0, TetrisHost.opacity.Data;
+        store r0, value;
+        ret;
+    }
+
+    int buttons = 0;
+    int seed = 1234567;
+    int[200] colors;
+    float[200] opacity;
+    int frameScore = 0;
+    int frameLines = 0;
+    int frameLevel = 0;
+    int frameNext = 0;
+    int framePaused = 0;
+    int frameGameOver = 0;
+}
+
+// Inclusive signed-step iteration. A zero step has no iterations.
+library Flow : global
+{
+    macro For(in exec execute, in int first, in int last, in int step = 1, out exec body, out int index, out exec completed)
+    {
+        node counter = int.Make();
+        node check = Branch(execute, bool.Or(bool.And(int.GreaterEqual(step, 1), int.LessEqual(counter, last)), bool.And(int.Less(step, 0), int.GreaterEqual(counter, last))))
+        {
+            true:
+            {
+                node sequence = Sequence(check.true)
+                {
+                    then 0:
+                    {
+                        int.Assign(index, counter);
+                        goto body;
+                    }
+                    then 1:
+                    {
+                        int.Assign(counter, int.Add(counter, step));
+                        goto check.execute;
+                    }
+                }
+            }
+            false:
+            {
+                goto completed;
+            }
+        }
+        execute:
+        {
+            int.Assign(counter, first);
+            goto check.execute;
+        }
+    }
+
+    // Break only sets the flag. Completion runs once after the body unwinds.
+    macro Loop(in exec execute, in exec Break, out exec body, out exec completed)
+    {
+        node stopped = bool.Make();
+        node check = Branch(execute, bool.Not(stopped))
+        {
+            true:
+            {
+                node sequence = Sequence(check.true)
+                {
+                    then 0:
+                    {
+                        goto body;
+                    }
+                    then 1:
+                    {
+                        goto check.execute;
+                    }
+                }
+            }
+            false:
+            {
+                goto completed;
+            }
+        }
+        execute:
+        {
+            bool.Assign(stopped, false);
+            goto check.execute;
+        }
+        Break:
+        {
+            bool.Assign(stopped, true);
+        }
+    }
+}
+
+[Export]
+graph HLTetrisGame
+{
+public:
+    asm GetScore(out int value) pure
+    {
+        load r0, this.score;
+        store r0, value;
+        ret;
+    }
+    asm GetTotalLines(out int value) pure
+    {
+        load r0, this.lines;
+        store r0, value;
+        ret;
+    }
+    asm GetLevel(out int value) pure
+    {
+        load r0, this.level;
+        store r0, value;
+        ret;
+    }
+    asm GetIsPaused(out int value) pure
+    {
+        load r0, this.paused;
+        store r0, value;
+        ret;
+    }
+    asm GetIsGameOver(out int value) pure
+    {
+        load r0, this.gameOver;
+        store r0, value;
+        ret;
+    }
+
+    // These are explicit implementations, not generated constructors.
+    node Make()
+    {
+        Destroy();
+        node boardBuffer = TetrisBuffer.Allocate(200);
+        Pointer.Assign(board, boardBuffer.value);
+        node bagBuffer = TetrisBuffer.Allocate(7);
+        Pointer.Assign(bag, bagBuffer.value);
+        Reset();
+    }
+
+    node Destroy()
+    {
+        TetrisBuffer.Release(board);
+        TetrisBuffer.Release(bag);
+        Pointer.Assign(board, null);
+        Pointer.Assign(bag, null);
+    }
+
+    node Draw()
+    {
+        Render();
+    }
+
+    node Start()
+    {
+        Reset();
+    }
+    node Tick(in float deltaTime)
+    {
+        Update(deltaTime);
+    }
+
+    node Reset()
+    {
+        TetrisBuffer.Clear(board, 200);
+        int.Assign(score, 0);
+        int.Assign(lines, 0);
+        int.Assign(level, 0);
+        int.Assign(paused, 0);
+        int.Assign(gameOver, 0);
+        float.Assign(elapsed, 0.0f);
+        int.Assign(bagIndex, 7);
+        node next = DrawFromBag();
+        int.Assign(nextPiece, next.value);
+        Spawn();
+    }
+
+private:
+    node DrawFromBag(out int value)
+    {
+        node sequence30 = Sequence(execute)
+        {
+            then 0:
+            {
+                node branch29 = Branch(sequence30.then[0], int.GreaterEqual(bagIndex, 7))
+                {
+                    true:
+                    {
+                        node sequence31 = Sequence(branch29.true)
+                        {
+                            then 0:
+                            {
+                                node init = For(sequence31.then[0], 0, 6)
+                                {
+                                    body:
+                                    {
+                                        TetrisBuffer.Write(bag, init.index, init.index);
+                                    }
+                                    completed:
+                                    {
+                                    }
+                                }
+                            }
+                            then 1:
+                            {
+                                node sequence33 = Sequence(sequence31.then[1])
+                                {
+                                    then 0:
+                                    {
+                                        node shuffle = For(sequence33.then[0], 6, 1, -1)
+                                        {
+                                            body:
+                                            {
+                                                local
+                                                {
+                                                    int a = 0;
+                                                }
+                                                local
+                                                {
+                                                    int b = 0;
+                                                }
+                                                node random = TetrisHost.Random(int.Add(shuffle.index, 1));
+                                                int.Assign(a, TetrisBuffer.Read(bag, shuffle.index));
+                                                int.Assign(b, TetrisBuffer.Read(bag, random.value));
+                                                TetrisBuffer.Write(bag, shuffle.index, b);
+                                                TetrisBuffer.Write(bag, random.value, a);
+                                            }
+                                            completed:
+                                            {
+                                            }
+                                        }
+                                    }
+                                    then 1:
+                                    {
+                                        int.Assign(bagIndex, 0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                int.Assign(value, TetrisBuffer.Read(bag, bagIndex));
+                int.Assign(bagIndex, int.Add(bagIndex, 1));
+            }
+        }
+    }
+
+    node Spawn()
+    {
+        int.Assign(piece, nextPiece);
+        node next = DrawFromBag();
+        int.Assign(nextPiece, next.value);
+        int.Assign(rotation, 0);
+        int.Assign(x, 3);
+        int.Assign(y, -2);
+        node query46 = CanPlace(piece, rotation, x, y);
+        node branch47 = Branch(query46.then, int.NotEqual(query46.valid, 0))
+        {
+            true:
+            {
+            }
+            false:
+            {
+                int.Assign(gameOver, 1);
+            }
+        }
+    }
+
+    node Block(in int kind, in int turn, in int index, out int dx, out int dy)
+    {
+        int.Assign(dx, 0);
+        int.Assign(dy, 0);
+        local
+        {
+            int mask = 0;
+        }
+        local
+        {
+            int ordinal = 0;
+        }
+        local
+        {
+            int cellX = 0;
+        }
+        local
+        {
+            int cellY = 0;
+        }
+        local
+        {
+            int oldX = 0;
+        }
+        node step49 = int.Assign(mask, TetrisBuffer.Read(masks.Data, kind));
+        node scan = For(step49.then, 0, 15)
+        {
+            body:
+            {
+                node branch50 = Branch(scan.body, int.NotEqual(int.And(mask, int.ShiftLeft(1, scan.index)), 0))
+                {
+                    true:
+                    {
+                        node branch51 = Branch(branch50.true, int.Equal(ordinal, index))
+                        {
+                            true:
+                            {
+                                int.Assign(cellX, int.Mod(scan.index, 4));
+                                node step53 = int.Assign(cellY, int.Div(scan.index, 4));
+                                node sequence55 = Sequence(step53.then)
+                                {
+                                    then 0:
+                                    {
+                                        node branch54 = Branch(sequence55.then[0], int.NotEqual(kind, 1))
+                                        {
+                                            true:
+                                            {
+                                                node turns = For(branch54.true, 0, int.Sub(turn, 1))
+                                                {
+                                                    body:
+                                                    {
+                                                        int.Assign(oldX, cellX);
+                                                        int.Assign(cellX, int.Sub(3, cellY));
+                                                        int.Assign(cellY, oldX);
+                                                    }
+                                                    completed:
+                                                    {
+                                                    }
+                                                }
+                                            }
+                                            false:
+                                            {
+                                            }
+                                        }
+                                    }
+                                    then 1:
+                                    {
+                                        int.Assign(dx, cellX);
+                                        int.Assign(dy, cellY);
+                                        return;
+                                    }
+                                }
+                            }
+                            false:
+                            {
+                                int.Assign(ordinal, int.Add(ordinal, 1));
+                            }
+                        }
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            completed:
+            {
+            }
+        }
+    }
+
+    node CanPlace(in int kind, in int turn, in int originX, in int originY, out int valid)
+    {
+        local
+        {
+            int worldX = 0;
+        }
+        local
+        {
+            int worldY = 0;
+        }
+        node sequence62 = Sequence(execute)
+        {
+            then 0:
+            {
+                node blocks = For(sequence62.then[0], 0, 3)
+                {
+                    body:
+                    {
+                        node cell = Block(kind, turn, blocks.index);
+                        int.Assign(worldX, int.Add(originX, cell.dx));
+                        node step64 = int.Assign(worldY, int.Add(originY, cell.dy));
+                        node sequence66 = Sequence(step64.then)
+                        {
+                            then 0:
+                            {
+                                node branch65 = Branch(sequence66.then[0], bool.Or(bool.Or(int.Less(worldX, 0), int.GreaterEqual(worldX, 10)), int.GreaterEqual(worldY, 20)))
+                                {
+                                    true:
+                                    {
+                                        int.Assign(valid, 0);
+                                        return;
+                                    }
+                                    false:
+                                    {
+                                    }
+                                }
+                            }
+                            then 1:
+                            {
+                                node branch68 = Branch(sequence66.then[1], int.GreaterEqual(worldY, 0))
+                                {
+                                    true:
+                                    {
+                                        node branch69 = Branch(branch68.true, int.NotEqual(TetrisBuffer.Read(board, int.Add(int.Mul(worldY, 10), worldX)), 0))
+                                        {
+                                            true:
+                                            {
+                                                int.Assign(valid, 0);
+                                                return;
+                                            }
+                                            false:
+                                            {
+                                            }
+                                        }
+                                    }
+                                    false:
+                                    {
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                int.Assign(valid, 1);
+            }
+        }
+    }
+
+    node Move(in int offsetX, in int offsetY, out int moved)
+    {
+        local
+        {
+            int targetX = 0;
+        }
+        local
+        {
+            int targetY = 0;
+        }
+        int.Assign(targetX, int.Add(x, offsetX));
+        int.Assign(targetY, int.Add(y, offsetY));
+        node query74 = CanPlace(piece, rotation, targetX, targetY);
+        node step75 = int.Assign(moved, query74.valid);
+        node branch76 = Branch(step75.then, int.NotEqual(moved, 0))
+        {
+            true:
+            {
+                int.Assign(x, targetX);
+                int.Assign(y, targetY);
+            }
+            false:
+            {
+            }
+        }
+    }
+
+    node Rotate(out int rotated)
+    {
+        local
+        {
+            int turn = 0;
+        }
+        local
+        {
+            int targetX = 0;
+        }
+        local
+        {
+            int targetY = 0;
+        }
+        node step79 = int.Assign(turn, int.Mod(int.Add(rotation, 1), 4));
+        node sequence80 = Sequence(step79.then)
+        {
+            then 0:
+            {
+                node kicks = For(sequence80.then[0], 0, 5)
+                {
+                    body:
+                    {
+                        int.Assign(targetX, int.Add(x, TetrisBuffer.Read(kickX.Data, kicks.index)));
+                        int.Assign(targetY, int.Add(y, TetrisBuffer.Read(kickY.Data, kicks.index)));
+                        node query83 = CanPlace(piece, turn, targetX, targetY);
+                        node branch84 = Branch(query83.then, int.NotEqual(query83.valid, 0))
+                        {
+                            true:
+                            {
+                                int.Assign(rotation, turn);
+                                int.Assign(x, targetX);
+                                int.Assign(y, targetY);
+                                int.Assign(rotated, 1);
+                                return;
+                            }
+                            false:
+                            {
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                int.Assign(rotated, 0);
+            }
+        }
+    }
+
+    node StepDown(in int manual)
+    {
+        node movement = Move(0, 1);
+        node branch90 = Branch(movement.then, int.NotEqual(movement.moved, 0))
+        {
+            true:
+            {
+                node branch91 = Branch(branch90.true, int.NotEqual(manual, 0))
+                {
+                    true:
+                    {
+                        int.Assign(score, int.Add(score, 1));
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            false:
+            {
+                Lock();
+            }
+        }
+    }
+
+    node HardDrop()
+    {
+        local
+        {
+            int distance = 0;
+        }
+        node sequence94 = Sequence(execute)
+        {
+            then 0:
+            {
+                node drop = Loop(sequence94.then[0])
+                {
+                    body:
+                    {
+                        node movement = Move(0, 1);
+                        node branch95 = Branch(movement.then, int.NotEqual(movement.moved, 0))
+                        {
+                            true:
+                            {
+                                int.Assign(distance, int.Add(distance, 1));
+                            }
+                            false:
+                            {
+                                goto drop.Break;
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                int.Assign(score, int.Add(score, int.Mul(distance, 2)));
+                Lock();
+            }
+        }
+    }
+
+    node Lock()
+    {
+        node sequence99 = Sequence(execute)
+        {
+            then 0:
+            {
+                node validate = For(sequence99.then[0], 0, 3)
+                {
+                    body:
+                    {
+                        node cell = Block(piece, rotation, validate.index);
+                        node branch100 = Branch(cell.then, int.Less(int.Add(y, cell.dy), 0))
+                        {
+                            true:
+                            {
+                                int.Assign(gameOver, 1);
+                                return;
+                            }
+                            false:
+                            {
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                node sequence102 = Sequence(sequence99.then[1])
+                {
+                    then 0:
+                    {
+                        node stamp = For(sequence102.then[0], 0, 3)
+                        {
+                            body:
+                            {
+                                node cell = Block(piece, rotation, stamp.index);
+                                TetrisBuffer.Write(board, int.Add(int.Mul(int.Add(y, cell.dy), 10), int.Add(x, cell.dx)), int.Add(piece, 1));
+                            }
+                            completed:
+                            {
+                            }
+                        }
+                    }
+                    then 1:
+                    {
+                        ClearLines();
+                        Spawn();
+                    }
+                }
+            }
+        }
+    }
+
+    node ClearLines(out int cleared)
+    {
+        local
+        {
+            int writeRow = 19;
+        }
+        local
+        {
+            int full = 0;
+        }
+        local
+        {
+            int count = 0;
+        }
+        local
+        {
+            int points = 0;
+        }
+        node sequence106 = Sequence(execute)
+        {
+            then 0:
+            {
+                node rows = For(sequence106.then[0], 19, 0, -1)
+                {
+                    body:
+                    {
+                        node step107 = int.Assign(full, 1);
+                        node sequence108 = Sequence(step107.then)
+                        {
+                            then 0:
+                            {
+                                node columns = For(sequence108.then[0], 0, 9)
+                                {
+                                    body:
+                                    {
+                                        node branch109 = Branch(columns.body, int.Equal(TetrisBuffer.Read(board, int.Add(int.Mul(rows.index, 10), columns.index)), 0))
+                                        {
+                                            true:
+                                            {
+                                                int.Assign(full, 0);
+                                            }
+                                            false:
+                                            {
+                                            }
+                                        }
+                                    }
+                                    completed:
+                                    {
+                                    }
+                                }
+                            }
+                            then 1:
+                            {
+                                node branch111 = Branch(sequence108.then[1], int.NotEqual(full, 0))
+                                {
+                                    true:
+                                    {
+                                        int.Assign(count, int.Add(count, 1));
+                                    }
+                                    false:
+                                    {
+                                        node sequence114 = Sequence(branch111.false)
+                                        {
+                                            then 0:
+                                            {
+                                                node branch113 = Branch(sequence114.then[0], int.NotEqual(rows.index, writeRow))
+                                                {
+                                                    true:
+                                                    {
+                                                        node copy = For(branch113.true, 0, 9)
+                                                        {
+                                                            body:
+                                                            {
+                                                                TetrisBuffer.Write(board, int.Add(int.Mul(writeRow, 10), copy.index), TetrisBuffer.Read(board, int.Add(int.Mul(rows.index, 10), copy.index)));
+                                                            }
+                                                            completed:
+                                                            {
+                                                            }
+                                                        }
+                                                    }
+                                                    false:
+                                                    {
+                                                    }
+                                                }
+                                            }
+                                            then 1:
+                                            {
+                                                int.Assign(writeRow, int.Sub(writeRow, 1));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                node sequence117 = Sequence(sequence106.then[1])
+                {
+                    then 0:
+                    {
+                        node emptyRows = For(sequence117.then[0], writeRow, 0, -1)
+                        {
+                            body:
+                            {
+                                node columns = For(emptyRows.body, 0, 9)
+                                {
+                                    body:
+                                    {
+                                        TetrisBuffer.Write(board, int.Add(int.Mul(emptyRows.index, 10), columns.index), 0);
+                                    }
+                                    completed:
+                                    {
+                                    }
+                                }
+                            }
+                            completed:
+                            {
+                            }
+                        }
+                    }
+                    then 1:
+                    {
+                        int.Assign(points, int.Mul(TetrisBuffer.Read(linePoints.Data, count), int.Add(level, 1)));
+                        int.Assign(score, int.Add(score, points));
+                        int.Assign(lines, int.Add(lines, count));
+                        int.Assign(level, int.Div(lines, 10));
+                        int.Assign(cleared, count);
+                    }
+                }
+            }
+        }
+    }
+
+public:
+    node Update(in float deltaTime)
+    {
+        local
+        {
+            float interval = 0.8f;
+        }
+        node update = Sequence(execute)
+        {
+            then 0:
+            {
+                node restart = TetrisHost.Pressed(6);
+                node branch124 = Branch(restart.then, int.NotEqual(restart.value, 0))
+                {
+                    true:
+                    {
+                        Reset();
+                        return;
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                node pause = TetrisHost.Pressed(5);
+                node branch126 = Branch(pause.then, int.NotEqual(pause.value, 0))
+                {
+                    true:
+                    {
+                        int.Assign(paused, int.Xor(paused, 1));
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 2:
+            {
+                node branch128 = Branch(update.then[2], int.NotEqual(int.Or(paused, gameOver), 0))
+                {
+                    true:
+                    {
+                        return;
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 3:
+            {
+                node left = TetrisHost.Pressed(0);
+                node branch129 = Branch(left.then, int.NotEqual(left.value, 0))
+                {
+                    true:
+                    {
+                        Move(-1, 0);
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 4:
+            {
+                node right = TetrisHost.Pressed(1);
+                node branch131 = Branch(right.then, int.NotEqual(right.value, 0))
+                {
+                    true:
+                    {
+                        Move(1, 0);
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 5:
+            {
+                node rotate = TetrisHost.Pressed(2);
+                node branch133 = Branch(rotate.then, int.NotEqual(rotate.value, 0))
+                {
+                    true:
+                    {
+                        Rotate();
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 6:
+            {
+                node hard = TetrisHost.Pressed(4);
+                node branch135 = Branch(hard.then, int.NotEqual(hard.value, 0))
+                {
+                    true:
+                    {
+                        HardDrop();
+                        float.Assign(elapsed, 0.0f);
+                        return;
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 7:
+            {
+                node soft = TetrisHost.Pressed(3);
+                node branch138 = Branch(soft.then, int.NotEqual(soft.value, 0))
+                {
+                    true:
+                    {
+                        StepDown(1);
+                        float.Assign(elapsed, 0.0f);
+                        return;
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            then 8:
+            {
+                float.Assign(elapsed, float.Add(elapsed, float.Min(float.Max(deltaTime, 0.0f), 0.25f)));
+                node timer = float.Assign(interval, float.Max(float.Sub(0.8f, float.Mul(float.Cast(level), 0.06f)), 0.08f));
+                node gravity = Loop(timer.then)
+                {
+                    body:
+                    {
+                        node branch142 = Branch(gravity.body, float.GreaterEqual(elapsed, interval))
+                        {
+                            true:
+                            {
+                                float.Assign(elapsed, float.Sub(elapsed, interval));
+                                node step = StepDown(0);
+                                node branch144 = Branch(step.then, int.NotEqual(gameOver, 0))
+                                {
+                                    true:
+                                    {
+                                        goto gravity.Break;
+                                    }
+                                    false:
+                                    {
+                                    }
+                                }
+                            }
+                            false:
+                            {
+                                goto gravity.Break;
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    node GhostY(out int value)
+    {
+        local
+        {
+            int ghost = 0;
+        }
+        node step145 = int.Assign(ghost, y);
+        node sequence146 = Sequence(step145.then)
+        {
+            then 0:
+            {
+                node descend = Loop(sequence146.then[0])
+                {
+                    body:
+                    {
+                        node query147 = CanPlace(piece, rotation, x, int.Add(ghost, 1));
+                        node branch148 = Branch(query147.then, int.NotEqual(query147.valid, 0))
+                        {
+                            true:
+                            {
+                                int.Assign(ghost, int.Add(ghost, 1));
+                            }
+                            false:
+                            {
+                                goto descend.Break;
+                            }
+                        }
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                int.Assign(value, ghost);
+            }
+        }
+    }
+
+    node DrawAt(in int originX, in int originY, in float alpha)
+    {
+        node blocks = For(execute, 0, 3)
+        {
+            body:
+            {
+                node cell = Block(piece, rotation, blocks.index);
+                node branch151 = Branch(cell.then, int.GreaterEqual(int.Add(originY, cell.dy), 0))
+                {
+                    true:
+                    {
+                        TetrisHost.Cell(int.Add(originX, cell.dx), int.Add(originY, cell.dy), int.Add(piece, 1), alpha);
+                    }
+                    false:
+                    {
+                    }
+                }
+            }
+            completed:
+            {
+            }
+        }
+    }
+
+public:
+    node Render()
+    {
+        node step153 = TetrisHost.BeginFrame();
+        node sequence154 = Sequence(step153.then)
+        {
+            then 0:
+            {
+                node cells = For(sequence154.then[0], 0, 199)
+                {
+                    body:
+                    {
+                        TetrisHost.Cell(int.Mod(cells.index, 10), int.Div(cells.index, 10), TetrisBuffer.Read(board, cells.index), 1.0f);
+                    }
+                    completed:
+                    {
+                    }
+                }
+            }
+            then 1:
+            {
+                node sequence157 = Sequence(sequence154.then[1])
+                {
+                    then 0:
+                    {
+                        node branch156 = Branch(sequence157.then[0], int.Equal(gameOver, 0))
+                        {
+                            true:
+                            {
+                                node ghost = GhostY();
+                                DrawAt(x, ghost.value, 0.25f);
+                                DrawAt(x, y, 1.0f);
+                            }
+                            false:
+                            {
+                            }
+                        }
+                    }
+                    then 1:
+                    {
+                        TetrisHost.Hud(GetScore(), GetTotalLines(), GetLevel(), nextPiece, GetIsPaused(), GetIsGameOver());
+                        TetrisHost.EndFrame();
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    MemoryAddress board = null;
+    MemoryAddress bag = null;
+    int bagIndex = 7;
+    int piece = 0;
+    int nextPiece = 0;
+    int rotation = 0;
+    int x = 3;
+    int y = -2;
+    int score = 0;
+    int lines = 0;
+    int level = 0;
+    int paused = 0;
+    int gameOver = 0;
+    float elapsed = 0.0f;
+    const int[7] masks = [0x00F0, 0x0066, 0x0072, 0x0036, 0x0063, 0x0071, 0x0074];
+    const int[6] kickX = [0, -1, 1, -2, 2, 0];
+    const int[6] kickY = [0, 0, 0, 0, 0, -1];
+    const int[5] linePoints = [0, 100, 300, 500, 800];
+}
+
+[ProgramEnttry, Export]
+library Entry : global
+{
+    HLTetrisGame game;
+    node main(out int errorcode)
+    {
+        game.Make();
+        int.Assign(errorcode, 0);
+    }
+    node Tick(in float deltaTime)
+    {
+        game.Tick(deltaTime);
+        TetrisHost.ConsumeButtons();
+    }
+    node Draw()
+    {
+        game.Draw();
+    }
+    node Destroy()
+    {
+        game.Destroy();
+    }
+}

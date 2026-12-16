@@ -1,0 +1,32 @@
+{
+  "ID": "e2bd601847c242ad8ac2dd42ef692e43",
+  "TypeName": "FlaxEngine.SceneAsset",
+  "EngineBuild": 7018,
+  "Data": [
+    {
+      "ID": "e2bd601847c242ad8ac2dd42ef692e43",
+      "TypeName": "FlaxEngine.Scene"
+    },
+    {
+      "ID": "a77206803a724cc0adf2205922bdba23",
+      "TypeName": "FlaxEngine.EmptyActor",
+      "ParentID": "e2bd601847c242ad8ac2dd42ef692e43",
+      "Name": "HL Tetris"
+    },
+    {
+      "ID": "867d7ed13e36461abbaed9db8520d287",
+      "TypeName": "VoidScript.VoidScriptScreenScript",
+      "ParentID": "a77206803a724cc0adf2205922bdba23",
+      "SourcePath": "Plugins/VoidScript/Content/Examples/HL-Tetris-Screen.VoidScript",
+      "ApplicationLibraryPath": "Plugins/VoidScript/Content/Examples/HL-Tetris.VoidScript",
+      "GraphName": ""
+    },
+    {
+      "ID": "ee26c8e917e143adbf0dd75d8ec63987",
+      "TypeName": "FlaxEngine.Camera",
+      "ParentID": "e2bd601847c242ad8ac2dd42ef692e43",
+      "Name": "Camera",
+      "StaticFlags": 0
+    }
+  ]
+}

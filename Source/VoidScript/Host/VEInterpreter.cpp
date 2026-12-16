@@ -1,0 +1,746 @@
+#include "VEInterpreter.h"
+#include "EngineBindings.h"
+#include "ProjectConfiguration.h"
+#include "NativeCompilation.h"
+#include "../Core/Graph/Lowering.h"
+#include "../Core/Graph/Lookup.h"
+#include "../Core/Graph/ProgramEntry.h"
+#include "../Core/Graph/CppGenerator.h"
+#include "../Core/Runtime/Interpreter.h"
+#include "../Core/Runtime/ModuleInstance.h"
+#include "../Core/Runtime/StateArray.h"
+#include "../Core/Runtime/WildcardValue.h"
+#include "../Diagnostic.h"
+#include "../Core/StandardLibrary.h"
+#include "Engine/Core/Log.h"
+#include "Engine/Core/Collections/Array.h"
+#include "Engine/Engine/Globals.h"
+#include "Engine/Engine/Time.h"
+#include "Engine/Platform/File.h"
+#include "Engine/Platform/FileSystem.h"
+#include "Engine/Threading/Threading.h"
+#include "Engine/Threading/Task.h"
+#include "Engine/Threading/JobSystem.h"
+#include <string.h>
+
+namespace
+{
+using Text=AssemblyProgram::Text;
+using namespace VoidScriptRuntime;
+using ProjectConfig=VoidScriptHost::ProjectConfiguration;
+String EngineText(const Text& value) { return String(StringAnsi(value.CStr(),static_cast<int32>(value.Length()))); }
+Text LanguageText(const String& value) { const auto utf8=value.ToStringAnsi(); return Text(utf8.Get()); }
+NodeLowerer::Module CompileModule(const ::Source& source)
+{
+    NodeLowerer::CompilationScheduler scheduler;
+    scheduler.Run=[](void*,size_t count,NodeLowerer::CompilationScheduler::Job job,void* data)
+    {
+        if(JobSystem::GetThreadsCount()>0 && count<=static_cast<size_t>(MAX_int32))
+            JobSystem::Execute([job,data](int32 n){job(data,static_cast<size_t>(n));},static_cast<int32>(count));
+        else for(size_t n=0;n<count;++n)job(data,n);
+    };
+    return NodeLowerer::LowerModule(source,true,&scheduler);
+}
+void AppendInstruction(AssemblyProgram& program,const Text& text)
+{ AssemblyInstruction instruction; auto source=text; if (instruction.TryParshe(source)) { program.Code.Add(instruction); program.Origins.Add({}); } }
+}
+
+struct VEInterpreter::Runtime
+{
+    struct Cell { Text Name; TypeInfo Type; uint64_t Bits=0; StateArray Elements; WildcardValue Value; bool ReadOnly=false; const VariableDeclaration* Declaration=nullptr; };
+    struct Method
+    {
+        const AssemblyProgram* Program=nullptr;
+        CallBindings Calls;
+        Interpreter VM;
+    };
+    MemoryHeap Memory;
+    ::Source SourceFile;
+    NodeLowerer::Module Module;
+    ModuleInstance ProgramInstance;
+    bool ManagedProgram=false;
+    Array<Cell> Fields;
+    Array<Method*> Methods;
+    Method *Main=nullptr,*Tick=nullptr,*Destroy=nullptr;
+    String Error, Graph, CompiledSource,CppSource,CppError,InputPath,RequestedGraph,LibraryKey;
+    int64 InputStamp=0;uint64 InputSize=0;
+    ProjectConfig::Snapshot Config;
+    VoidScriptHost::NativeCompilation Native;
+    bool NativeAttempted=false;
+    bool Running=false,Initializing=false,HasExitCode=false,LibraryMode=false;
+    int32 ExitCode=0;
+
+    ~Runtime()
+    {
+        // Generated field lifetime follows the runtime type, after the script's
+        // Destroy body and while its methods/source metadata are still alive.
+        for (auto& field:Fields) if (field.Type.IsWildcard()) field.Value.Destroy();
+        for (auto* method:Methods) delete method;
+    }
+    static bool Resolve(void* object,const char* name,const TypeInfo*,RuntimeStorage& storage)
+    {
+        auto& self=*static_cast<Runtime*>(object);
+        for (auto& field:self.Fields) if (field.Name.Equals(Text(name)))
+        {
+            if (field.Type.IsArray()) storage={field.Elements.Data(),field.Elements.Size(),Scalar::Opaque,field.ReadOnly && !self.Initializing};
+            else if (field.Type.IsWildcard()) storage={&field.Value,sizeof(WildcardValue),Scalar::Opaque,field.ReadOnly && !self.Initializing};
+            else storage={&field.Bits,Interpreter::ScalarSize(Interpreter::ScalarType(field.Type)),Interpreter::ScalarType(field.Type),field.ReadOnly && !self.Initializing};
+            return true;
+        }
+        return false;
+    }
+    InterpreterHost Host()
+    { InterpreterHost host; host.Memory=&Memory; host.Symbols=&SourceFile; host.Context=this; host.NativeReceiver=nullptr; host.Resolve=Resolve; return host; }
+    bool Report(const Interpreter& vm)
+    {
+        const auto& diagnostic=vm.Diagnostic();
+        Error=String::Format(TEXT("{0} at source line {1} (instruction {2})"),String(StringAnsi(Interpreter::ErrorName(diagnostic.Error))),diagnostic.Source.Line,diagnostic.Instruction);
+        Running=false; return false;
+    }
+    bool Run(Method* method,float* deltaTime=nullptr)
+    {
+        if (!method) return true;
+        if(Native.Ready())
+        {
+            int32 code=0;void* args[1]={deltaTime?static_cast<void*>(deltaTime):static_cast<void*>(&code)};const bool status=method==Main&&ProgramEntry::IsStatusMain(*method->Program);
+            if(!Native.Invoke(method->Program->Owner.CStr(),method->Program->Name.CStr(),method->Program->Parameters.Count()?args:nullptr,method->Program->Parameters.Count())){Error=TEXT("Native node invocation failed.");Running=false;return false;}
+            if(status){ExitCode=code;HasExitCode=true;}return true;
+        }
+        ExecutionState state;
+        int32 code=0;
+        const bool statusMain=method==Main && ProgramEntry::IsStatusMain(*method->Program);
+        if(ManagedProgram)
+        {
+            if(auto* root=ProgramInstance.Root()){void* args[]={deltaTime};state=ProgramInstance.InvokeObject(*root,method->Program->Name.CStr(),deltaTime&&method->Program->Parameters.Count()?args:nullptr,deltaTime&&method->Program->Parameters.Count()?1:0);}
+            else if(statusMain){void* args[]={&code};state=ProgramInstance.Invoke(method->Program->Owner.CStr(),method->Program->Name.CStr(),args,1);}
+            else if(deltaTime&&method->Program->Parameters.Count()){void* args[]={deltaTime};state=ProgramInstance.Invoke(method->Program->Owner.CStr(),method->Program->Name.CStr(),args,1);}
+            else state=ProgramInstance.Invoke(method->Program->Owner.CStr(),method->Program->Name.CStr());
+            if(state!=ExecutionState::Completed){Error=EngineText(ProgramInstance.Error());Running=false;return false;}
+        }
+        else if (statusMain) { void* args[]={&code}; state=method->VM.Invoke(args,1); }
+        else if (deltaTime && method->Program->Parameters.Count()) { void* args[]={deltaTime}; state=method->VM.Invoke(args,1); }
+        else state=method->VM.Begin();
+        if (state!=ExecutionState::Completed) return Report(method->VM);
+        if (statusMain) { ExitCode=code; HasExitCode=true; }
+        return true;
+    }
+    void PrepareNative()
+    {
+        if(NativeAttempted||!Native.Compiled())return;NativeAttempted=true;Memory.Initialize();
+        if(!Native.Load(&Memory,CppError))return;
+        for(const auto* method:Methods)if(!Native.CanInvoke(method->Program->Owner.CStr(),method->Program->Name.CStr(),method->Program->Parameters.Count()))
+        {CppError=TEXT("Generated native module cannot invoke every selected entry point; using the interpreter.");Native.Close();return;}
+        CppError=String::Empty;
+    }
+    RuntimeStorage State(const char* name)
+    {
+        if(ManagedProgram){if(auto* root=ProgramInstance.Root()){auto field=ProgramInstance.Member(root->Identity(),name);if(field.Address)return field;}return ProgramInstance.Storage(name);}
+        RuntimeStorage result;if(Resolve(this,name,nullptr,result))return result;
+        Text member("this.");member.Append(name);Resolve(this,member.CStr(),nullptr,result);return result;
+    }
+    bool CopyNativeState(Runtime& previous,bool fromInterpreter=false)
+    {
+        const bool previousNative=!fromInterpreter&&previous.Native.Ready();
+        struct Transfer{void* To;const void* From;size_t Size;};Array<Transfer> transfers;
+        auto& descriptor=previousNative?previous.Native:Native;
+        for(size_t n=0;n<descriptor.StateCount();++n)
+        {
+            VE_NativeState field;if(!descriptor.State(n,field)){CppError=TEXT("Cannot enumerate native module state.");return false;}
+            if(field.ReadOnly)continue;
+            if(!VE_NativeModule::Plain(field.Type)){CppError=TEXT("Native state contains managed objects or pointers; Reload is required to switch this module.");return false;}
+            VE_NativeState target;RuntimeStorage interpreted;
+            void *to=nullptr;const void* from=nullptr;size_t size=field.Size;
+            if(previousNative&&Native.Ready())
+            {
+                bool found=false;for(size_t m=0;m<Native.StateCount();++m)if(Native.State(m,target)&&VE_TypeInfo::Equal(target.Name,field.Name)){found=true;break;}
+                if(!found)continue;if(target.ReadOnly||target.Size!=size||VE_NativeModule::Layout(target.Type)!=VE_NativeModule::Layout(field.Type)){CppError=TEXT("Native field layout changed; Reload is required.");return false;}
+                to=target.Address;from=field.Address;
+            }
+            else if(previousNative)
+            {interpreted=State(field.Name);to=interpreted.Address;from=field.Address;}
+            else
+            {interpreted=previous.State(field.Name);to=field.Address;from=interpreted.Address;}
+            TypeInfo nativeType;nativeType.Type=field.Type->Type;nativeType.Name=Text(field.Type->Name);const auto nativeScalar=Interpreter::ScalarType(nativeType);
+            if((previousNative!=Native.Ready())&&(!interpreted.Address||interpreted.Size!=size||interpreted.ReadOnly||interpreted.Type==Scalar::Opaque||interpreted.Type!=nativeScalar)){CppError=TEXT("Native and interpreter state layouts are not interchangeable; Reload is required.");return false;}
+            if(!to||!from)return false;transfers.Add({to,from,size});
+        }
+        for(const auto& transfer:transfers)memcpy(transfer.To,transfer.From,transfer.Size);
+        return true;
+    }
+    bool AddField(const AssemblyProgram::Field& source)
+    {
+        Text name=source.IsGlobal ? source.Name : Text("this."); if (!source.IsGlobal) name.Append(source.Name.CStr());
+        for (const auto& existing:Fields) if (existing.Name.Equals(name)) return true;
+        const auto scalar=Interpreter::ScalarType(source.Type);
+        if (!source.Type.IsArray() && !source.Type.IsWildcard() && (!Interpreter::ScalarSize(scalar) || (scalar==Scalar::Pointer && source.Type.Type!=TypeInfo::Kind::MemoryAddress) || scalar==Scalar::Opaque))
+        { Error=String::Format(TEXT("VEInterpreter currently supports scalar, MemoryAddress, fixed-array and Wildcard state fields: {0}"),EngineText(name)); return false; }
+        Cell field; field.Name=name; field.Type=source.Type; field.ReadOnly=source.IsReadOnly; field.Declaration=source.Declaration;
+        if (source.Type.IsArray())
+        {
+            Text error;
+            if (!field.Elements.Configure(source.Type,error))
+            { Error=String::Format(TEXT("Cannot allocate state field {0}: {1}"),EngineText(name),EngineText(error)); return false; }
+        }
+        Fields.Add(MoveTemp(field)); return true;
+    }
+    bool InitializeFields(const Text& graph)
+    {
+        AssemblyProgram initializer; initializer.Owner=graph; initializer.ReceiverType=graph; initializer.ReceiverType.Append("Data");
+        for (auto& cell:Fields)
+        {
+            if (cell.Type.IsArray())
+            {
+                if (cell.Declaration && cell.Declaration->HasDefault && cell.Declaration->Default)
+                {
+                    Text error;
+                    if (!cell.Elements.Initialize(*cell.Declaration->Default,error))
+                    { Error=String::Format(TEXT("Cannot initialize {0}: {1}"),EngineText(cell.Name),EngineText(error)); return false; }
+                }
+                continue;
+            }
+            AssemblyProgram::Slot storage; storage.Name=storage.SourceName=cell.Name; storage.Type=cell.Type; storage.IsOutput=true; initializer.Slots.Add(storage);
+            if (cell.Type.IsWildcard())
+            {
+                if (cell.Declaration && cell.Declaration->HasDefault) { Error=TEXT("Wildcard field initializers require typed construction; declare an unset field for now."); return false; }
+                continue;
+            }
+            if (!cell.Declaration || !cell.Declaration->HasDefault || !cell.Declaration->Default) continue;
+            Text literal; for (const auto& token:cell.Declaration->Default->Tokens) literal.Append(token.text.CStr());
+            Text instruction("move r0,"); instruction.Append(literal.CStr()); instruction.Append(";"); AppendInstruction(initializer,instruction);
+            instruction=Text("store r0,"); instruction.Append(cell.Name.CStr()); instruction.Append(";"); AppendInstruction(initializer,instruction);
+        }
+        AppendInstruction(initializer,Text("ret;")); Initializing=true;
+        Interpreter vm; ExecutionDiagnostic error;
+        const bool bound=vm.Bind(initializer,Host(),nullptr,error);
+        if (!bound) { Error=String::Format(TEXT("Cannot initialize graph fields: {0}"),String(StringAnsi(Interpreter::ErrorName(error.Error)))); Initializing=false; return false; }
+        const bool result=vm.Begin()==ExecutionState::Completed;
+        if (!result) Report(vm);
+        Initializing=false; return result;
+    }
+    bool Supported(const AssemblyProgram& program) const
+    {
+        return (Module.ProgramEntryOwner.Length() && program.Owner.Equals(Module.ProgramEntryOwner) && ProgramEntry::IsStatusMain(program)) || program.Parameters.Count()==0 || (program.Parameters.Count()==1 &&
+            !program.Parameters[0].IsOutput && !program.Parameters[0].IsReference &&
+            !program.Parameters[0].Type.IsArray() && Interpreter::ScalarType(program.Parameters[0].Type)==Scalar::F32);
+    }
+    Method* Bind(const Text& graph,const char* name,bool required,int argumentCount=-1)
+    {
+        const AssemblyProgram* program=nullptr;
+        bool named=false;
+        for (const auto& function:Module.Functions)
+        {
+            if (!function.Owner.Equals(graph) || !function.Name.Equals(Text(name))) continue;
+            named=true;
+            if (!Supported(function) || (argumentCount>=0 && function.Parameters.Count()!=static_cast<size_t>(argumentCount))) continue;
+            if (program) { Error=TEXT("Ambiguous interpreter entry point overload."); return nullptr; }
+            program=&function;
+        }
+        if (!program)
+        {
+            if (named) Error=String::Format(TEXT("Entry {0} must take no parameters or one input float; main may instead have one output int."),String(StringAnsi(name)));
+            else if (required) Error=String::Format(TEXT("Missing graph method {0}"),String(StringAnsi(name)));
+            return nullptr;
+        }
+        for (auto* method:Methods) if (method->Program==program) return method;
+        auto* method=new Method; method->Program=program;
+        if(ManagedProgram)
+        {if(!(ProgramInstance.Root()?ProgramInstance.PrepareObject(*ProgramInstance.Root(),program->Name.CStr()):ProgramInstance.Prepare(program->Owner.CStr(),program->Name.CStr()))){Error=EngineText(ProgramInstance.Error());delete method;return nullptr;}Methods.Add(method);return method;}
+        Text bindingError;
+        if (!VoidScriptHost::EngineBindings::Link(*program,method->Calls,bindingError))
+        { delete method; Error=EngineText(bindingError); return nullptr; }
+        ExecutionDiagnostic error;
+        if (!method->VM.Bind(*program,Host(),&method->Calls,error))
+        { delete method; Error=String::Format(TEXT("Cannot bind {0}: {1}"),String(StringAnsi(name)),String(StringAnsi(Interpreter::ErrorName(error.Error)))); return nullptr; }
+        Methods.Add(method);
+        return method;
+    }
+    bool LoadSource(const StringAnsi& source,const String& graphName,const StringAnsi& library,const StringAnsi& application,const ProjectConfig::Snapshot& config)
+    {
+        const double compileStart=Platform::GetTimeSeconds();
+        Config=config;Graph=graphName;RequestedGraph=graphName;
+        Diagnostic::Clear(); SourceFile.Parshe(Text(source.Get()));
+        if (SourceFile.HasErrors()) { Error=Diagnostic::Count() ? EngineText(Diagnostic::Get(0)) : TEXT("VoidScript source parse failed."); return false; }
+        if(application.HasChars()) SourceFile=StandardLibrary::Compose(SourceFile,Text(application.Get()),false);
+        Text nativeLibrary(library.Get()); nativeLibrary.Append("\n"); nativeLibrary.Append(VoidScriptHost::EngineBindings::Source());
+        SourceFile=StandardLibrary::Compose(SourceFile,nativeLibrary);
+        Text projectionError;
+        if(!VoidScriptHost::EngineBindings::Project(SourceFile,projectionError)) { Error=EngineText(projectionError); return false; }
+        const double parseEnd=Platform::GetTimeSeconds();
+        Module=CompileModule(SourceFile);
+        const double lowerEnd=Platform::GetTimeSeconds();
+        if (!Module.Success) { Error=EngineText(Module.Error); return false; }
+        if(!Config.Enabled)
+        {
+            // Code-only mode does not construct VM storage or invoke lifecycle nodes.
+            CppGenerator::Options options;options.Graph=LanguageText(graphName);options.EmitProgramMain=Config.Executable;options.FullyOptimize=true;
+            const Text owner=Module.ProgramEntryOwner.Length()?Module.ProgramEntryOwner:LanguageText(graphName);
+            for(const auto& function:Module.Functions)if(function.Owner.Equals(owner)&&Supported(function))options.Roots.Add(function.Name);
+            options.Native=[](void*,const AssemblyProgram::Callee& callee,Text& diagnostic)->const VE_Reflect::Function*{return VoidScriptHost::EngineBindings::ResolveNative(callee,diagnostic);};
+            auto cpp=CppGenerator::Generate(Module,SourceFile,options);if(!cpp.Success){Error=EngineText(cpp.Error);return false;}
+            CompiledSource=EngineText(Module.Generate());CppSource=ProjectConfig::CppPreamble(Config)+EngineText(cpp.Source);return true;
+        }
+        for(const auto& data:Module.Containers)if(data.Kind==IContainer::ContainerKind::Library)for(const auto& field:data.Fields)if(field.Type.Format || FunctionLookup(SourceFile).ResolveType(field.Type).Type==TypeInfo::Kind::Graph || FunctionLookup(SourceFile).ResolveType(field.Type).Type==TypeInfo::Kind::Struct || field.Type.IsWildcard())ManagedProgram=true;
+        if(Module.ProgramEntryOwner.IsEmpty()&&!graphName.IsEmpty())for(const auto& type:Module.Containers)if(type.Name.Equals(LanguageText(graphName))&&type.Kind==IContainer::ContainerKind::Graph)ManagedProgram=true;
+        if(ManagedProgram && !ProgramInstance.Bind(Module,SourceFile,[](void*,const AssemblyProgram::Callee& callee,Text& error){return VoidScriptHost::EngineBindings::ResolveNative(callee,error);})) {Error=EngineText(ProgramInstance.Error());return false;}
+        if(ManagedProgram&&Module.ProgramEntryOwner.IsEmpty()&&!graphName.IsEmpty()&&!ProgramInstance.CreateRoot(LanguageText(graphName).CStr())){Error=EngineText(ProgramInstance.Error());return false;}
+        Text graph=Module.ProgramEntryOwner.Length() ? Module.ProgramEntryOwner : LanguageText(graphName); Graph=EngineText(graph); bool found=false;
+        for (const auto& data:Module.Containers)
+        {
+            if (data.Name.Equals(graph) && (data.Kind==IContainer::ContainerKind::Graph || (data.Kind==IContainer::ContainerKind::Library && Module.ProgramEntryOwner.Length()))) found=true;
+            if (data.Kind==IContainer::ContainerKind::Library || (data.Kind==IContainer::ContainerKind::Graph && data.Name.Equals(graph)))
+                for (const auto& field:data.Fields) if (!ManagedProgram && !AddField(field)) return false;
+        }
+        LibraryMode=!found && Module.ProgramEntryOwner.IsEmpty();
+        if (LibraryMode) Graph=String::Empty;
+        if (LibraryMode) graph.Clear();
+        if (!ManagedProgram && !InitializeFields(graph)) return false;
+        Main=Module.ProgramEntryOwner.Length() ? Bind(graph,"main",true) : nullptr; if (Error.HasChars()) return false;
+        Tick=LibraryMode ? nullptr : Bind(graph,"Tick",false); if (Error.HasChars()) return false;
+        Destroy=LibraryMode ? nullptr : Bind(graph,"Destroy",false,0); if (Error.HasChars()) return false;
+        // Link supported named entry points before installation, including any
+        // host-driven events. A replacement is never published half-linked.
+        for (const auto& function:Module.Functions)
+            if (function.Owner.Equals(graph) && !function.IsExternal && Supported(function))
+                if (!Bind(graph,function.Name.CStr(),true,static_cast<int>(function.Parameters.Count()))) return false;
+        CompiledSource=EngineText(Module.Generate());
+        if(Config.PreferedCppCompile)
+        {
+            CppGenerator::Options options;options.Graph=LanguageText(graphName);options.EmitProgramMain=false;options.EmitNativeModule=true;
+            // Runtime modules retain every host-callable entry and its dependencies,
+            // rather than emitting uninstantiated standard-library callback templates.
+            options.FullyOptimize=true;for(const auto* method:Methods)options.Roots.Add(method->Program->Name);
+            options.Native=[](void*,const AssemblyProgram::Callee& callee,Text& diagnostic)->const VE_Reflect::Function*{return VoidScriptHost::EngineBindings::ResolveNative(callee,diagnostic);};
+            auto cpp=CppGenerator::Generate(Module,SourceFile,options);
+            if(cpp.Success){CppSource=ProjectConfig::CppPreamble(Config)+EngineText(cpp.Source);Native.Build(Config,CppSource,CppError,Config.JustInTimeCompile);}else CppError=EngineText(cpp.Error);
+        }
+        const double compileEnd=Platform::GetTimeSeconds();
+        LOG(Info,"VoidScript compiled {0} functions in {1} ms (parse/types {2}, nodes/lowering/validation {3}, link/snapshot {4}).",static_cast<int32>(Module.Functions.Count()),static_cast<int32>((compileEnd-compileStart)*1000.0),static_cast<int32>((parseEnd-compileStart)*1000.0),static_cast<int32>((lowerEnd-parseEnd)*1000.0),static_cast<int32>((compileEnd-lowerEnd)*1000.0));
+        return true;
+    }
+};
+
+// A job owns its input snapshot and replacement. It never references the actor
+// or the active VM. The actor joins it before teardown/module unloading.
+struct VEInterpreter::LiveUpdate
+{
+    struct Job : Task
+    {
+        StringAnsi Source,Library,Application;
+        String Graph;
+        ProjectConfig::Snapshot Config;
+        uint64 Generation=0;
+        Runtime* Result=nullptr;
+        Job(const StringAnsi& source,const StringAnsi& library,const StringAnsi& application,const String& graph,uint64 generation,const ProjectConfig::Snapshot& config) : Source(source),Library(library),Application(application),Graph(graph),Config(config),Generation(generation) {}
+        ~Job() override { delete Result; }
+        String ToString() const override { return TEXT("VoidScript live compilation"); }
+        void Enqueue() override { Task::StartNew(Function<void()>([this]() { Execute(); })); }
+        bool Run() override { Result=new Runtime; Result->LoadSource(Source,Graph,Library,Application,Config); return false; }
+        // Retained by LiveUpdate until the finished result is consumed.
+        void OnEnd() override {}
+    };
+    struct NativeJob : Task
+    {
+        ProjectConfig::Snapshot Config;String Source,Diagnostic;VoidScriptHost::NativeCompilation Build;
+        uint32 Revision=0;uint64 Generation=0;bool Success=false;
+        NativeJob(const ProjectConfig::Snapshot& config,const String& source,uint32 revision,uint64 generation):Config(config),Source(source),Revision(revision),Generation(generation){}
+        String ToString() const override{return TEXT("VoidScript background C++ compilation");}
+        void Enqueue() override{Task::StartNew(Function<void()>([this](){Execute();}));}
+        bool Run() override{Success=Build.Build(Config,Source,Diagnostic);return false;}
+        void OnEnd() override{}
+    };
+    NativeJob* NativePending=nullptr;
+    Job* Pending=nullptr;
+    String Path,Graph,LibraryPath;
+    StringAnsi Latest,LibraryLatest,ApplicationLatest;
+    double NextPoll=0,LastEdit=0;
+    int64 Stamp=-1,LibraryStamp=-1;
+    uint64 Size=0,LibrarySize=0,Generation=0;
+    uint32 Revision=0;
+    uint64 ActiveGeneration=0;
+    bool Dirty=false,HasSubmittedSource=false;
+    void Queue(const StringAnsi& source)
+    {
+        Latest=source; ++Generation; Dirty=true; LastEdit=Platform::GetTimeSeconds();
+    }
+};
+
+VEInterpreter::VEInterpreter(const SpawnParams& params) : Script(params) { _tickUpdate=true; }
+VEInterpreter::~VEInterpreter() { StopCompiler(); delete _runtime; delete _live; }
+bool VEInterpreter::GetRunning() const { ScopeLock lock(_mutex); return IsRunningLocked(); }
+bool VEInterpreter::GetHasExitCode() const { ScopeLock lock(_mutex); return _runtime && _runtime->HasExitCode; }
+int32 VEInterpreter::GetExitCode() const { ScopeLock lock(_mutex); return _runtime ? _runtime->ExitCode : 0; }
+String VEInterpreter::GetLastError() const { ScopeLock lock(_mutex); return _lastError; }
+uint32 VEInterpreter::GetRevision() const { ScopeLock lock(_mutex); return _live ? _live->Revision : 0; }
+bool VEInterpreter::GetUsingNative() const {ScopeLock lock(_mutex);return _runtime&&_runtime->Running&&_runtime->Native.Ready();}
+String VEInterpreter::GetNativeDiagnostic() const {ScopeLock lock(_mutex);return _runtime?_runtime->CppError:String::Empty;}
+bool VEInterpreter::GetIsCompiling() const { ScopeLock lock(_mutex); return _live && (_live->Pending || _live->NativePending); }
+bool VEInterpreter::ExecuteLocked(const String& name,float* value)
+{
+    if (!ProjectConfig::IsEnabled()) { _lastError=TEXT("VoidProjectInfo.Enabled is false or the project is not loaded."); return false; }
+    if (!_runtime || !_runtime->Running) { _lastError=TEXT("No running VoidScript instance. Load a source file first."); return false; }
+    _runtime->Error=String::Empty;
+    Text owner=LanguageText(_runtime->Graph), symbol=LanguageText(name);
+    if (_runtime->LibraryMode)
+    {
+        size_t dot=symbol.Length(); while(dot && symbol[dot-1]!='.') --dot;
+        if(dot) { owner=symbol.Substring(0,dot-1); symbol=symbol.Substring(dot); }
+    }
+    const auto entry=EngineText(symbol).ToStringAnsi();
+    auto* method=_runtime->Bind(owner,entry.Get(),true,value ? 1 : (entry==StringAnsi("main") ? -1 : 0));
+    if (method && value && ProgramEntry::IsStatusMain(*method->Program))
+    { _lastError=TEXT("main takes an output int errorcode, not an input float."); return false; }
+    if (!method || !_runtime->Run(method,value))
+    { _lastError=_runtime->Error; LOG(Error,"VoidScript: {0}",_lastError); return false; }
+    _lastError=String::Empty;
+    return true;
+}
+bool VEInterpreter::Execute(const String& name) { ScopeLock lock(_mutex); return ExecuteLocked(name,nullptr); }
+bool VEInterpreter::ExecuteFloat(const String& name,float value) { ScopeLock lock(_mutex); return ExecuteLocked(name,&value); }
+bool VEInterpreter::IsRunningLocked() const { return ProjectConfig::IsEnabled() && _runtime && _runtime->Running; }
+bool VEInterpreter::HasEntryLocked(const char* name) const
+{
+    if (!_runtime) return false;
+    for (const auto* method:_runtime->Methods)
+        if (method->Program->Name.Equals(Text(name)) && !method->Program->Parameters.Count()) return true;
+    return false;
+}
+uint32 VEInterpreter::CountCallSitesLocked(const char* entry,const char* prefix) const
+{
+    if (!_runtime) return 0;
+    const Text name(entry),starts(prefix); uint32 count=0;
+    for (const auto* method:_runtime->Methods) if (method->Program->Name.Equals(name) && !method->Program->Parameters.Count())
+        for (const auto& callee:method->Program->Callees)
+            if (callee.DisplayName.Length()>=starts.Length() && callee.DisplayName.Substring(0,starts.Length()).Equals(starts)) ++count;
+    return count;
+}
+void VEInterpreter::StopCompiler()
+{
+    if(_live&&_live->NativePending){_live->NativePending->Wait();_live->NativePending->DeleteObject();_live->NativePending=nullptr;}
+    // Compilation has no dependency on the main/render thread. Do not hold the
+    // runtime lock while waiting for the worker to release its source snapshot.
+    if (_live && _live->Pending)
+    {
+        _live->Pending->Wait();
+        _live->Pending->DeleteObject();
+        _live->Pending=nullptr;
+    }
+}
+bool VEInterpreter::Install(Runtime* replacement,bool preserveState)
+{
+    // Called with _mutex held, between complete Tick/Draw invocations. Every VM
+    // instruction table, binding and source anchor changes as one revision.
+    if (replacement->Error.HasChars())
+    { _lastError=replacement->Error; LOG(Error,"VoidScript live compile: {0}",_lastError); delete replacement; return false; }
+    if(replacement->Config.Revision!=ProjectConfig::Revision()){_lastError=TEXT("Project settings changed during compilation; compile again.");delete replacement;return false;}
+    String outputError;if(!ProjectConfig::SaveOutputs(replacement->Config,ProjectConfig::UnitName(SourcePath),replacement->CompiledSource,replacement->CppSource,false,outputError)){_lastError=outputError;delete replacement;return false;}
+    if(!replacement->Config.Enabled)
+    {
+        if(_runtime&&_runtime->Running)_runtime->Run(_runtime->Destroy);
+        _compiledSource=replacement->CompiledSource;_cppSource=replacement->CppSource;_cppFullSource=String::Empty;
+        delete _runtime;_runtime=replacement;_lastError=String::Empty;if(_live){++_live->Revision;_live->ActiveGeneration=_live->Generation;}
+        LOG(Info,"VoidScript updated C++ output; interpreter disabled.");return true;
+    }
+    replacement->PrepareNative();
+    if(replacement->CppError.HasChars())LOG(Info,"VoidScript native preference uses the interpreter for this module: {0}",replacement->CppError);
+    const bool preserve=preserveState && _runtime && _runtime->Graph==replacement->Graph;
+    if(preserve&&(_runtime->Native.Ready()||replacement->Native.Ready()))
+    {
+        if(!replacement->CopyNativeState(*_runtime))
+        {
+            if(_runtime->Native.Ready()){_lastError=replacement->CppError;delete replacement;return false;}
+            replacement->Native.Close();LOG(Info,"VoidScript keeps interpreter state for this live update: {0}",replacement->CppError);
+        }
+    }
+    const bool nativeState=preserve&&(_runtime->Native.Ready()||replacement->Native.Ready());
+    if(preserve && !nativeState && replacement->ManagedProgram!=_runtime->ManagedProgram)
+    {_lastError=TEXT("Live update changes graph ownership/storage; use Reload to restart the instance.");delete replacement;return false;}
+    if(preserve && !nativeState && replacement->ManagedProgram)
+    {
+        if(!_runtime->ManagedProgram || !replacement->ProgramInstance.MoveStateFrom(_runtime->ProgramInstance))
+        {_lastError=EngineText(replacement->ProgramInstance.Error());delete replacement;return false;}
+    }
+    if (preserve && !nativeState)
+    {
+        for (auto& field:replacement->Fields) for (const auto& old:_runtime->Fields)
+            if (field.Name.Equals(old.Name))
+            {
+                if (field.Type.Type!=old.Type.Type || !field.Type.Name.Equals(old.Type.Name) || !field.Type.ArrayShape.Equals(old.Type.ArrayShape) || field.Elements.Size()!=old.Elements.Size() || field.ReadOnly!=old.ReadOnly)
+                { _lastError=String::Format(TEXT("Live update changes the type/access of {0}; use Reload to restart the instance."),EngineText(field.Name)); delete replacement; return false; }
+                // Constants use the new source initializer. Writable state survives.
+                if (!field.ReadOnly)
+                {
+                    if (field.Type.IsArray()) memcpy(field.Elements.Data(),old.Elements.Data(),field.Elements.Size());
+                    else if (field.Type.IsWildcard())
+                    {
+                        if (!field.Value.TryCopyFrom(old.Value)) { _lastError=TEXT("Cannot copy Wildcard state into the replacement instance."); delete replacement; return false; }
+                    }
+                    else field.Bits=old.Bits;
+                }
+                break;
+            }
+    }
+    if (preserve) { _runtime->Memory.Initialize(); replacement->Memory=_runtime->Memory; replacement->HasExitCode=_runtime->HasExitCode; replacement->ExitCode=_runtime->ExitCode; }
+    replacement->Native.BindMemory(&replacement->Memory);
+    replacement->Running=true;
+    if (!preserve && !replacement->Run(replacement->Main))
+    { _lastError=replacement->Error; LOG(Error,"VoidScript: {0}",_lastError); delete replacement; return false; }
+    if (_runtime && _runtime->Running && !preserve) _runtime->Run(_runtime->Destroy);
+    _compiledSource=replacement->CompiledSource;
+    _cppSource=replacement->CppSource;_cppFullSource=String::Empty;
+    delete _runtime; _runtime=replacement; _lastError=String::Empty;
+    if (_live) {++_live->Revision;_live->ActiveGeneration=_live->Generation;}
+    LOG(Info,"VoidScript backend: {0}",_runtime->Native.Ready()?TEXT("native C++"):TEXT("interpreter"));
+    LOG(Info,"VoidScript {0} revision {1}: {2}",preserve ? TEXT("hot-swapped") : TEXT("started"),_live ? _live->Revision : 1,GraphName);
+    return true;
+}
+String VEInterpreter::GetSourceText() const
+{
+    String path=ResolveSourcePath();
+    {
+        ScopeLock lock(_mutex);
+        if (_live && (_live->Path.IsEmpty() || _live->Path==path) && _live->HasSubmittedSource) return String(_live->Latest);
+    }
+    StringAnsi source;
+    if(path.IsEmpty()){StringAnsi libraries,application;String error;if(!ReadLibraries(libraries,application,error))return TEXT("// ")+error;return String(application)+String(libraries);}
+    if (File::ReadAllText(path,source)) return String::Format(TEXT("// Cannot read source: {0}"),path);
+    return String(source);
+}
+String VEInterpreter::GetCompiledSource() const { ScopeLock lock(_mutex); return _compiledSource; }
+String VEInterpreter::ResolveSourcePath() const
+{return ProjectConfig::Resolve(ProjectConfig::Get(),SourcePath);}
+void VEInterpreter::LibraryState(String& key,int64& stamp,uint64& size) const
+{
+    const auto config=ProjectConfig::Get();Array<String> files;String error;key=String::Format(TEXT("{0}:{1}"),config.Path,config.Revision);stamp=0;size=0;
+    if(!ProjectConfig::CollectSources(config,files,error)){key+=error;return;}
+    if(StandardLibraryPath.HasChars())files.Add(ProjectConfig::Resolve(config,StandardLibraryPath));
+    if(ApplicationLibraryPath.HasChars())files.Add(ProjectConfig::Resolve(config,ApplicationLibraryPath));
+    for(const auto& file:files){auto modified=FileSystem::GetFileLastEditTime(file).Ticks;auto bytes=FileSystem::GetFileSize(file);key+=String::Format(TEXT("\n{0}\n{1}:{2}"),file,modified,bytes);if(modified>stamp)stamp=modified;size+=bytes;}
+}
+bool VEInterpreter::ReadLibraries(StringAnsi& text,StringAnsi& application,String& error) const
+{
+    text=StringAnsi::Empty;application=StringAnsi::Empty;const auto config=ProjectConfig::Get();Array<String> files;
+    if(!ProjectConfig::CollectSources(config,files,error))return false;
+    String selected=ProjectConfig::Resolve(config,SourcePath),standard=ProjectConfig::Resolve(config,StandardLibraryPath),app=ProjectConfig::Resolve(config,ApplicationLibraryPath);
+    if(standard.HasChars()&&File::ReadAllText(standard,text)){error=TEXT("Cannot read library override: ")+standard;return false;}
+    if(app.HasChars()&&!files.Contains(app))files.Add(app);
+    for(const auto& file:files)
+    {
+        if(file==selected||file==standard)continue;StringAnsi source;
+        if(File::ReadAllText(file,source)){error=TEXT("Cannot read project source: ")+file;return false;}
+        application+=StringAnsi("\n// Project source: ");application+=file.ToStringAnsi();application+=StringAnsi("\n");application+=source;application+=StringAnsi("\n");
+    }
+    if(!SourcePath.HasChars()&&!application.HasChars()&&!text.HasChars()){error=TEXT("VoidProjectInfo.SourceFolders contains no VoidScript sources.");return false;}
+    return true;
+}
+bool VEInterpreter::Compile()
+{
+    StopCompiler();
+    const auto config=ProjectConfig::Get();if(!config.Loaded){ScopeLock lock(_mutex);_lastError=TEXT("VoidProjectInfo has not been loaded.");return false;}
+    String path=ResolveSourcePath();
+    String libraryPath;int64 libraryStamp;uint64 librarySize;LibraryState(libraryPath,libraryStamp,librarySize);
+    StringAnsi source,library,application;
+    bool submitted=false;
+    {
+        ScopeLock lock(_mutex);
+        submitted=_live && (_live->Path.IsEmpty() || _live->Path==path) && _live->HasSubmittedSource;
+        if (submitted) source=_live->Latest;
+    }
+    if (!submitted && path.HasChars() && File::ReadAllText(path,source)) { ScopeLock lock(_mutex); _lastError=String::Format(TEXT("Cannot read {0}"),path); return false; }
+    String libraryError;if (!ReadLibraries(library,application,libraryError)) { ScopeLock lock(_mutex); _lastError=libraryError; return false; }
+    if(submitted&&SourcePath.IsEmpty())application=StringAnsi::Empty;
+    auto* replacement=new Runtime; replacement->LoadSource(source,GraphName,library,application,config);replacement->InputPath=path;replacement->LibraryKey=libraryPath;replacement->InputStamp=path.HasChars()?FileSystem::GetFileLastEditTime(path).Ticks:0;replacement->InputSize=path.HasChars()?FileSystem::GetFileSize(path):0;
+    ScopeLock lock(_mutex);
+    if (replacement->Error.HasChars()) { _lastError=replacement->Error; LOG(Error,"VoidScript compile: {0}",_lastError); delete replacement; return false; }
+    if (_runtime && _runtime->Running)
+    {
+        if (!Install(replacement,true)) return false;
+        if (_live)
+        {
+            _live->Path=path; _live->Graph=GraphName; _live->Latest=source;
+            _live->LibraryPath=libraryPath; _live->LibraryLatest=library; _live->ApplicationLatest=application;
+            _live->Stamp=FileSystem::GetFileLastEditTime(path).Ticks; _live->Size=FileSystem::GetFileSize(path);
+            _live->LibraryStamp=libraryStamp; _live->LibrarySize=librarySize;
+            _live->Dirty=false; ++_live->Generation;_live->ActiveGeneration=_live->Generation;
+        }
+    }
+    else
+    {
+        // Preview compilation owns no running instance and invokes no script lifecycle nodes.
+        String outputError;if(!ProjectConfig::SaveOutputs(config,ProjectConfig::UnitName(SourcePath),replacement->CompiledSource,replacement->CppSource,false,outputError)){_lastError=outputError;delete replacement;return false;}
+        // Keep preview compilation free of native module initialization; Install loads it.
+        _compiledSource=replacement->CompiledSource;_cppSource=replacement->CppSource;_cppFullSource=String::Empty;
+        delete _runtime;_runtime=replacement;_lastError=String::Empty;
+        if(_live){_live->Dirty=false;_live->Path=path;_live->Graph=GraphName;}
+    }
+    return true;
+}
+String VEInterpreter::GetCppSource(bool fullyOptimized) const
+{ ScopeLock lock(_mutex); return fullyOptimized ? _cppFullSource : _cppSource; }
+bool VEInterpreter::CompileCpp(bool fullyOptimized)
+{
+    // Code generation does not initialize, restart or swap the running VM.
+    StopCompiler();
+    const auto config=ProjectConfig::Get();if(!config.Loaded){ScopeLock lock(_mutex);_lastError=TEXT("VoidProjectInfo has not been loaded.");return false;}
+    String path=ResolveSourcePath();
+    String libraryPath;int64 libraryStamp;uint64 librarySize;LibraryState(libraryPath,libraryStamp,librarySize);
+    StringAnsi source,library,application; bool submitted=false;
+    {
+        ScopeLock lock(_mutex);
+        submitted=_live && (_live->Path.IsEmpty() || _live->Path==path) && _live->HasSubmittedSource;
+        if(submitted)source=_live->Latest;
+    }
+    if(!submitted && path.HasChars() && File::ReadAllText(path,source)){ScopeLock lock(_mutex);_lastError=String::Format(TEXT("Cannot read {0}"),path);return false;}
+    String libraryError;if(!ReadLibraries(library,application,libraryError)){ScopeLock lock(_mutex);_lastError=libraryError;return false;}
+    if(submitted&&SourcePath.IsEmpty())application=StringAnsi::Empty;
+    ::Source parsed;Diagnostic::Clear();parsed.Parshe(Text(source.Get()));
+    if(parsed.HasErrors()){ScopeLock lock(_mutex);_lastError=Diagnostic::Count() ? EngineText(Diagnostic::Get(0)) : TEXT("VoidScript parse failed.");return false;}
+    if(application.HasChars()) parsed=StandardLibrary::Compose(parsed,Text(application.Get()),false);
+    Text nativeLibrary(library.Get());nativeLibrary.Append("\n");nativeLibrary.Append(VoidScriptHost::EngineBindings::Source());
+    auto combined=StandardLibrary::Compose(parsed,nativeLibrary);Text error;
+    if(!VoidScriptHost::EngineBindings::Project(combined,error)){ScopeLock lock(_mutex);_lastError=EngineText(error);return false;}
+    const auto module=CompileModule(combined);
+    if(!module.Success){ScopeLock lock(_mutex);_lastError=EngineText(module.Error);return false;}
+    CppGenerator::Options options;options.Graph=LanguageText(GraphName);options.EmitProgramMain=config.Executable;options.FullyOptimize=fullyOptimized;
+    options.Native=[](void*,const AssemblyProgram::Callee& callee,Text& diagnostic)->const VE_Reflect::Function*
+    {return VoidScriptHost::EngineBindings::ResolveNative(callee,diagnostic);};
+    const auto generated=CppGenerator::Generate(module,combined,options);
+    ScopeLock lock(_mutex);
+    if(!generated.Success){_lastError=EngineText(generated.Error);LOG(Error,"VoidScript C++: {0}",_lastError);return false;}
+    String cpp=ProjectConfig::CppPreamble(config)+EngineText(generated.Source),outputError;
+    if(!ProjectConfig::SaveOutputs(config,ProjectConfig::UnitName(SourcePath),EngineText(module.Generate()),cpp,fullyOptimized,outputError)){_lastError=outputError;return false;}
+    if(fullyOptimized)_cppFullSource=cpp;else _cppSource=cpp;
+    _lastError=String::Empty;
+    LOG(Info,"VoidScript C++ generated {0} functions, removed {1}.",static_cast<uint32>(generated.Functions),static_cast<uint32>(generated.Removed));
+    return true;
+}
+bool VEInterpreter::Reload()
+{
+    StopCompiler();
+    const auto config=ProjectConfig::Get();if(!config.Loaded){ScopeLock lock(_mutex);_lastError=TEXT("VoidProjectInfo has not been loaded.");return false;}
+    String path=ResolveSourcePath();
+    StringAnsi source;
+    if (path.HasChars() && File::ReadAllText(path,source)) { ScopeLock lock(_mutex); _lastError=String::Format(TEXT("Cannot read {0}"),path); return false; }
+    String libraryPath;int64 libraryStamp;uint64 librarySize;LibraryState(libraryPath,libraryStamp,librarySize);
+    StringAnsi library,application;
+    String libraryError;if (!ReadLibraries(library,application,libraryError)) { ScopeLock lock(_mutex); _lastError=libraryError; return false; }
+
+    auto* replacement=new Runtime; replacement->LoadSource(source,GraphName,library,application,config);replacement->InputPath=path;replacement->LibraryKey=libraryPath;replacement->InputStamp=path.HasChars()?FileSystem::GetFileLastEditTime(path).Ticks:0;replacement->InputSize=path.HasChars()?FileSystem::GetFileSize(path):0;
+    ScopeLock lock(_mutex);
+    if (!_live) _live=new LiveUpdate;
+    _live->LibraryPath=libraryPath; _live->LibraryLatest=library; _live->ApplicationLatest=application;
+    _live->LibraryStamp=libraryStamp; _live->LibrarySize=librarySize;
+    _live->Path=path; _live->Graph=GraphName; _live->Latest=source; _live->HasSubmittedSource=false; _live->Dirty=false; ++_live->Generation;_live->ActiveGeneration=_live->Generation;
+    _live->Stamp=FileSystem::GetFileLastEditTime(path).Ticks; _live->Size=FileSystem::GetFileSize(path);
+    return Install(replacement,false);
+}
+void VEInterpreter::SubmitSourceText(const String& source)
+{
+    ScopeLock lock(_mutex);
+    if (!_live) _live=new LiveUpdate;
+    const auto text=source.ToStringAnsi();
+    _live->HasSubmittedSource=true;
+    if (_live->Latest!=text) _live->Queue(text);
+}
+void VEInterpreter::UpdateNativeCompilation()
+{
+    ScopeLock lock(_mutex);if(!_live)return;auto& live=*_live;
+    if(live.NativePending&&live.NativePending->IsEnded())
+    {
+        auto* job=live.NativePending;live.NativePending=nullptr;
+        if(_runtime&&_runtime->Running&&job->Revision==live.Revision&&job->Generation==live.Generation&&job->Config.Revision==ProjectConfig::Revision())
+        {
+            _runtime->NativeAttempted=false;
+            if(job->Success)
+            {
+                _runtime->Native.TakeBuild(job->Build);_runtime->PrepareNative();
+                if(_runtime->Native.Ready()&&!_runtime->CopyNativeState(*_runtime,true))_runtime->Native.Close();
+                if(_runtime->Native.Ready())LOG(Info,"VoidScript promoted revision {0} to native C++.",live.Revision);
+            }
+            else {_runtime->NativeAttempted=true;_runtime->CppError=job->Diagnostic;}
+            if(!_runtime->Native.Ready())LOG(Info,"VoidScript continues in the interpreter: {0}",_runtime->CppError);
+        }
+        job->DeleteObject();
+    }
+    if(live.NativePending||live.Pending||live.Dirty||live.ActiveGeneration!=live.Generation||!ProjectConfig::IsEnabled()||!ProjectConfig::UsesJit()||!_runtime||!_runtime->Running||_runtime->Config.Revision!=ProjectConfig::Revision()||!_runtime->Config.Enabled||!_runtime->Config.PreferedCppCompile||!_runtime->Config.JustInTimeCompile||_runtime->Native.Ready()||_runtime->NativeAttempted||_runtime->CppSource.IsEmpty())return;
+    _runtime->CppError=TEXT("C++ compilation is pending; interpreter is active.");
+    live.NativePending=New<LiveUpdate::NativeJob>(_runtime->Config,_runtime->CppSource,live.Revision,live.Generation);live.NativePending->Start();
+    LOG(Info,"VoidScript started background C++ compilation for revision {0}.",live.Revision);
+}
+void VEInterpreter::UpdateCompilation()
+{
+    if(!ProjectConfig::Get().Loaded)return;
+    {ScopeLock lock(_mutex);if(!ProjectConfig::IsEnabled()&&_runtime&&_runtime->Running){_runtime->Run(_runtime->Destroy);_runtime->Running=false;}}
+    UpdateSource();
+    UpdateNativeCompilation();
+}
+void VEInterpreter::UpdateSource()
+{
+    ScopeLock lock(_mutex);
+    if (!_live) return;
+    auto& live=*_live;
+    const auto config=ProjectConfig::Get();if(config.Enabled&&!config.JustInTimeCompile)return;
+    const double now=Platform::GetTimeSeconds();
+    if (AutoReload && now>=live.NextPoll)
+    {
+        live.NextPoll=now+0.2;
+        String path=ResolveSourcePath();
+        String libraryPath;int64 libraryStamp;uint64 librarySize;LibraryState(libraryPath,libraryStamp,librarySize);
+        const auto stamp=FileSystem::GetFileLastEditTime(path).Ticks;
+        const auto size=FileSystem::GetFileSize(path);
+        if (path!=live.Path || GraphName!=live.Graph || stamp!=live.Stamp || size!=live.Size ||
+            libraryPath!=live.LibraryPath || libraryStamp!=live.LibraryStamp || librarySize!=live.LibrarySize)
+        {
+            StringAnsi source,library,application;
+            String libraryError;
+            if ((path.IsEmpty() || !File::ReadAllText(path,source)) && ReadLibraries(library,application,libraryError))
+            {
+                const bool changed=source!=live.Latest || library!=live.LibraryLatest || application!=live.ApplicationLatest || GraphName!=live.Graph || path!=live.Path || libraryPath!=live.LibraryPath;
+                live.LibraryPath=libraryPath; live.LibraryLatest=library; live.ApplicationLatest=application; live.LibraryStamp=libraryStamp; live.LibrarySize=librarySize;
+                live.Path=path; live.Graph=GraphName; live.Stamp=stamp; live.Size=size;
+                if (changed) { live.HasSubmittedSource=false; live.Queue(source); }
+            }
+        }
+    }
+    if (live.Pending && live.Pending->IsEnded())
+    {
+        auto* job=live.Pending; live.Pending=nullptr;
+        if (job->Generation==live.Generation)
+        { auto* result=job->Result; job->Result=nullptr; Install(result,true); }
+        job->DeleteObject();
+    }
+    if (!live.Pending && live.Dirty && now-live.LastEdit>= (ReloadDelay>0 ? ReloadDelay : 0))
+    {
+        live.Dirty=false;
+        live.Pending=New<LiveUpdate::Job>(live.Latest,live.LibraryLatest,live.ApplicationLatest,GraphName,live.Generation,ProjectConfig::Get());
+        live.Pending->Start();
+        LOG(Info,"VoidScript started background source compilation generation {0}.",live.Generation);
+    }
+}
+void VEInterpreter::OnEnable()
+{
+    auto config=ProjectConfig::Get();_waitingForProject=!config.Loaded;
+    if(!config.Loaded)return;
+    if(!config.Enabled){Reload();return;}
+    if(config.JustInTimeCompile){Reload();return;}
+    ScopeLock lock(_mutex);
+    String currentLibrary;int64 stamp;uint64 size;LibraryState(currentLibrary,stamp,size);String path=ResolveSourcePath();
+    const bool ready=_runtime&&!_runtime->Running&&_runtime->Config.Revision==config.Revision&&_runtime->InputPath==path&&_runtime->RequestedGraph==GraphName&&_runtime->LibraryKey==currentLibrary&&(!_live||!_live->Dirty)&&(!path.HasChars()||(_runtime->InputStamp==FileSystem::GetFileLastEditTime(path).Ticks&&_runtime->InputSize==FileSystem::GetFileSize(path)));
+    if(ready){auto* prepared=_runtime;_runtime=nullptr;if(!_live)_live=new LiveUpdate;Install(prepared,false);}
+    else _lastError=TEXT("JustInTimeCompile is false; compile the script explicitly before starting.");
+}
+void VEInterpreter::OnDisable()
+{
+    StopCompiler(); ScopeLock lock(_mutex);
+    if (_runtime && _runtime->Running) _runtime->Run(_runtime->Destroy);
+    delete _runtime; _runtime=nullptr; delete _live; _live=nullptr;
+}
+void VEInterpreter::OnDestroy() { OnDisable(); }
+void VEInterpreter::OnUpdate()
+{
+    if(_waitingForProject&&ProjectConfig::Get().Loaded)OnEnable();
+
+    UpdateCompilation();if(!ProjectConfig::IsEnabled())return; ScopeLock lock(_mutex);
+    if (!_runtime || !_runtime->Running) return;
+    float deltaTime=Time::GetDeltaTime();
+    if (!_runtime->Run(_runtime->Tick,&deltaTime)) { _lastError=_runtime->Error; LOG(Error,"VoidScript: {0}",_lastError); }
+}

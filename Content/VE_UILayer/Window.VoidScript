@@ -1,0 +1,54 @@
+// A real native Flax window. Its constructor and delegate bindings live here.
+graph Window : FlaxEngine.Window
+{
+public:
+    int drawCount = 0;
+    int updateCount = 0;
+    float elapsed = 0.0f;
+
+    node Make(in const FlaxEngine.CreateWindowSettings& settings)
+    {
+        base.Make(settings);
+        BindDraw(Draw);
+        BindUpdate(Update);
+        Show();
+    }
+
+    node Draw()
+    {
+        node bounds = FlaxEngine.Rectangle.Make(0.0f, 0.0f, 4096.0f, 4096.0f);
+        node background = FlaxEngine.Color.Make(0.17f, 0.08f, 0.10f, 1.0f);
+        FlaxEngine.Render2D.FillRectangle(bounds.value, background.value);
+        node panel = FlaxEngine.Rectangle.Make(24.0f, 24.0f, 320.0f, 96.0f);
+        node accent = FlaxEngine.Color.Make(0.56f, 0.44f, 0.66f, 1.0f);
+        FlaxEngine.Render2D.FillRectangle(panel.value, accent.value);
+        int.Assign(drawCount, int.Add(drawCount, 1));
+    }
+
+    node Update(in float deltaTime)
+    {
+        float.Assign(elapsed, float.Add(elapsed, deltaTime));
+        int.Assign(updateCount, int.Add(updateCount, 1));
+    }
+
+    node Destroy()
+    {
+        base.Destroy();
+    }
+}
+
+[ProgramEnttry]
+library UIProgram : global
+{
+    Window window;
+    node main(out int errorcode)
+    {
+        node settings = FlaxEngine.CreateWindowSettings.Make();
+        window.Make(settings.value);
+        int.Assign(errorcode, 0);
+    }
+    node Destroy()
+    {
+        window.Destroy();
+    }
+}

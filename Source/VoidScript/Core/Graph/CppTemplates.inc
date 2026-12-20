@@ -19,7 +19,7 @@
         const auto* d=Container(name);if(!d||!Closed(*d))return Name(name);
         const bool previous=NamingTypes;NamingTypes=true;Text result=TemplateBase(*d);result.Append("<");
         for(size_t n=0;n<d->Declaration->ClosedTemplate->Arguments.Count();++n)
-        {if(n)result.Append(", ");const auto& a=d->Declaration->ClosedTemplate->Arguments[n];if(a.IsType&&Resolve(a.Type).IsWildcard()){NeedsWildcard=true;result.Append("Wildcard");}else result.Append(a.IsType?Type(a.Type):a.Value);}
+        {if(n)result.Append(", ");const auto& a=d->Declaration->ClosedTemplate->Arguments[n];if(a.IsType&&!a.Type.IsArray()&&Resolve(a.Type).IsWildcard()){NeedsWildcard=true;result.Append("Wildcard");}else result.Append(a.IsType?Type(a.Type):a.Value);}
         result.Append(">");NamingTypes=previous;return result;
     }
     Text TemplateHeader(const NodeLowerer::Data& d,bool defaults=false)
@@ -35,7 +35,7 @@
     {
         if(!Closed(d)||d.Kind!=IContainer::ContainerKind::Graph || d.Declaration->LiteralArrayField.IsEmpty())return false;
         const auto* origin=d.Declaration->TemplateDefinition;
-        if(origin->TemplateParameters.Count()!=1||!origin->TemplateParameters[0].IsType)return false;
+        if(origin->TemplateParameters.Count()!=1||!origin->TemplateParameters[0].IsType||origin->TemplateParameters[0].Type.IsArray())return false;
         for(const auto& field:origin->Fields){const auto& t=static_cast<const VariableDeclaration*>(field.Get())->DeclaredType;if(t.Format||t.IsArray()||!t.IsBuiltin()||t.IsWildcard())return false;}
         // Body constants captured from dimensions need symbolic IR before lifting.
         for(const auto& child:origin->Declarations)if(const auto* node=dynamic_cast<const NodeDeclaration*>(child.Get()))if(node->Name.Equals(Text("Make"))&&node->Pins.Count())
@@ -71,6 +71,11 @@
     }
     Text ValueName(const AssemblyProgram& f)
     {
+        if(f.CompilerValueOperation==unsigned(IContainer::ValueOperation::Reflection))
+        {
+            Text name("vs_reflection_view_");name.Append(Name(f.Owner));
+            return name;
+        }
         const char* names[]={"","Copy","Destroy","SizeOf","Equles","Make"};NeedsValueTemplates=true;
         NeedsMemory=true;NeedsGraphReferences=true;const bool previous=NamingTypes;NamingTypes=true;Text result("vs_type_lifecycle<");result.Append(Type(f.CompilerValueType));NamingTypes=previous;result.Append(">::");result.Append(f.Name.Equals(Text("Equles"))?"Equles":names[f.CompilerValueOperation]);return result;
     }

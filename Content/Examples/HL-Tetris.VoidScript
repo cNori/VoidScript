@@ -374,9 +374,6 @@ private:
                                                 local
                                                 {
                                                     int a = 0;
-                                                }
-                                                local
-                                                {
                                                     int b = 0;
                                                 }
                                                 node random = TetrisHost.Random(int.Add(shuffle.index, 1));
@@ -439,21 +436,9 @@ private:
         local
         {
             int mask = 0;
-        }
-        local
-        {
             int ordinal = 0;
-        }
-        local
-        {
             int cellX = 0;
-        }
-        local
-        {
             int cellY = 0;
-        }
-        local
-        {
             int oldX = 0;
         }
         node step49 = int.Assign(mask, TetrisBuffer.Read(masks.Data, kind));
@@ -527,9 +512,6 @@ private:
         local
         {
             int worldX = 0;
-        }
-        local
-        {
             int worldY = 0;
         }
         node sequence62 = Sequence(execute)
@@ -601,9 +583,6 @@ private:
         local
         {
             int targetX = 0;
-        }
-        local
-        {
             int targetY = 0;
         }
         int.Assign(targetX, int.Add(x, offsetX));
@@ -628,13 +607,7 @@ private:
         local
         {
             int turn = 0;
-        }
-        local
-        {
             int targetX = 0;
-        }
-        local
-        {
             int targetY = 0;
         }
         node step79 = int.Assign(turn, int.Mod(int.Add(rotation, 1), 4));
@@ -802,17 +775,8 @@ private:
         local
         {
             int writeRow = 19;
-        }
-        local
-        {
             int full = 0;
-        }
-        local
-        {
             int count = 0;
-        }
-        local
-        {
             int points = 0;
         }
         node sequence106 = Sequence(execute)
@@ -1232,28 +1196,4 @@ private:
     const int[6] kickX = [0, -1, 1, -2, 2, 0];
     const int[6] kickY = [0, 0, 0, 0, 0, -1];
     const int[5] linePoints = [0, 100, 300, 500, 800];
-}
-
-[ProgramEnttry, Export]
-library Entry : global
-{
-    HLTetrisGame game;
-    node main(out int errorcode)
-    {
-        game.Make();
-        int.Assign(errorcode, 0);
-    }
-    node Tick(in float deltaTime)
-    {
-        game.Tick(deltaTime);
-        TetrisHost.ConsumeButtons();
-    }
-    node Draw()
-    {
-        game.Draw();
-    }
-    node Destroy()
-    {
-        game.Destroy();
-    }
 }

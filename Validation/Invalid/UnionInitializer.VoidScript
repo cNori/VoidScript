@@ -1,0 +1,2 @@
+struct InvalidUnion { union { int Value; float Other; } }
+library InvalidUse { InvalidUnion Value = {1,2.0f}; }

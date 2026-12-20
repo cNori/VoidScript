@@ -1,0 +1,3 @@
+#include "TextBox.VoidScript"
+namespace UI;
+blueprint EditableTextBox : UI.TextBox {}

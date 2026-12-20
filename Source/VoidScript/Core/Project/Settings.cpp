@@ -27,12 +27,16 @@ const Schema schema[]={
     {"OutputCasheFolder",Project::Kind::String,TypeInfo::Kind::CharShort,false},
     {"Defines",Project::Kind::Defines,TypeInfo::Kind::CharByte,false},
     {"CompilerArguments",Project::Kind::Strings,TypeInfo::Kind::CharByte,false},
+    {"FlaxCompilerArguments",Project::Kind::String,TypeInfo::Kind::CharByte,false},
     {"CppCompiler",Project::Kind::String,TypeInfo::Kind::CharShort,false},
     {"CppIncludeFolders",Project::Kind::Strings,TypeInfo::Kind::CharShort,false},
     {"CppLibraries",Project::Kind::Strings,TypeInfo::Kind::CharShort,false},
     {"CppLinkArguments",Project::Kind::Strings,TypeInfo::Kind::CharByte,false},
-    // Native generator settings use the same const-field rules as the descriptor.
+    // Build context replaces hand-written platform, module and per-type settings.
+    // Remaining legacy field spellings are accepted for reading older descriptors;
+    // the generator does not consume them.
     {"VEReflectEngineFolder",Project::Kind::String,TypeInfo::Kind::CharShort,false},
+    {"VEReflectBuildContext",Project::Kind::String,TypeInfo::Kind::CharShort,false},
     {"VEReflectModule",Project::Kind::String,TypeInfo::Kind::CharByte,false},
     {"VEReflectIncludeFolders",Project::Kind::Strings,TypeInfo::Kind::CharShort,false},
     {"VEReflectSourceFiles",Project::Kind::Strings,TypeInfo::Kind::CharShort,false},
@@ -45,6 +49,14 @@ const Schema schema[]={
 bool Fail(Text& error,const char* message){error=Text(message);return false;}
 bool PairValue(const VariableDeclaration::Value& value,Project::Pair& out,Text& error)
 {
+    Text unused;
+    if(SourceModel::ReadString(value,out.Name,unused))
+    {
+        size_t end=0;while(end<out.Name.Length()&&out.Name[end]!='='&&out.Name[end]!=' '&&out.Name[end]!='\t')++end;
+        Text definition=out.Name;
+        out.Value=end==definition.Length()?Text("1"):definition.Substring(end+1);
+        out.Name=definition.Substring(0,end);return true;
+    }
     VariableDeclaration::Value left,right;bool colon=false;
     for(const auto& token:value.Tokens)
     {
@@ -136,7 +148,7 @@ bool Project::Parse(const Text& text,Text& error)
         {"VEReflectSourceFolders","[]"},{"VEReflectGlobalNamespaceOverwrite","u8\"FlaxEngine\""},
         {"Enabled","true"},{"JustInTimeCompile","true"},{"PreferedCppCompile","true"},
         {"CppOutputFolder","u\"Cache/VoidScript/Cpp\""},
-        {"ReflectOutputFolder","u\"Cache/VoidScript/Reflection\""},
+        {"ReflectOutputFolder","u\"Cache/VE_Reflect/Generated\""},
         {"VASMOutputFolder","u\"Cache/VoidScript/VASM\""},
         {"OutputCasheFolder","u\"Cache/VoidScript\""},{"Defines","[]"},{"CompilerArguments","[]"}
     };

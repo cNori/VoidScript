@@ -1,0 +1,274 @@
+#include "DesignerSurface.VoidScript"
+namespace UIEditor;
+graph DesignerWindow : FlaxEngine.Window, UIEditor.DesignerSurface
+{
+public:
+    node Make(in const FlaxEngine.CreateWindowSettings& settings)
+    {
+        local 
+        {
+        	FlaxEngine.Float2 size;
+        }
+        base.Make(settings);
+        Initialize();
+        float.Assign(size.X,1280.0f);
+        float.Assign(size.Y,900.0f);
+        SetClientSize(size);
+        BindDraw(Draw);
+        BindUpdate(Update);
+        Show();
+    }
+    
+    node Update(in float deltaTime)
+    {
+        local
+        {
+            float moveX;float moveY;float step;bool pointerActive;int actionCount;bool pendingActions;
+            UI.WidgetRecord __uiSnapshot1;
+        }
+        Chrome.Tick(deltaTime);Preview.Tick(deltaTime);
+        node focused=IsFocused();
+        Branch(execute,bool.Not(focused.value))
+        {
+        	true:
+        	{
+        		Chrome.CancelInput();
+        		Preview.CancelInput();
+        		bool.Assign(WasPointerDown,false);
+        		bool.Assign(Dragging,false);
+        		return;
+        	}
+        	false:
+        	{
+        	}
+        }
+        node mouse= GetMousePosition();
+        node wheel= GetMouseScrollDelta();
+        node down= GetMouseButton(FlaxEngine.MouseButton.Left);
+        node pressed= GetMouseButtonDown(FlaxEngine.MouseButton.Left);
+        node released= GetMouseButtonUp(FlaxEngine.MouseButton.Left);
+        bool.Assign(pointerActive,bool.Or(down.value,pressed.value));
+        node canvas= Chrome.Read(Canvas.Handle);
+        UI.WidgetRecord.Copy(__uiSnapshot1,canvas.value);
+        Branch(execute,bool.And(pointerActive,UI.Geometry.Contains(__uiSnapshot1.Bounds,mouse.value.X,mouse.value.Y)))
+        {
+            true:
+            {
+                Branch(execute,bool.Not(WasPointerDown))
+                {
+                	true:
+                	{
+                		node hit=Preview.HitTest(mouse.value.X,mouse.value.Y);
+                		node selected=Preview.Read(hit.id);
+                		Model.Select(int.Sub(selected.value.UserId,2000));
+                		bool.Assign(NeedsPreview,true);
+                		bool.Assign(Dragging,false);
+                	}
+                	false:{}
+                }
+                Branch(execute,bool.And(WasPointerDown,bool.Or(float.NotEqual(mouse.value.X,LastMouseX),float.NotEqual(mouse.value.Y,LastMouseY))))
+                {
+                	true:
+                	{
+                		Branch(execute,bool.Not(Dragging))
+                		{
+                			true:
+                			{
+                				Model.Checkpoint();
+                				bool.Assign(Dragging,true);
+                			}
+                			false:
+                			{
+                			}
+                		}
+                		Model.TranslateSelection(float.Div(float.Sub(mouse.value.X,LastMouseX),Scale),float.Div(float.Sub(mouse.value.Y,LastMouseY),Scale));
+                		bool.Assign(NeedsPreview,true);
+                	}
+                	false:
+                	{	
+                		
+                	}
+                }
+            }
+            false:{}
+        }
+        bool.Assign(WasPointerDown,pointerActive);
+        float.Assign(LastMouseX,mouse.value.X);
+        float.Assign(LastMouseY,mouse.value.Y);
+        Branch(execute,bool.Not(pointerActive))
+        {
+        	true:
+        	{
+        		bool.Assign(Dragging,false);
+        	}
+        	false:
+        	{
+        	}
+        }
+        Branch(execute,UI.Geometry.Contains(__uiSnapshot1.Bounds,mouse.value.X,mouse.value.Y))
+        {
+        	
+        	true:
+        	{
+        		Preview.Pointer(mouse.value.X,mouse.value.Y,pointerActive,wheel.value);
+        		Chrome.Pointer(mouse.value.X,mouse.value.Y,false,0.0f);
+        	}
+        	false:
+        	{
+        		Chrome.Pointer(mouse.value.X,mouse.value.Y,pointerActive,wheel.value);
+        		Preview.Pointer(mouse.value.X,mouse.value.Y,false,0.0f);
+        	}
+        }
+        Branch(execute,bool.Or(released.value,bool.And(pressed.value,bool.Not(down.value)))){true:{Chrome.Pointer(mouse.value.X,mouse.value.Y,false,0.0f);Preview.Pointer(mouse.value.X,mouse.value.Y,false,0.0f);bool.Assign(WasPointerDown,false);bool.Assign(Dragging,false);}false:{}}
+        node shift=VoidScript.Screen.Key(16);node tab=VoidScript.Screen.KeyDown(9);node enter=VoidScript.Screen.KeyDown(13);
+        Branch(execute,tab.value){true:{Chrome.Key(9,shift.value);}false:{}}Branch(execute,enter.value){true:{Chrome.Key(13,shift.value);}false:{}}
+        node edit=Chrome.Read(Chrome.Focused);
+        Branch(execute,int.Equal(edit.value.Kind,20))
+        {
+            true:
+            {
+                node digits=ForLoop(execute,48,57){LoopBody:{node typed=VoidScript.Screen.KeyDown(digits.Index);Branch(execute,typed.value){true:{Chrome.TextInput(digits.Index);}false:{}}}Completed:{}}
+                node dot=VoidScript.Screen.KeyDown(190);node minus=VoidScript.Screen.KeyDown(189);node erase=VoidScript.Screen.KeyDown(8);
+                Branch(execute,dot.value){true:{Chrome.TextInput(46);}false:{}}Branch(execute,minus.value){true:{Chrome.TextInput(45);}false:{}}Branch(execute,erase.value){true:{Chrome.Key(8,shift.value);}false:{}}
+                node arrows=ForLoop(execute,37,40){LoopBody:{node key=VoidScript.Screen.KeyDown(arrows.Index);Branch(execute,key.value){true:{Chrome.Key(arrows.Index,shift.value);}false:{}}}Completed:{}}
+            }false:{}
+        }        int.Assign(actionCount,0);bool.Assign(pendingActions,true);
+        node actions=While(execute,pendingActions)
+        {
+            LoopBody:
+            {
+                node action=Chrome.Poll();Branch(execute,bool.And(action.available,int.Equal(action.action.Kind,1))){true:{Command(action.action.UserId);}false:{}}
+                Branch(execute,bool.And(action.available,bool.Or(int.Equal(action.action.Kind,2),int.Equal(action.action.Kind,5)))){true:{node edited=Chrome.Read(action.action.Element);Branch(execute,bool.Or(int.Equal(action.action.Kind,5),int.Equal(edited.value.TextCount,0))){true:{InspectorChanged(action.action.UserId);}false:{}}}false:{}}
+                node picked=Preview.Poll();Branch(execute,bool.And(picked.available,int.Equal(picked.action.Kind,1))){true:{Model.Select(int.Sub(picked.action.UserId,2000));bool.Assign(NeedsPreview,true);}false:{}}
+                int.Assign(actionCount,int.Add(actionCount,1));bool.Assign(pendingActions,bool.And(int.Less(actionCount,32),bool.Or(action.available,picked.available)));
+            }
+            Completed:{}
+        }
+        float.Assign(moveX,0.0f);float.Assign(moveY,0.0f);float.Assign(step,1.0f);
+        Branch(execute,shift.value){true:{float.Assign(step,16.0f);}false:{}}
+        node left=VoidScript.Screen.KeyDown(37);node right=VoidScript.Screen.KeyDown(39);node up=VoidScript.Screen.KeyDown(38);node bottom=VoidScript.Screen.KeyDown(40);
+        Branch(execute,left.value){true:{float.Assign(moveX,float.Sub(0.0f,step));}false:{}}Branch(execute,right.value){true:{float.Assign(moveX,step);}false:{}}
+        Branch(execute,up.value){true:{float.Assign(moveY,float.Sub(0.0f,step));}false:{}}Branch(execute,bottom.value){true:{float.Assign(moveY,step);}false:{}}
+        node control=VoidScript.Screen.Key(17);
+        Branch(execute,bool.And(int.NotEqual(edit.value.Kind,20),bool.Or(float.NotEqual(moveX,0.0f),float.NotEqual(moveY,0.0f))))
+        {true:{Branch(execute,control.value){true:{Model.ResizeSelection(moveX,moveY);}false:{Model.MoveSelection(moveX,moveY);}}bool.Assign(NeedsPreview,true);}false:{}}node save=VoidScript.Screen.KeyDown(83);node load=VoidScript.Screen.KeyDown(79);node undo=VoidScript.Screen.KeyDown(90);node redo=VoidScript.Screen.KeyDown(89);node duplicate=VoidScript.Screen.KeyDown(68);node remove=VoidScript.Screen.KeyDown(46);
+        Branch(execute,bool.And(remove.value,int.NotEqual(edit.value.Kind,20))){true:{Command(5);}false:{}}
+        Branch(execute,control.value)
+        {
+            true:
+            {
+            	Branch(execute,save.value)
+            	{
+            		true:
+            		{
+            			Save();
+            		}
+            		false:
+            		{
+            		}
+            	}
+            	Branch(execute,load.value)
+            	{
+            		true:
+            		{
+            			Load();
+            		}
+            		false:
+            		{
+            		}
+            	}
+            	Branch(execute,undo.value)
+            	{
+            		true:
+            		{
+            			Command(3);
+            		}
+            		false:
+            		{
+            		}
+            	}
+            	Branch(execute,redo.value)
+            	{
+            		true:
+            		{
+            			Command(4);
+            		}
+            		false:
+            		{
+            		}
+            	}
+            	Branch(execute,duplicate.value)
+            	{
+            		true:
+            		{
+            			Command(6);
+            		}
+            		false:{}
+            	}
+            }
+            false:
+            {
+            }
+        }
+    }
+    node Draw()
+    {
+    	local 
+    	{
+    		FlaxEngine.Rectangle bounds;
+    	}
+    	node size=GetClientSize();
+    	UI.Geometry.Set(bounds,0.0f,0.0f,size.value.X,size.value.Y);
+    	Render(bounds);
+    }
+    node Destroy()
+    {
+    	VoidScriptRuntime.ReflectionServices.ReleaseText(AssetPath);
+    	MemoryAddress.Assign(AssetPath,null);
+    	Chrome.Destroy();
+    	Preview.Destroy();
+    	GridBrush.Destroy();
+    	Rows.Destroy();
+    	RowNumbers.Destroy();
+    	RowIndices.Destroy();
+    	PreviewIds.Destroy();
+    	base.Destroy();
+    }
+}
+library UIEditorProgram
+{
+    UIEditor.DesignerWindow Window;
+    node Open()
+    {
+    	Branch(execute,Window.IsValid)
+    	{
+    		true:
+    		{
+    			Window.Show();
+    			return;
+    		}
+    		false:
+    		{
+    		}
+    	}
+    	node settings=FlaxEngine.CreateWindowSettings.Make();
+    	Window.Make(settings.value);
+    }
+    node OpenAsset(in MemoryAddress text)
+    {
+    	Open();
+    	Window.OpenAsset(text);
+    }
+    node Save()
+    {
+    	Window.Save();
+    }
+    node Load()
+    {
+    	Window.Load();
+    }
+    node Close()
+    {
+    	Window.Destroy();
+    }
+}

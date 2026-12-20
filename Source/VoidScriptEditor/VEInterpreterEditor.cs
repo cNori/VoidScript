@@ -17,10 +17,38 @@ namespace VoidScript.Editor
         {
             base.Initialize(layout);
             if (!IsSingleObject || !(Values[0] is VEInterpreter interpreter)) return;
+            var source=layout.Custom<VoidScriptSourcePicker>("Source file","Drop a VoidScript source from the Content Browser, or enter its path.").CustomControl;
+            source.Text=interpreter.SourcePath;
+            source.Selected=path=>
+            {
+                if(interpreter.SourcePath==path)return;
+                if(Presenter.Undo!=null&&Presenter.Undo.Enabled)
+                {using(new UndoBlock(Presenter.Undo,interpreter,"Select VoidScript source"))interpreter.SourcePath=path;}
+                else interpreter.SourcePath=path;
+                Presenter.OnModified();
+            };
+            layout.Label("Function");
+            var functionName=layout.TextBox().TextBox;
+            functionName.TooltipText="Qualified parameterless node or asm, for example Tools.OpenWindow.";
+            functionName.MaxLength=-1;
+            var choices=layout.ComboBox("Available functions").ComboBox;
+            choices.SelectedIndexChanged+=_ => {if(choices.SelectedIndex>=0)functionName.Text=choices.SelectedItem;};
+            layout.Button("Refresh functions","Compile and list callable parameterless library functions.").Button.Clicked+=() =>
+            {
+                if(!interpreter.Compile()){Debug.LogError(interpreter.LastError);return;}
+                choices.Items.Clear();choices.Items.AddRange(interpreter.GetExecutableFunctions());
+                if(choices.Items.Count>0)choices.SelectedIndex=0;
+            };
+            layout.Button("Run function","Explicitly load the library and execute the selected function.").Button.Clicked+=() =>
+            {
+                if(string.IsNullOrWhiteSpace(functionName.Text)){Debug.LogError("Select or enter a qualified library function.");return;}
+                if(!interpreter.Running&&!interpreter.Reload()){Debug.LogError(interpreter.LastError);return;}
+                if(!interpreter.Execute(functionName.Text))Debug.LogError(interpreter.LastError);
+            };
             layout.Button("Compile", "Compile the script without running it in edit mode. Preserve compatible state during play.").Button.Clicked += () => interpreter.Compile();
             layout.Button("Compile C++", "Optimize each function while retaining every concrete source function.").Button.Clicked += () => interpreter.CompileCpp(false);
             layout.Button("Show C++ Source").Button.Clicked += () => ShowCpp(interpreter, false);
-            layout.Button("Compile C++ Fully", "Keep the marked program entry, exports and selected caller roots; library APIs remain callable when no roots are specified.").Button.Clicked += () => interpreter.CompileCpp(true);
+            layout.Button("Compile C++ Fully", "Optimize library code while retaining callable APIs and exports.").Button.Clicked += () => interpreter.CompileCpp(true);
             layout.Button("Show Fully Optimized C++").Button.Clicked += () => ShowCpp(interpreter, true);
             layout.Button("Show Source").Button.Clicked += () =>
                 new InterpreterSourceWindow("VoidScript Source - " + interpreter.GraphName, interpreter.GetSourceText()).Show(DockState.Float);
@@ -54,19 +82,20 @@ namespace VoidScript.Editor
     // Both views share the same selectable, copyable, read-only viewer.
     internal sealed class InterpreterSourceWindow : EditorWindow
     {
+        public override Float2 DefaultSize => new Float2(1000, 700);
         public InterpreterSourceWindow(string title, string source) : base(FlaxEditor.Editor.Instance, false, ScrollBars.None)
         {
             Title = title;
-            Size = new Float2(1000, 700);
-            var text = new TextBox(true, 0, 0)
+            var text = new CodeTextBox()
             {
                 Parent = this,
                 AnchorPreset = AnchorPresets.StretchAll,
                 Offsets = Margin.Zero,
                 MaxLength = -1,
                 IsReadOnly = true,
-                Text = source ?? string.Empty,
+                Syntax = title.StartsWith("C++") ? CodeSyntax.Cpp : title.StartsWith("Compiled") ? CodeSyntax.Assembly : CodeSyntax.VoidScript,
             };
+            text.LoadText(source ?? string.Empty);
         }
     }
 }

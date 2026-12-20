@@ -13,6 +13,10 @@ struct FunctionLookup::CompilationScope::Index
     const Source* Symbols;
     VEUtils::Array<Group> Groups;
     VEUtils::Array<Context> Contexts;
+    struct Nominal {const IContainer* Node=nullptr;Text Qualified;size_t Matches=0;};
+    VEUtils::Array<Nominal> Nominals,Containers;
+    AssemblyNameIndex ContainerNames;
+    AssemblyNameIndex TypeNames;
     AssemblyNameIndex Names;
     static size_t Count(const Source& source)
     {
@@ -26,7 +30,7 @@ struct FunctionLookup::CompilationScope::Index
         for(const auto& anchor:source.Anchors)visit(visit,anchor);
         return count*2;
     }
-    explicit Index(const Source& source):Symbols(&source),Names(Count(source))
+    explicit Index(const Source& source):Symbols(&source),ContainerNames(Count(source)),TypeNames(Count(source)),Names(Count(source))
     {
         const auto add=[&](const Text& name,const Source::Anchor& declaration,const Text& qualified)
         {
@@ -41,6 +45,22 @@ struct FunctionLookup::CompilationScope::Index
             const Text path=N::Qualify(*c,prefix);Text ns=parentNamespace;N::Namespace(*c,ns);
             bool known=false;for(auto& old:Declarations)if(old.Node==c){old.Owner=parent;known=true;break;}
             if(!known){Declaration value;value.Node=c;value.Owner=parent;value.Qualified=path;Declarations.Add(static_cast<Declaration&&>(value));}
+            size_t ci=ContainerNames.Find(path);
+            if(ci==SIZE_MAX){ci=Containers.Count();ContainerNames.Add(path,ci);Containers.Add(Nominal{});}
+            auto& container=Containers[ci];
+            const bool type=c->GetKind()==IContainer::ContainerKind::Graph||c->GetKind()==IContainer::ContainerKind::Struct||c->GetKind()==IContainer::ContainerKind::Enum||c->GetKind()==IContainer::ContainerKind::Interface;
+            if(!container.Node||type){if(container.Node&&container.Node->GetKind()==IContainer::ContainerKind::Library&&type)container.Matches=0;container.Node=c;++container.Matches;}
+            TypeInfo nominal;
+            if(c->TryGetTypeInfo(nominal,reinterpret_cast<size_t>(c)))
+            {
+                const auto addType=[&](const Text& key)
+                {
+                    size_t index=TypeNames.Find(key);
+                    if(index==SIZE_MAX){index=Nominals.Count();TypeNames.Add(key,index);Nominal value;value.Node=c;value.Qualified=path;value.Matches=1;Nominals.Add(value);}
+                    else if(Nominals[index].Node!=c)++Nominals[index].Matches;
+                };
+                addType(path);if(c->IsClosedTemplateInstance&&!c->SpecializationName.IsEmpty())addType(c->SpecializationName);
+            }
             if(const auto* node=dynamic_cast<const NodeDeclaration*>(c))
             {
                 add(path,anchor,path);Text explicitNamespace;
@@ -64,6 +84,23 @@ FunctionLookup::CompilationScope::CompilationScope(const Source& source):_previo
 {if(!Current || Current->Symbols!=&source){_owned=new Index(source);Current=_owned;}}
 FunctionLookup::CompilationScope::~CompilationScope(){if(_owned){Current=_previous;delete _owned;}}
 
+bool FunctionLookup::CachedContainer(const Source& source,const Text& name,const IContainer* scope,const IContainer*& found,size_t& matches)
+{
+    auto* cache=CompilationScope::Current;if(!cache||cache->Symbols!=&source)return false;
+    const auto exact=[&](const Text& key,size_t& count)->const IContainer*{const size_t index=cache->ContainerNames.Find(key);count=index==SIZE_MAX?0:cache->Containers[index].Matches;return index==SIZE_MAX?nullptr:cache->Containers[index].Node;};
+    size_t directCount=0;const auto* direct=exact(name,directCount);matches=0;found=nullptr;
+    if(strchr(name.CStr(),'.')&&directCount){matches=directCount;found=direct;return true;}
+    if(scope)for(const auto& prefix:cache->Lexical(scope).Scopes){found=exact(DeclarationNames::Join(prefix,name),matches);if(matches)return true;}
+    if(directCount){matches=directCount;found=direct;return true;}
+    const IContainer* imported=nullptr;size_t total=0;
+    if(scope)for(const auto& prefix:cache->Lexical(scope).Imports){size_t count=0;const auto* candidate=exact(DeclarationNames::Join(prefix,name),count);if(count&&candidate!=imported){total+=count;imported=candidate;}}
+    matches=total;found=imported;return true;
+}
+bool FunctionLookup::CachedTypeDeclaration(const Source& source,const Text& name,const IContainer*& declaration)
+{
+    auto* cache=CompilationScope::Current;if(!cache||cache->Symbols!=&source)return false;
+    const size_t index=cache->TypeNames.Find(name);declaration=index!=SIZE_MAX&&cache->Nominals[index].Matches==1?cache->Nominals[index].Node:nullptr;return true;
+}
 bool FunctionLookup::CachedOwner(const Source& source,const NodeDeclaration& node,const IContainer*& owner)
 {
     auto* cache=CompilationScope::Current;if(!cache || cache->Symbols!=&source)return false;
@@ -152,6 +189,7 @@ bool FunctionLookup::TryResolveType(const TypeInfo& input,TypeInfo& output,Text&
     for(auto& node:format->Nodes)if(node.Form==TypeFormat::Kind::Named)
     {
         node.Type=ResolveNamedType(TypeInfo::FromName(node.SourceName.CStr()),context);
+        if(node.Type.SymbolId)node.SourceName=node.Type.Name;
         if(node.Type.Type==TypeInfo::Kind::Unresolved && !node.Type.Name.Equals(Text("exec")))
         {
             error=Text("Unknown or ambiguous type in format: ");error.Append(node.SourceName);
@@ -181,11 +219,20 @@ TypeInfo FunctionLookup::ResolveNamedType(const TypeInfo& input,const IContainer
         {
             const auto* container=dynamic_cast<const IContainer*>(anchor.Get()); if(!container) return;
             const auto name=N::Qualify(*container,prefix); TypeInfo type;
-            if(name.Equals(target) && container->TryGetTypeInfo(type,reinterpret_cast<size_t>(container)))
+            if((name.Equals(target)||(container->IsClosedTemplateInstance&&!container->SpecializationName.IsEmpty()&&container->SpecializationName.Equals(target))) && container->TryGetTypeInfo(type,reinterpret_cast<size_t>(container)))
             { result=type; result.Name=name; result.ArrayShape=input.ArrayShape; ++matches; }
             for(const auto& child:container->Declarations) self(self,child,name);
         };
-        for(const auto* source:_sources) for(const auto& anchor:source->Anchors) visit(visit,anchor,Text());
+        for(const auto* source:_sources)
+        {
+            auto* cache=CompilationScope::Current;
+            if(cache&&cache->Symbols==source)
+            {
+                const size_t index=cache->TypeNames.Find(target);
+                if(index!=SIZE_MAX){const auto& entry=cache->Nominals[index];TypeInfo type;if(entry.Node->TryGetTypeInfo(type,reinterpret_cast<size_t>(entry.Node))){result=type;result.Name=entry.Qualified;result.ArrayShape=input.ArrayShape;matches+=entry.Matches;}}
+            }
+            else for(const auto& anchor:source->Anchors)visit(visit,anchor,Text());
+        }
         return matches;
     };
     TypeInfo result=input; size_t matches=exact(input.Name,result);
@@ -278,28 +325,40 @@ Source::Anchor FunctionLookup::SpecializeArrays(const NodeDeclaration& node,cons
     if(source.HasErrors() || source.Anchors.Count()!=1 || !dynamic_cast<NodeDeclaration*>(source.Anchors[0].Get()))
     {error=Text("Cannot parse specialized array declaration.");return {};}
     auto result=source.Anchors[0];auto* specialized=static_cast<NodeDeclaration*>(result.Get());
-    specialized->IsReadOnlySource=node.IsReadOnlySource;
+    specialized->IsReadOnlySource=node.IsReadOnlySource;specialized->LiteralBaseField=node.LiteralBaseField;
     for(size_t i=0;i<specialized->Pins.Count();++i)
     {
         auto* pin=specialized->GetPin(i);const auto* original=node.GetPin(i);
         // Preserve the newly parsed format tree, including substituted nested
         // extents. Nominal identity will be rebound in the caller's context.
         if(!pin->DeclaredType.Format)
-        {const auto shape=pin->DeclaredType.ArrayShape;pin->DeclaredType=original->DeclaredType;pin->DeclaredType.ArrayShape=shape;}
+        {
+            const auto shape=pin->DeclaredType.ArrayShape;
+            if(original->DeclaredType.Format)
+            {Text text=pin->DeclaredType.Name;text.Append(shape);TypeInfo concrete;if(!TypeFormatParser::Parse(Tokenizer::Tokenize(text),concrete,error,true))return {};pin->DeclaredType=concrete;}
+            else {pin->DeclaredType=original->DeclaredType;pin->DeclaredType.ArrayShape=shape;}
+        }
+        if(node.LiteralBaseField.IsEmpty()&&pin->DeclaredType.IsArray()&&!pin->DeclaredType.Format)
+        {
+            Text spelling=pin->DeclaredType.Name;spelling.Append(pin->DeclaredType.ArrayShape);
+            TypeInfo descriptor;if(!TypeFormatParser::Parse(Tokenizer::Tokenize(spelling),descriptor,error,true))return {};
+            pin->DeclaredType=descriptor;
+        }
         pin->Binding=original->Binding;
     }
     return result;
 }
 
-bool FunctionLookup::Match(const NodeDeclaration& node, const Arguments& arguments, size_t& wildcardCount,ArrayBindings* captured) const
+bool FunctionLookup::Match(const IContainer& node, const Arguments& arguments, size_t& wildcardCount,ArrayBindings* captured) const
 {
     ArrayBindings arrays;
     wildcardCount = 0;
     size_t index = 0;
-    for (size_t i = 0; i < node.InputPins.Count(); ++i)
+    for (size_t i = 0; i < node.Fields.Count(); ++i)
     {
-        const auto* pin = node.GetInputPin(i);
+        const auto* pin = node.GetField(i);
         if (!pin) return false;
+        if(pin->Type!=VariableDeclaration::Kind::Parameter || pin->Flow==VariableDeclaration::Direction::Out)continue;
         // Exec wiring and out pins are not data arguments/overload selectors.
         if (pin->DeclaredType.Name.Equals(VEUtils::String("exec"))) continue;
         if (index >= arguments.Count())
@@ -393,4 +452,87 @@ FunctionLookup::Result FunctionLookup::Resolve(const char* name, const Arguments
         }
     }
     return result;
+}
+
+bool FunctionLookup::AcceptsRestriction(const TypeInfo& restriction,const TypeInfo& argument,Text& error,const IContainer* context,RestrictionBindings* captures) const
+{
+    if(restriction.IsArray())
+    {
+        if(!argument.IsArray()){error=Text("Template argument must match array restriction: ");error.Append(restriction.ArrayShape);return false;}
+        ArrayBindings extents;
+        Text actualShape=argument.ArrayShape;
+        // Unsized array arguments describe empty dynamic storage. Fixed
+        // dimensions are captured without changing the array's flat layout.
+        if(actualShape.Equals(Text("[]")))actualShape=Text("[0]");
+        if(argument.Format&&restriction.ArrayShape.Length()){size_t capturesCount=0;for(const auto& token:Tokenizer::Tokenize(restriction.ArrayShape))if(token.kind==Tokenizer::Token::Identifier)++capturesCount;size_t total=0;if(capturesCount==1&&strchr(restriction.ArrayShape.CStr(),',')==nullptr&&argument.Format->FixedCount(argument.Format->Root,total)){actualShape=Text("[");actualShape.Append(TypeFormat::Index(total));actualShape.Append("]");}}
+        if(!ArrayShape(restriction.ArrayShape,actualShape,extents))
+        {error=Text("Template array dimensions do not satisfy restriction: ");error.Append(restriction.ArrayShape);return false;}
+        auto element=[](const TypeInfo& type)->TypeInfo{if(type.Format)return type.Format->SubType(type.Format->Nodes[type.Format->Root].Element);auto value=type;value.ArrayShape.Clear();return value;};
+        const auto bind=[&](const Text& name,const Text& value)->bool{if(!captures)return true;for(const auto& old:*captures)if(old.Name.Equals(name)){if(old.Value.Equals(value))return true;error=Text("Conflicting template capture: ");error.Append(name);return false;}RestrictionBinding binding;binding.Name=name;binding.Value=value;captures->Add(binding);return true;};
+        const auto pattern=element(restriction),given=element(argument);
+        const auto resolved=ResolveType(pattern,context);
+        if(resolved.Type!=TypeInfo::Kind::Unresolved)
+        {if(!AcceptsRestriction(pattern,given,error,context))return false;}
+        else if(pattern.Template||pattern.IsArray()||strchr(pattern.Name.CStr(),'.'))
+        {error=Text("Invalid captured element type in template restriction: ");error.Append(pattern.Name);return false;}
+        else if(captures)
+        {if(!bind(pattern.Name,given.Format?given.Format->Spelling(given.Format->Root):given.Name))return false;}
+        for(const auto& extent:extents)if(!bind(extent.Name,TypeFormat::Index(extent.Count)))return false;
+        return true;
+    }
+    const auto constraint=ResolveType(restriction,context);
+    const auto actual=ResolveType(argument,context);
+    if(constraint.IsWildcard())return true;
+    if(constraint.IsGenericCategory())
+    {
+        if(constraint.AcceptsCategory(actual))return true;
+    }
+    else
+    {
+        if(constraint.Type==TypeInfo::Kind::Unresolved)
+        {
+            // A new unqualified type name is a synthetic type parameter.
+            if(restriction.Template || restriction.Format || strchr(restriction.Name.CStr(),'.') || actual.Type==TypeInfo::Kind::Unresolved)
+            {error=Text("Unknown template restriction: ");error.Append(restriction.Name);return false;}
+            if(captures)
+            {
+                Text value=actual.Format?actual.Format->Spelling(actual.Format->Root):actual.Name;
+                if(actual.IsLiteralType&&!actual.Format){value=Text("const_");value.Append(actual.Name);}
+                for(const auto& old:*captures)if(old.Name.Equals(restriction.Name))
+                {if(old.Value.Equals(value))return true;error=Text("Conflicting template capture: ");error.Append(restriction.Name);return false;}
+                RestrictionBinding capture;capture.Name=restriction.Name;capture.Value=value;captures->Add(capture);
+            }
+            return true;
+        }
+        DeclarationNames::Strings visited;
+        const auto derives=[&](auto&& self,const TypeInfo& current)->bool
+        {
+            if(current.Name.Equals(constraint.Name)&&current.ArrayShape.Equals(constraint.ArrayShape))return true;
+            if(!current.SymbolId)return false;
+            for(const auto& name:visited)if(name.Equals(current.Name))return false;
+            visited.Add(current.Name);
+            const auto* declaration=reinterpret_cast<const IContainer*>(current.SymbolId);
+            // Base lists are source types. Do not infer implementation from a
+            // coincidentally named method or invent a callable for a dependent T.
+            const auto tokens=Tokenizer::Tokenize(declaration->Generate());
+            bool bases=false;int square=0,angle=0;Text base;
+            const auto test=[&]()->bool
+            {TypeInfo type;Text parseError;return !base.IsEmpty()&&TypeFormatParser::Parse(Tokenizer::Tokenize(base),type,parseError,true)&&self(self,ResolveType(type,declaration));};
+            for(const auto& token:tokens)
+            {
+                if(token.IsTrivia()||token.kind==Tokenizer::Token::EndOfFile)continue;
+                if(token.text.Equals(Text("[")))++square;
+                if(token.text.Equals(Text("]"))){--square;if(!bases)continue;}
+                if(!bases&&square)continue;
+                if(token.text.Equals(Text("<")))++angle;else if(token.text.Equals(Text(">")))--angle;
+                if(!square&&!angle&&token.text.Equals(Text("{")))break;
+                if(!bases){if(!angle&&token.text.Equals(Text(":")))bases=true;continue;}
+                if(!square&&!angle&&token.text.Equals(Text(","))){if(test())return true;base.Clear();}
+                else base.Append(token.text);
+            }
+            return test();
+        };
+        if(derives(derives,actual))return true;
+    }
+    error=Text("Template argument '");error.Append(argument.Name);error.Append("' does not satisfy restriction '");error.Append(restriction.Name);error.Append("'.");return false;
 }

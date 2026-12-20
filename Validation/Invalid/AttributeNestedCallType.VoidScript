@@ -1,0 +1,2 @@
+#tag [node_usage] Use(const bool Enabled)
+library Test { int value; node Run() { int.Assign(value,[Use(1)] int.Add(1,2)); } }

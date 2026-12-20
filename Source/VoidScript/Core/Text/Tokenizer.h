@@ -161,10 +161,10 @@ public:
             {
                 tokens.Add(Tokenizer::Token
                     {
-                        kind = kind,
-                        text = text,
-                        line = l,
-                        col = c
+                        kind,
+                        text,
+                        l,
+                        c
                     });
             };
 

@@ -30,6 +30,7 @@ inline bool NativeValueEquals(const VE_TypeInfo& type,const void* a,const void* 
   const auto& x=*static_cast<const FormatArrayData*>(a);const auto& y=*static_cast<const FormatArrayData*>(b);if(x.Count!=y.Count)return false;
   if(!type.Element)abort();for(size_t n=0;n<x.Count;++n)if(!NativeValueEquals(*type.Element,static_cast<const char*>(x.Data)+n*type.Element->Size,static_cast<const char*>(y.Data)+n*type.Element->Size))return false;return true;
  }
+ if(type.Flags&VE_TypeInfo::Union)return memcmp(a,b,type.Size)==0;
  if(type.Type==K::Struct||type.Type==K::Group)
  {for(const auto& field:type.Fields){if(!field.HasOffset||!field.Value.Type)abort();if(!NativeValueEquals(*field.Value.Type,static_cast<const char*>(a)+field.Offset,static_cast<const char*>(b)+field.Offset))return false;}return true;}
  return ScalarEquals(type.Type,type.Size,a,b);

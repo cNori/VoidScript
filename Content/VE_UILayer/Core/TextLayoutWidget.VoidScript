@@ -1,0 +1,26 @@
+// Inline UI state and API skeleton.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+blueprint TextLayoutWidget : UI.Widget
+{
+    Array<char16> Text;
+    float FontSize = 14.0f;
+    float LineHeight = 1.0f;
+    bool Wrap = false;
+    ulong FontResource = 0ul;
+
+public:
+    node SetText(in const char16[count]& text)
+    {
+        // TODO: implement this operation.
+    }
+    node SetFont(in ulong resource, in float size)
+    {
+        // TODO: implement this operation.
+    }
+    node MeasureText(in UI.MeasureContext context, out FlaxEngine.Float2 desiredSize)
+    {
+        // TODO: implement this operation.
+    }
+}

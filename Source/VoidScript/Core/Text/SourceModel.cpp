@@ -1,4 +1,5 @@
 #include "SourceModel.h"
+#include "../Graph/Names.h"
 
 #include "../../Diagnostic.h"
 #include <string.h>
@@ -80,7 +81,7 @@ bool SourceModel::ReadUnsigned(const Value& value,uint64_t& result,Text& error)
     result=uint64_t(number);return true;
 }
 IContainer* SourceModel::FindContainer(Source& source,const Text& name)
-{for(const auto& anchor:source.Anchors)if(auto* value=dynamic_cast<IContainer*>(anchor.Get()))if(value->Name.Equals(name))return value;return nullptr;}
+{IContainer* result=nullptr;size_t count=0;const bool qualified=strchr(name.CStr(),'.')!=nullptr;const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void{auto* value=dynamic_cast<IContainer*>(anchor.Get());if(!value)return;const auto full=DeclarationNames::Qualify(*value,prefix);if(full.Equals(name)||(!qualified&&value->Name.Equals(name))){result=value;++count;}for(const auto& child:value->Declarations)self(self,child,full);};for(const auto& anchor:source.Anchors)visit(visit,anchor,Text());return count==1?result:nullptr;}
 VariableDeclaration* SourceModel::FindField(IContainer& container,const Text& name)
 {for(size_t n=0;n<container.Fields.Count();++n)if(container.GetField(n)->Name.Equals(name))return container.GetField(n);return nullptr;}
 bool SourceModel::Create(const Text& declaration,Source::Anchor& result,Text& error)
@@ -100,11 +101,16 @@ bool SourceModel::CreateMember(const Text& declaration,Source::Anchor& result,Te
 }
 bool SourceModel::AddRoot(Source& source,const Text& declaration,Text& error)
 {
-    Source::Anchor anchor;if(!Create(declaration,anchor,error))return false;
-    auto* value=static_cast<IContainer*>(anchor.Get());if(FindContainer(source,value->Name))return Fail(error,"Duplicate root declaration name.");
+    Source added;added.Parshe(declaration);if(added.HasErrors())return Fail(error,"Invalid root declaration.");Source::Anchor anchor;for(const auto& item:added.Anchors)if(dynamic_cast<IContainer*>(item.Get())){if(anchor)return Fail(error,"Expected one root declaration.");anchor=item;}if(!anchor)return Fail(error,"Expected one root declaration.");
+    if(!source.FileNamespace.IsEmpty()&&(!added.FileNamespace.IsEmpty()||static_cast<IContainer*>(anchor.Get())->HasLexicalNamespace))return Fail(error,"Do not add namespace directives to a file-scoped namespace; add the declaration directly.");
+    auto* value=static_cast<IContainer*>(anchor.Get());
+    if(!value->HasLexicalNamespace&&!source.FileNamespace.IsEmpty()){value->HasLexicalNamespace=true;value->LexicalNamespace=source.FileNamespace;}
+    for(const auto& imported:source.FileUsings)DeclarationNames::Add(value->LexicalUsings,imported);
+    const auto qualified=DeclarationNames::Qualify(*value,Text());
+    for(const auto& existing:source.Anchors)if(const auto* old=dynamic_cast<const IContainer*>(existing.Get()))if(DeclarationNames::Qualify(*old,Text()).Equals(qualified))return Fail(error,"Duplicate root declaration name.");
     // A separating physical newline is itself a source segment.
     if(source.Anchors.Count()) {auto text=Source::MakeAnchor<Source::FileSegment>();Source::Line line;line.Raw=Text("\n");text->GetLines().Add(line);source.Anchors.Add(text);}
-    source.Anchors.Add(anchor);return true;
+    for(const auto& item:added.Anchors)source.Anchors.Add(item);return true;
 }
 bool SourceModel::AddMember(IContainer& container,const Text& declaration,Text& error)
 {
@@ -135,7 +141,7 @@ bool SourceModel::SetInitializer(VariableDeclaration& field,const Text& initiali
         offset+=token.text.Length();
     }
     if(semi==raw.Length()&&field.Type!=VariableDeclaration::Kind::EnumValue&&field.Type!=VariableDeclaration::Kind::Parameter)return Fail(error,"Field has no declaration terminator.");
-    Text changed=raw.Substring(0,equal==raw.Length()?semi:equal);changed.Append(equal==raw.Length()?" = ":"= ");changed.Append(initializer);changed.Append(raw.Substring(semi));
+    Text changed=raw.Substring(0,equal==raw.Length()?semi:equal);changed.Append(equal==raw.Length()?" =":"=");if(initializer.IsEmpty()||(initializer[0]!='\n'&&initializer[0]!='\r'))changed.Append(" ");changed.Append(initializer);changed.Append(raw.Substring(semi));
     Text wrapper;const bool parameter=field.Type==VariableDeclaration::Kind::Parameter,enumeration=field.Type==VariableDeclaration::Kind::EnumValue,local=field.Type==VariableDeclaration::Kind::Local;
     if(parameter){wrapper=Text("node __FieldEdit(");wrapper.Append(changed);wrapper.Append(") {}\n");}
     else if(enumeration){wrapper=Text("enum __FieldEdit {\n");wrapper.Append(changed);wrapper.Append("\n}\n");}
@@ -147,5 +153,94 @@ bool SourceModel::SetInitializer(VariableDeclaration& field,const Text& initiali
     else if(container->Fields.Count()==1&&!container->Declarations.Count()&&!container->Properties.Count())parsed=container->GetField(0);
     if(!parsed)return Fail(error,"Expected one field.");
     if(!parsed->Name.Equals(field.Name))return Fail(error,"Initializer changed the field name.");
-    field.Default=parsed->Default;field.HasDefault=parsed->HasDefault;field.SetLines(parsed->GetLines());return true;
+    Source::LineArray lines;size_t first=0;
+    for(size_t at=0;at<changed.Length();++at)if(changed[at]=='\r'||changed[at]=='\n')
+    {
+        Source::Line line;line.Raw=changed.Substring(first,at-first);
+        if(changed[at]=='\r'&&at+1<changed.Length()&&changed[at+1]=='\n'){line.Ending=Source::Line::EndingKind::CRLF;++at;}
+        else line.Ending=changed[at]=='\r'?Source::Line::EndingKind::CR:Source::Line::EndingKind::LF;
+        line.Tokenizere();lines.Add(static_cast<Source::Line&&>(line));first=at+1;
+    }
+    if(first<changed.Length()){Source::Line line;line.Raw=changed.Substring(first);line.Tokenizere();lines.Add(static_cast<Source::Line&&>(line));}
+    field.Default=parsed->Default;field.HasDefault=parsed->HasDefault;field.SetLines(static_cast<Source::LineArray&&>(lines));return true;
+}
+bool SourceModel::FormatArrayInitializer(const Text& input,Text& output,Text& error,const ArrayFormat& format,const Text& indent,const Text& newline)
+{
+    error.Clear();
+    if(format.Mode==ArrayLayout::Preserve){output=input;return true;}
+    if(!format.ElementsPerLine)return Fail(error,"Array ElementsPerLine must be greater than zero.");
+    auto tokens=Tokenizer::Tokenize(input);size_t first=0,last=tokens.Count();
+    while(first<last&&(tokens[first].IsTrivia()||tokens[first].kind==Token::EndOfFile))++first;
+    while(last>first&&(tokens[last-1].IsTrivia()||tokens[last-1].kind==Token::EndOfFile))--last;
+    if(first==last||!tokens[first].text.Equals(Text("["))||!tokens[last-1].text.Equals(Text("]")))return Fail(error,"Expected an array initializer.");
+    const auto trim=[](const Text& value)
+    {
+        size_t a=0,b=value.Length();while(a<b&&(unsigned char)value[a]<=32)++a;
+        while(b>a&&(unsigned char)value[b-1]<=32)--b;return value.Substring(a,b-a);
+    };
+    Array<Text> elements;Text part;int depth=0;bool comments=false,significant=false;
+    for(size_t n=first+1;n+1<last;++n)
+    {
+        const auto& token=tokens[n];
+        if(token.kind==Token::ControlChar)
+        {
+            if(token.text.Equals(Text("["))||token.text.Equals(Text("{"))||token.text.Equals(Text("(")))++depth;
+            else if(token.text.Equals(Text("]"))||token.text.Equals(Text("}"))||token.text.Equals(Text(")")))--depth;
+            if(depth<0)return Fail(error,"Unbalanced array initializer.");
+            if(!depth&&token.text.Equals(Text(","))){elements.Add(trim(part));part.Clear();significant=false;continue;}
+        }
+        if(token.kind==Token::Comment)comments=true;
+        if(!token.IsTrivia())significant=true;
+        part.Append(token.text);
+    }
+    if(depth)return Fail(error,"Unbalanced array initializer.");
+    Text tail;
+    if(significant)elements.Add(trim(part));else tail=trim(part);
+    bool multiline=format.Mode==ArrayLayout::Force1ElementLayout||elements.Count()>format.ElementsPerLine||comments;
+    for(const auto& element:elements)if(strchr(element.CStr(),'\n')||strchr(element.CStr(),'\r'))multiline=true;
+    if(!elements.Count()&&tail.IsEmpty())multiline=false;
+    output.Clear();Text before,after;bool beforeComment=false,afterComment=false;
+    for(size_t n=0;n<first;++n){before.Append(tokens[n].text);beforeComment=beforeComment||tokens[n].kind==Token::Comment;}
+    for(size_t n=last;n<tokens.Count();++n)if(tokens[n].kind!=Token::EndOfFile){after.Append(tokens[n].text);afterComment=afterComment||tokens[n].kind==Token::Comment;}
+    if(beforeComment)output.Append(before);
+    if(multiline){output.Append(newline);output.Append(indent);}output.Append("[");
+    for(size_t n=0;n<elements.Count();++n)
+    {
+        if(multiline){output.Append(newline);output.Append(indent);output.Append(format.Indent);}
+        else if(n)output.Append(" ");
+        const auto& element=elements[n];size_t commentOffset=element.Length(),at=0;bool trailingLineComment=false;
+        for(const auto& token:Tokenizer::Tokenize(element))
+        {
+            if(token.kind!=Token::EndOfFile&&token.kind!=Token::Whitespace&&token.kind!=Token::NewLine)
+            {
+                trailingLineComment=token.kind==Token::Comment&&token.text.Length()>=2&&token.text[0]=='/'&&token.text[1]=='/';
+                commentOffset=at;
+            }
+            at+=token.text.Length();
+        }
+        if(n+1<elements.Count()&&trailingLineComment){output.Append(element.Substring(0,commentOffset));output.Append(", ");output.Append(element.Substring(commentOffset));}
+        else {output.Append(element);if(n+1<elements.Count())output.Append(",");}
+    }
+    if(multiline){if(!tail.IsEmpty()){output.Append(newline);output.Append(indent);output.Append(format.Indent);output.Append(tail);}output.Append(newline);output.Append(indent);}
+    output.Append("]");if(afterComment)output.Append(after);return true;
+}
+bool SourceModel::FormatFieldArray(VariableDeclaration& field,const ArrayFormat& format,Text& error)
+{
+    if(!field.HasDefault||!field.Default||!field.Default->IsArray)return Fail(error,"Field has no array initializer.");
+    if(format.Mode==ArrayLayout::Preserve)return true;
+    Text input;for(const auto& token:field.Default->Tokens)input.Append(token.text);
+    Text raw=field.Generate(),indent,newline(strstr(raw.CStr(),"\r\n")?"\r\n":"\n");
+    auto tokens=Tokenizer::Tokenize(raw);size_t offset=0,line=0;
+    for(const auto& token:tokens)
+    {
+        if(token.text.Equals(field.Name)&&token.kind==Token::Identifier)
+        {
+            size_t at=line;while(at<raw.Length()&&(raw[at]==' '||raw[at]=='\t'))++at;
+            indent=raw.Substring(line,at-line);break;
+        }
+        offset+=token.text.Length();if(token.kind==Token::NewLine)line=offset;
+    }
+    Text output;
+    if(!FormatArrayInitializer(input,output,error,format,indent,newline))return false;
+    return SetInitializer(field,output,error);
 }

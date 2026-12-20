@@ -1,0 +1,2 @@
+// Reject: one local field block per lexical scope.
+library BadLocals { node Run() { local { int A = 0; } local { int B = 0; } } }

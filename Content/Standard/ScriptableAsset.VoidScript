@@ -1,0 +1,305 @@
+// Generic source-text helpers. Handles returned by native reflection own their
+// storage and must be released; reflected type/field/data views are borrowed.
+library SourceReflection
+{
+    asm Address(in const char8[count]& text, out MemoryAddress value) pure
+    {
+        load r0, text.Data;
+        store r0, value;
+        ret;
+    }
+    asm TextCount(in const char8[count]& text, out ulong value) pure
+    {
+        load r0, text.Count;
+        sub r1, r0, 1ul;
+        store r1, value;
+        ret;
+    }
+    macro ForEach(in exec execute,in ulong count,
+        out exec LoopBody,out ulong Index,out exec Completed)
+    {
+        node index = ulong.Make();
+        node control = Branch(execute,ulong.Less(index,count))
+        {
+            true:
+            {
+                node sequence = Sequence(control.true)
+                {
+                    then 0:
+                    {
+                        ulong.Assign(Index,index);
+                        goto LoopBody;
+                    }
+                    then 1:
+                    {
+                        ulong.Assign(index,ulong.Add(index,1ul));
+                        goto control.execute;
+                    }
+                }
+            }
+            false: { goto Completed; }
+        }
+        execute:
+        {
+            ulong.Assign(index,0ul);
+            goto control.execute;
+        }
+    }
+}
+
+library MemoryAddress
+{
+    asm Assign(in MemoryAddress& target, in MemoryAddress value)
+    {
+        load r0, value;
+        store r0, target;
+        ret;
+    }
+    asm IsNull(in MemoryAddress value, out bool result) pure
+    {
+        load r0, value;
+        equal r1, r0, null;
+        store r1, result;
+        ret;
+    }
+}
+
+// This is the asset implementation. It is ordinary VoidScript, not a compiler
+// Asset special case. Compose it into a graph or another blueprint.
+blueprint ScriptableAsset<T Type>
+{
+public:
+    node AssetAttributeSaveSnapshot(in const T& value,
+        out MemoryAddress snapshot, out bool success)
+    {
+        local
+        {
+            bool binary = false;
+            bool okay = true;
+        }
+        MemoryAddress.Assign(snapshot, null);
+        bool.Assign(success, false);
+        node view = T.GetReflection(value);
+        Branch(execute, MemoryAddress.IsNull(view.data))
+        {
+            true: { return; }
+            false: { }
+        }
+        node assetName = SourceReflection.Address(u8"Asset");
+        node savableName = SourceReflection.Address(u8"Savable");
+        node groupName = SourceReflection.Address(u8"Data");
+        node tagName = SourceReflection.Address(u8"Tag");
+        node metadataName = SourceReflection.Address(u8"MetadataSource");
+        node declared = VoidScriptRuntime.ReflectionServices.HasTypeAttribute(view.type,assetName.value);
+        Branch(execute, bool.Not(declared.value))
+        {
+            true: { return; }
+            false: { }
+        }
+        node mode = VoidScriptRuntime.ReflectionServices.AttributeBoolean(view.type,assetName.value,0ul,binary);
+        Branch(execute, bool.Not(mode.value))
+        {
+            true: { return; }
+            false: { }
+        }
+        node record = VoidScriptRuntime.ReflectionServices.CreateRecord();
+        node typeName = VoidScriptRuntime.ReflectionServices.TypeName(view.type);
+        node typeNameCount = VoidScriptRuntime.ReflectionServices.CStringLength(typeName.value);
+        node tagWritten = VoidScriptRuntime.ReflectionServices.SetTextField(record.value,tagName.value,typeName.value,typeNameCount.value);
+        bool.Assign(okay,tagWritten.value);
+        node metadata = VoidScriptRuntime.ReflectionServices.AttributeArgument(view.type,assetName.value,1ul);
+        Branch(execute,bool.Not(MemoryAddress.IsNull(metadata.value)))
+        {
+            true:
+            {
+                node metadataBytes = VoidScriptRuntime.ReflectionServices.TextData(metadata.value);
+                node metadataCount = VoidScriptRuntime.ReflectionServices.TextLength(metadata.value);
+                node metadataWritten = VoidScriptRuntime.ReflectionServices.SetTextField(record.value,metadataName.value,metadataBytes.value,metadataCount.value);
+                bool.Assign(okay,bool.And(okay,metadataWritten.value));
+                VoidScriptRuntime.ReflectionServices.ReleaseText(metadata.value);
+            }
+            false: { }
+        }
+        node count = VoidScriptRuntime.ReflectionServices.FieldCount(view.type);
+        node fields = SourceReflection.ForEach(execute,count.value)
+        {
+            LoopBody:
+            {
+                node field = VoidScriptRuntime.ReflectionServices.FieldAt(view.type,fields.Index);
+                node saved = VoidScriptRuntime.ReflectionServices.HasFieldAttribute(field.value,savableName.value);
+                Branch(execute,bool.And(okay,saved.value))
+                {
+                    true:
+                    {
+                        node fieldType = VoidScriptRuntime.ReflectionServices.FieldType(field.value);
+                        node fieldName = VoidScriptRuntime.ReflectionServices.FieldName(field.value);
+                        node fieldTypeName = VoidScriptRuntime.ReflectionServices.TypeName(fieldType.value);
+                        node address = VoidScriptRuntime.ReflectionServices.FieldAddress(field.value,view.data);
+                        node literal = VoidScriptRuntime.ReflectionServices.ReadValue(fieldType.value,address.value);
+                        Branch(execute,MemoryAddress.IsNull(literal.value))
+                        {
+                            true: { bool.Assign(okay,false); }
+                            false:
+                            {
+                                node added = VoidScriptRuntime.ReflectionServices.AddGroupMember(record.value,groupName.value,fieldTypeName.value,fieldName.value,literal.value);
+                                bool.Assign(okay,added.value);
+                                VoidScriptRuntime.ReflectionServices.ReleaseText(literal.value);
+                            }
+                        }
+                    }
+                    false: { }
+                }
+            }
+            Completed: { }
+        }
+        Branch(execute,okay)
+        {
+            true:
+            {
+                node built = VoidScriptRuntime.ReflectionServices.BuildRecord(record.value,binary);
+                MemoryAddress.Assign(snapshot,built.value);
+                bool.Assign(success,bool.Not(MemoryAddress.IsNull(built.value)));
+            }
+            false: { }
+        }
+        VoidScriptRuntime.ReflectionServices.DestroyRecord(record.value);
+    }
+
+    node AssetAttributeLoadSnapshot(in T& value,
+        in MemoryAddress snapshot, out bool success)
+    {
+        local
+        {
+            bool okay = true;
+            Array<MemoryAddress> pending;
+        }
+        bool.Assign(success,false);
+        node view = T.GetReflection(value);
+        Branch(execute,bool.Or(MemoryAddress.IsNull(snapshot),MemoryAddress.IsNull(view.data)))
+        {
+            true: { return; }
+            false: { }
+        }
+        node assetName = SourceReflection.Address(u8"Asset");
+        node savableName = SourceReflection.Address(u8"Savable");
+        node groupName = SourceReflection.Address(u8"Data");
+        node tagName = SourceReflection.Address(u8"Tag");
+        node declared = VoidScriptRuntime.ReflectionServices.HasTypeAttribute(view.type,assetName.value);
+        Branch(execute,bool.Not(declared.value))
+        {
+            true: { return; }
+            false: { }
+        }
+        node bytes = VoidScriptRuntime.ReflectionServices.TextData(snapshot);
+        node length = VoidScriptRuntime.ReflectionServices.TextLength(snapshot);
+        node record = VoidScriptRuntime.ReflectionServices.ParseRecord(bytes.value,length.value);
+        Branch(execute,MemoryAddress.IsNull(record.value))
+        {
+            true: { return; }
+            false: { }
+        }
+        node typeName = VoidScriptRuntime.ReflectionServices.TypeName(view.type);
+        node typeNameCount = VoidScriptRuntime.ReflectionServices.CStringLength(typeName.value);
+        node tagMatches = VoidScriptRuntime.ReflectionServices.TextFieldEquals(record.value,tagName.value,typeName.value,typeNameCount.value);
+        bool.Assign(okay,tagMatches.value);
+        pending.Make();
+        node count = VoidScriptRuntime.ReflectionServices.GroupMemberCount(record.value,groupName.value);
+        node fields = SourceReflection.ForEach(execute,count.value)
+        {
+            LoopBody:
+            {
+                Branch(execute,okay)
+                {
+                    true:
+                    {
+                        node name = VoidScriptRuntime.ReflectionServices.GroupMemberName(record.value,groupName.value,fields.Index);
+                        node field = VoidScriptRuntime.ReflectionServices.FindField(view.type,name.value);
+                        node saved = VoidScriptRuntime.ReflectionServices.HasFieldAttribute(field.value,savableName.value);
+                        node writable = VoidScriptRuntime.ReflectionServices.FieldWritable(field.value);
+                        Branch(execute,bool.And(saved.value,writable.value))
+                        {
+                            true:
+                            {
+                                node fieldType = VoidScriptRuntime.ReflectionServices.FieldType(field.value);
+                                node typeMatches = VoidScriptRuntime.ReflectionServices.GroupMemberTypeEquals(record.value,groupName.value,fields.Index,fieldType.value);
+                                Branch(execute,typeMatches.value)
+                                {
+                                    true:
+                                    {
+                                        node source = VoidScriptRuntime.ReflectionServices.GroupMemberValue(record.value,groupName.value,fields.Index);
+                                        node address = VoidScriptRuntime.ReflectionServices.FieldAddress(field.value,view.data);
+                                        node prepared = VoidScriptRuntime.ReflectionServices.PrepareValue(fieldType.value,address.value,source.value);
+                                        VoidScriptRuntime.ReflectionServices.ReleaseText(source.value);
+                                        Branch(execute,MemoryAddress.IsNull(prepared.value))
+                                        {
+                                            true: { bool.Assign(okay,false); }
+                                            false: { pending.AddItem(prepared.value); }
+                                        }
+                                    }
+                                    false: { bool.Assign(okay,false); }
+                                }
+                            }
+                            false: { bool.Assign(okay,false); }
+                        }
+                    }
+                    false: { }
+                }
+            }
+            Completed: { }
+        }
+        node pendingCount = pending.Length();
+        node commit = SourceReflection.ForEach(execute,pendingCount.value)
+        {
+            LoopBody:
+            {
+                node entry = pending.Get(commit.Index);
+                Branch(execute,okay)
+                {
+                    true: { VoidScriptRuntime.ReflectionServices.CommitValue(entry.value); }
+                    false: { }
+                }
+                VoidScriptRuntime.ReflectionServices.ReleasePrepared(entry.value);
+            }
+            Completed: { }
+        }
+        pending.Destroy();
+        VoidScriptRuntime.ReflectionServices.DestroyRecord(record.value);
+        bool.Assign(success,okay);
+    }
+
+    node SaveFile(in const T& value,in const char8[count]& path,out bool success)
+    {
+        bool.Assign(success,false);
+        node saved = AssetAttributeSaveSnapshot(value);
+        Branch(execute,saved.success)
+        {
+            true:
+            {
+                node pathAddress = SourceReflection.Address(path);
+                node pathCount = SourceReflection.TextCount(path);
+                node written = VoidScriptRuntime.ReflectionServices.WriteFile(pathAddress.value,pathCount.value,saved.snapshot);
+                bool.Assign(success,written.value);
+                VoidScriptRuntime.ReflectionServices.ReleaseText(saved.snapshot);
+            }
+            false: { }
+        }
+    }
+
+    node LoadFile(in T& value,in const char8[count]& path,out bool success)
+    {
+        bool.Assign(success,false);
+        node pathAddress = SourceReflection.Address(path);
+        node pathCount = SourceReflection.TextCount(path);
+        node text = VoidScriptRuntime.ReflectionServices.ReadFile(pathAddress.value,pathCount.value);
+        Branch(execute,bool.Not(MemoryAddress.IsNull(text.value)))
+        {
+            true:
+            {
+                node loaded = AssetAttributeLoadSnapshot(value,text.value);
+                bool.Assign(success,loaded.success);
+                VoidScriptRuntime.ReflectionServices.ReleaseText(text.value);
+            }
+            false: { }
+        }
+    }
+}

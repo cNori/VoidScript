@@ -11,24 +11,32 @@ class PropertyDeclaration;
 class IContainer : public Source::IAnchor
 {
 public:
-	enum class ContainerKind { Node, Assembly, Macro, Event, Graph, Interface, Struct, Enum, Library, Blueprint };
+	enum class ContainerKind { Node, Assembly, Macro, Event, Graph, Interface, Struct, Enum, Library, Blueprint, Tag };
 	~IContainer() override = default;
 	VEUtils::String Name;
-    struct TemplateParameter { VEUtils::String Name;TypeInfo Type;bool IsType=true,IsPack=false; };
+    struct TemplateParameter { VEUtils::String Name;TypeInfo Type;bool IsType=true,IsPack=false,IsConst=false; };
     VEUtils::Array<TemplateParameter> TemplateParameters;
     bool IsClosedTemplateInstance=false;
     bool RuntimeTemplateFallback=false,CompilerArrayConstructor=false;
     const IContainer* TemplateDefinition=nullptr;
     VEUtils::SharedObject<TemplateUse> ClosedTemplate;
     VEUtils::String SpecializationName; // Semantic spelling, separate from the emitted C++ symbol.
+    bool IsSyntheticFormat=false; // Compiler declaration for a structural value type and its lifecycle nodes.
+    struct BlueprintMember {VEUtils::String Name,Prefix,Suffix;};
+    VEUtils::Array<BlueprintMember> BlueprintMembers; // Source names mapped to explicit generated members.
+    VEUtils::String LiteralBaseField; // Make seeds this inlined blueprint base field.
     TypeInfo CompilerLiteralExtension; // Preserve the compile-time extension during specialization.
     VEUtils::String LiteralArrayField,ArrayCountField; // Explicit ArrayStorage fields; never injected.
-    enum class ValueOperation { None,Copy,Destroy,SizeOf,Equals,Make };
+    enum class ValueOperation { None,Copy,Destroy,SizeOf,Equals,Make,Reflection };
     ValueOperation CompilerValueOperation=ValueOperation::None;
     TypeInfo CompilerValueType;
     VEUtils::Array<VEUtils::String> NativeBases; // Accessible C++ ancestors from compiler reflection.
     const void* NativeDescriptor=nullptr; // Borrowed compiler-reflected VE_Reflect::Type.
     TypeInfo NativeLayout; // Populated only by native projection validation.
+    // Lexical source scope. Kept separately from host-defined attributes.
+    bool HasLexicalNamespace=false;
+    VEUtils::String LexicalNamespace;
+    VEUtils::Array<VEUtils::String> LexicalUsings;
     bool IsCompilerDefault = false; // Compilation-view metadata; never serialized into user source.
 	using Access = VariableDeclaration::Access;
 	Access Accessibility = Access::Default;
@@ -55,6 +63,7 @@ public:
 	virtual ContainerKind GetKind() const noexcept = 0;
 	bool TryGetTypeInfo(TypeInfo& output, size_t symbolId = 0) const
 	{
+		if(IsSyntheticFormat){output=CompilerValueType;output.Name=Name;output.Type=TypeInfo::Kind::Struct;output.ArrayShape.Clear();output.IsLiteralType=false;output.SymbolId=symbolId;return true;}
 		TypeInfo::Kind kind;
 		switch (GetKind())
 		{
@@ -81,6 +90,19 @@ private:
 /// function like can have local filed, input fields
 /// </summary>
 /// <seealso cref="IContainer" />
+// Compile-time attribute definition. Fields are metadata parameters, not runtime pins.
+class TagDeclaration : public IContainer
+{
+public:
+    VEUtils::Array<VEUtils::String> AllowedTargets;
+    ContainerKind GetKind() const noexcept override { return ContainerKind::Tag; }
+    bool Allows(const char* target) const
+    {
+        for(const auto& item:AllowedTargets)if(item.Equals(VEUtils::String(target)))return true;
+        return false;
+    }
+};
+
 class NodeDeclaration : public IContainer
 {
 	public:
@@ -120,7 +142,7 @@ class NodeDeclaration : public IContainer
 	{
 		const auto inputs = GetExecPinCount(VariableDeclaration::Direction::In);
 		const auto outputs = GetExecPinCount(VariableDeclaration::Direction::Out);
-		return (!inputs && !outputs) || (inputs && outputs);
+		return (!inputs && !outputs && (Type!=Macro || IsPure)) || (inputs && outputs);
 	}
 	bool NeedsImplicitExecutionPins() const noexcept { return GetExecutionKind() == ExecutionKind::Implicit; }
 	enum class AccessorKind { None, Get, Set };
@@ -310,6 +332,7 @@ public:
 class StructDeclaration : public IContainer
 {
 public:
+    bool IsUnion = false; // Contains anonymous union field groups; no active-member tag.
     VEUtils::Array<TypeInfo> BaseTypes; // Structural extension targets, resolved during lowering.
     bool HasLiteralBase = false;
     TypeInfo LiteralBase;

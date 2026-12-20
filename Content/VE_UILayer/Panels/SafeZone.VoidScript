@@ -1,0 +1,8 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+// Safe-area insets are supplied by the window/platform owner, in layout units.
+blueprint SafeZone : UI.WidgetBinding
+{
+ node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,4);Attach(element.id);}
+ node SetSafePadding(in UI.WidgetTree& tree,in float left,in float top,in float right,in float bottom){local { UI.WidgetRecord record; } node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);float.Assign(record.SafeLeft,float.Max(0.0f,left));float.Assign(record.SafeTop,float.Max(0.0f,top));float.Assign(record.SafeRight,float.Max(0.0f,right));float.Assign(record.SafeBottom,float.Max(0.0f,bottom));tree.Write(Handle,record);}
+}

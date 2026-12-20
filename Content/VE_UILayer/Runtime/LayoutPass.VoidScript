@@ -1,0 +1,347 @@
+namespace UI;
+
+// Explicit algorithm calls keep cold VM binding and code size independent of callers.
+graph LayoutPass
+{
+    node Make(){}
+    node Copy(in const UI.LayoutPass& source){}
+    node Destroy(){}
+    node RefreshOrder(in UI.ElementStorage& Elements,in Array<int>& Order,in int Count)
+    {
+        local
+        {
+            int current;bool found;
+            int entriesCounter;int entriesLimit;bool entriesMore;
+            int parentsCounter;int parentsLimit;bool parentsMore;
+            UI.WidgetRecord __uiSnapshot7;
+            UI.WidgetRecord __uiSnapshot6;
+        }
+
+
+
+        Order.Clear();
+        int.Assign(current,0);
+
+        int.Assign(entriesCounter,0);int.Assign(entriesLimit,int.Sub(Count,1));
+        bool.Assign(entriesMore,int.LessEqual(entriesCounter,entriesLimit));
+        node entries=While(execute,entriesMore)
+        {
+            LoopBody:
+            {
+
+                Branch(execute,int.GreaterEqual(current,0))
+                {
+                    true:
+                    {
+                        node item=Elements.Get(ulong.Cast(current));
+
+                        UI.WidgetRecord.Copy(__uiSnapshot7,item.value);
+                        Branch(execute,__uiSnapshot7.Alive){true:{Order.AddItem(current);}false:{}}
+                        Branch(execute,int.GreaterEqual(__uiSnapshot7.FirstChild,0))
+                        {
+                            true:{int.Assign(current,__uiSnapshot7.FirstChild);}
+                            false:
+                            {
+                                bool.Assign(found,false);
+
+                                int.Assign(parentsCounter,0);int.Assign(parentsLimit,31);
+                                bool.Assign(parentsMore,int.LessEqual(parentsCounter,parentsLimit));
+                                node parents=While(execute,parentsMore)
+                                {
+                                    LoopBody:
+                                    {
+
+                                        Branch(execute,bool.And(bool.Not(found),int.GreaterEqual(current,0)))
+                                        {
+                                            true:{node ancestor=Elements.Get(ulong.Cast(current));
+
+                                                UI.WidgetRecord.Copy(__uiSnapshot6,ancestor.value);Branch(execute,int.GreaterEqual(__uiSnapshot6.NextSibling,0)){true:{int.Assign(current,__uiSnapshot6.NextSibling);bool.Assign(found,true);}false:{int.Assign(current,__uiSnapshot6.Parent);}}}
+                                            false:{}
+                                        }
+
+                                        int.Assign(parentsCounter,int.Add(parentsCounter,1));
+                                        bool.Assign(parentsMore,int.LessEqual(parentsCounter,parentsLimit));
+                                    }
+                                    Completed:{}
+                                }
+                            }
+                        }
+                    }
+                    false:{}
+                }
+
+                int.Assign(entriesCounter,int.Add(entriesCounter,1));
+                bool.Assign(entriesMore,int.LessEqual(entriesCounter,entriesLimit));
+            }
+            Completed:{}
+        }
+
+    }
+    node Measure(in UI.ElementStorage& Elements,in Array<int>& Order,in int Count)
+    {
+        local
+        {
+            int passCounter;int passLimit;bool passMore;
+            int child;int children;float w;float h;float widest;float tallest;
+            int siblingsCounter;int siblingsLimit;bool siblingsMore;
+            UI.WidgetRecord __uiSnapshot5;
+            UI.WidgetRecord __uiSnapshot4;
+        }
+
+
+
+        node size=Order.Length();
+
+        int.Assign(passCounter,0);int.Assign(passLimit,int.Sub(int.Cast(size.value),1));
+        bool.Assign(passMore,int.LessEqual(passCounter,passLimit));
+        node pass=While(execute,passMore)
+        {
+            LoopBody:
+            {
+
+                node key=Order.Get(ulong.Cast(int.Sub(int.Sub(int.Cast(size.value),1),passCounter)));
+                node item=Elements.Get(ulong.Cast(key.value));
+
+                UI.WidgetRecord.Copy(__uiSnapshot5,item.value);
+                float.Assign(__uiSnapshot5.DesiredWidth,__uiSnapshot5.Width);float.Assign(__uiSnapshot5.DesiredHeight,__uiSnapshot5.Height);
+                Branch(execute,bool.Or(bool.Or(int.Equal(__uiSnapshot5.Kind,12),int.Equal(__uiSnapshot5.Kind,13)),bool.Or(int.Equal(__uiSnapshot5.Kind,17),bool.And(int.GreaterEqual(__uiSnapshot5.Kind,20),int.LessEqual(__uiSnapshot5.Kind,24)))))
+                {
+                    true:{float.Assign(__uiSnapshot5.DesiredWidth,float.Max(__uiSnapshot5.DesiredWidth,float.Add(float.Mul(float.Cast(__uiSnapshot5.TextColumns),float.Mul(6.0f,__uiSnapshot5.TextScale)),float.Mul(__uiSnapshot5.Padding,2.0f))));float.Assign(__uiSnapshot5.DesiredHeight,float.Max(__uiSnapshot5.DesiredHeight,float.Add(float.Mul(float.Add(7.0f,float.Mul(9.0f,float.Cast(int.Max(0,int.Sub(__uiSnapshot5.TextLines,1))))),__uiSnapshot5.TextScale),float.Mul(__uiSnapshot5.Padding,2.0f))));}
+                    false:{}
+                }
+
+                int.Assign(child,__uiSnapshot5.FirstChild);int.Assign(children,0);float.Assign(w,0.0f);float.Assign(h,0.0f);float.Assign(widest,0.0f);float.Assign(tallest,0.0f);
+
+                int.Assign(siblingsCounter,0);int.Assign(siblingsLimit,int.Sub(Count,1));
+                bool.Assign(siblingsMore,int.LessEqual(siblingsCounter,siblingsLimit));
+                node siblings=While(execute,siblingsMore)
+                {
+                    LoopBody:
+                    {
+
+                        Branch(execute,int.GreaterEqual(child,0))
+                        {
+                            true:
+                            {
+                                node entry=Elements.Get(ulong.Cast(child));
+
+                                UI.WidgetRecord.Copy(__uiSnapshot4,entry.value);
+                                Branch(execute,bool.And(bool.And(__uiSnapshot4.Alive,int.NotEqual(__uiSnapshot4.Visibility,1)),int.NotEqual(__uiSnapshot4.Controller,7)))
+                                {
+                                    true:
+                                    {
+                                        int.Assign(children,int.Add(children,1));float.Assign(widest,float.Max(widest,__uiSnapshot4.DesiredWidth));float.Assign(tallest,float.Max(tallest,__uiSnapshot4.DesiredHeight));
+                                        Branch(execute,int.Equal(__uiSnapshot5.Kind,1))
+                                        {true:{float.Assign(w,float.Add(w,__uiSnapshot4.DesiredWidth));float.Assign(h,tallest);}false:{Branch(execute,bool.Or(int.Equal(__uiSnapshot5.Kind,2),int.Equal(__uiSnapshot5.Kind,7))){true:{float.Assign(h,float.Add(h,__uiSnapshot4.DesiredHeight));float.Assign(w,widest);}false:{float.Assign(w,widest);float.Assign(h,tallest);}}}}
+                                        Branch(execute,int.Equal(__uiSnapshot5.Kind,0)){true:{float.Assign(w,float.Max(w,__uiSnapshot4.Slot.OffsetMax.X));float.Assign(h,float.Max(h,__uiSnapshot4.Slot.OffsetMax.Y));}false:{}}
+                                    }
+                                    false:{}
+                                }
+                                int.Assign(child,__uiSnapshot4.NextSibling);
+                            }
+                            false:{}
+                        }
+
+                        int.Assign(siblingsCounter,int.Add(siblingsCounter,1));
+                        bool.Assign(siblingsMore,int.LessEqual(siblingsCounter,siblingsLimit));
+                    }
+                    Completed:{}
+                }
+                Branch(execute,int.Greater(children,1))
+                {
+                    true:{Branch(execute,int.Equal(__uiSnapshot5.Kind,1)){true:{float.Assign(w,float.Add(w,float.Mul(__uiSnapshot5.Spacing,float.Cast(int.Sub(children,1)))));}false:{Branch(execute,bool.Or(int.Equal(__uiSnapshot5.Kind,2),int.Equal(__uiSnapshot5.Kind,7))){true:{float.Assign(h,float.Add(h,float.Mul(__uiSnapshot5.Spacing,float.Cast(int.Sub(children,1)))));}false:{}}}}}
+                    false:{}
+                }
+                Branch(execute,int.Equal(__uiSnapshot5.Kind,9))
+                {
+                    true:{float.Assign(w,float.Add(float.Mul(widest,float.Cast(int.Max(1,__uiSnapshot5.Columns))),float.Mul(__uiSnapshot5.Spacing,float.Cast(int.Max(0,int.Sub(__uiSnapshot5.Columns,1))))));float.Assign(h,float.Mul(tallest,float.Cast(int.Div(int.Add(children,int.Sub(int.Max(1,__uiSnapshot5.Columns),1)),int.Max(1,__uiSnapshot5.Columns)))));}
+                    false:{}
+                }
+                float.Assign(__uiSnapshot5.DesiredWidth,float.Max(__uiSnapshot5.DesiredWidth,float.Add(float.Add(w,float.Mul(__uiSnapshot5.Padding,2.0f)),float.Add(__uiSnapshot5.SafeLeft,__uiSnapshot5.SafeRight))));
+                float.Assign(__uiSnapshot5.DesiredHeight,float.Max(__uiSnapshot5.DesiredHeight,float.Add(float.Add(h,float.Mul(__uiSnapshot5.Padding,2.0f)),float.Add(__uiSnapshot5.SafeTop,__uiSnapshot5.SafeBottom))));
+                Branch(execute,int.Equal(__uiSnapshot5.Visibility,1)){true:{float.Assign(__uiSnapshot5.DesiredWidth,0.0f);float.Assign(__uiSnapshot5.DesiredHeight,0.0f);}false:{}}
+                Elements.SetArrayElem(ulong.Cast(key.value),__uiSnapshot5);
+
+                int.Assign(passCounter,int.Add(passCounter,1));
+                bool.Assign(passMore,int.LessEqual(passCounter,passLimit));
+            }
+            Completed:{}
+        }
+
+    }
+    node ArrangeChildren(in UI.ElementStorage& Elements,in int Count,in int id)
+    {
+        local
+        {
+            int child;int children;int gridRows;int gridRow;int gridColumn;int childOrdinal;float fixed;float weights;float cursor;float x;float y;float w;float h;float extent;float rowHeight;float wrapX;float wrapY;FlaxEngine.Rectangle inner;FlaxEngine.Rectangle rect;
+            int summaryCounter;int summaryLimit;bool summaryMore;
+            int siblingsCounter;int siblingsLimit;bool siblingsMore;
+            UI.WidgetRecord __uiSnapshot3;
+            UI.WidgetRecord __uiSnapshot2;
+            UI.WidgetRecord __uiSnapshot1;
+        }
+
+
+
+        node owner=Elements.Get(ulong.Cast(id));
+
+        UI.WidgetRecord.Copy(__uiSnapshot3,owner.value);
+
+        UI.Geometry.Set(inner,float.Add(__uiSnapshot3.Bounds.Location.X,__uiSnapshot3.Padding),float.Add(__uiSnapshot3.Bounds.Location.Y,__uiSnapshot3.Padding),float.Sub(__uiSnapshot3.Bounds.Size.X,float.Mul(__uiSnapshot3.Padding,2.0f)),float.Sub(__uiSnapshot3.Bounds.Size.Y,float.Mul(__uiSnapshot3.Padding,2.0f)));
+        float.Assign(inner.Location.X,float.Add(inner.Location.X,__uiSnapshot3.SafeLeft));float.Assign(inner.Location.Y,float.Add(inner.Location.Y,__uiSnapshot3.SafeTop));float.Assign(inner.Size.X,float.Max(0.0f,float.Sub(inner.Size.X,float.Add(__uiSnapshot3.SafeLeft,__uiSnapshot3.SafeRight))));float.Assign(inner.Size.Y,float.Max(0.0f,float.Sub(inner.Size.Y,float.Add(__uiSnapshot3.SafeTop,__uiSnapshot3.SafeBottom))));
+        int.Assign(child,__uiSnapshot3.FirstChild);int.Assign(children,0);int.Assign(gridRows,0);float.Assign(fixed,0.0f);float.Assign(weights,0.0f);
+
+        int.Assign(summaryCounter,0);int.Assign(summaryLimit,int.Sub(Count,1));
+        bool.Assign(summaryMore,int.LessEqual(summaryCounter,summaryLimit));
+        node summary=While(execute,summaryMore)
+        {
+            LoopBody:
+            {
+
+                Branch(execute,int.GreaterEqual(child,0))
+                {
+                    true:
+                    {
+                        node entry=Elements.Get(ulong.Cast(child));
+
+                        UI.WidgetRecord.Copy(__uiSnapshot2,entry.value);
+                        Branch(execute,bool.And(bool.And(__uiSnapshot2.Alive,int.NotEqual(__uiSnapshot2.Visibility,1)),int.GreaterEqual(__uiSnapshot2.GridRow,0))){true:{int.Assign(gridRows,int.Max(gridRows,int.Add(__uiSnapshot2.GridRow,__uiSnapshot2.RowSpan)));}false:{}}
+                        Branch(execute,bool.And(__uiSnapshot2.Alive,int.NotEqual(__uiSnapshot2.Visibility,1)))
+                        {
+                            true:
+                            {
+                                int.Assign(children,int.Add(children,1));
+                                Branch(execute,float.Greater(__uiSnapshot2.Fill,0.0f))
+                                {true:{float.Assign(weights,float.Add(weights,__uiSnapshot2.Fill));}false:{Branch(execute,int.Equal(__uiSnapshot3.Kind,1)){true:{float.Assign(fixed,float.Add(fixed,__uiSnapshot2.DesiredWidth));}false:{float.Assign(fixed,float.Add(fixed,__uiSnapshot2.DesiredHeight));}}}}
+                            }
+                            false:{}
+                        }
+                        int.Assign(child,__uiSnapshot2.NextSibling);
+                    }
+                    false:{}
+                }
+
+                int.Assign(summaryCounter,int.Add(summaryCounter,1));
+                bool.Assign(summaryMore,int.LessEqual(summaryCounter,summaryLimit));
+            }
+            Completed:{}
+        }
+        float.Assign(extent,inner.Size.Y);Branch(execute,int.Equal(__uiSnapshot3.Kind,1)){true:{float.Assign(extent,inner.Size.X);}false:{}}
+        float.Assign(extent,float.Max(0.0f,float.Sub(float.Sub(extent,fixed),float.Mul(__uiSnapshot3.Spacing,float.Cast(int.Max(0,int.Sub(children,1)))))));
+
+        int.Assign(child,__uiSnapshot3.FirstChild);int.Assign(childOrdinal,0);float.Assign(cursor,0.0f);float.Assign(wrapX,0.0f);float.Assign(wrapY,0.0f);float.Assign(rowHeight,0.0f);
+        Branch(execute,int.Equal(__uiSnapshot3.Kind,7))
+        {
+            true:{float.Assign(__uiSnapshot3.ScrollOffset,float.Max(0.0f,float.Min(__uiSnapshot3.ScrollOffset,float.Max(0.0f,float.Sub(float.Sub(__uiSnapshot3.DesiredHeight,float.Mul(__uiSnapshot3.Padding,2.0f)),inner.Size.Y)))));Elements.SetArrayElem(ulong.Cast(id),__uiSnapshot3);}
+            false:{}
+        }
+
+        int.Assign(siblingsCounter,0);int.Assign(siblingsLimit,int.Sub(Count,1));
+        bool.Assign(siblingsMore,int.LessEqual(siblingsCounter,siblingsLimit));
+        node siblings=While(execute,siblingsMore)
+        {
+            LoopBody:
+            {
+
+                Branch(execute,int.GreaterEqual(child,0))
+                {
+                    true:
+                    {
+                        node entry=Elements.Get(ulong.Cast(child));
+
+                        UI.WidgetRecord.Copy(__uiSnapshot1,entry.value);
+                        bool.Assign(__uiSnapshot1.Drawn,bool.And(__uiSnapshot3.Drawn,bool.And(__uiSnapshot1.Alive,bool.And(int.NotEqual(__uiSnapshot1.Visibility,1),int.NotEqual(__uiSnapshot1.Visibility,2)))));
+                        bool.Assign(__uiSnapshot1.EffectiveEnabled,bool.And(__uiSnapshot3.EffectiveEnabled,__uiSnapshot1.Enabled));
+                        float.Assign(__uiSnapshot1.EffectiveOpacity,float.Mul(__uiSnapshot3.EffectiveOpacity,__uiSnapshot1.Opacity));
+                        bool.Assign(__uiSnapshot1.ChildrenHit,bool.And(__uiSnapshot3.ChildrenHit,int.NotEqual(__uiSnapshot1.Visibility,3)));
+                        bool.Assign(__uiSnapshot1.Hit,bool.And(__uiSnapshot1.ChildrenHit,int.NotEqual(__uiSnapshot1.Visibility,4)));
+                        float.Assign(x,inner.Location.X);float.Assign(y,inner.Location.Y);float.Assign(w,inner.Size.X);float.Assign(h,inner.Size.Y);
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,0))
+                        {true:{UI.CanvasLayout.Arrange(__uiSnapshot3.Bounds,__uiSnapshot1.Slot,rect);float.Assign(x,rect.Location.X);float.Assign(y,rect.Location.Y);float.Assign(w,rect.Size.X);float.Assign(h,rect.Size.Y);}false:{}}
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,1))
+                        {
+                            true:
+                            {
+                                float.Assign(w,__uiSnapshot1.DesiredWidth);
+                                Branch(execute,bool.And(float.Greater(weights,0.0f),float.Greater(__uiSnapshot1.Fill,0.0f))){true:{float.Assign(w,float.Mul(extent,float.Div(__uiSnapshot1.Fill,weights)));}false:{}}
+                                float.Assign(x,float.Add(inner.Location.X,cursor));
+                                node alignY=UI.Geometry.Align(inner.Location.Y,inner.Size.Y,__uiSnapshot1.DesiredHeight,__uiSnapshot1.VerticalAlignment);float.Assign(y,alignY.position);float.Assign(h,alignY.size);
+                                Branch(execute,bool.And(__uiSnapshot1.Alive,int.NotEqual(__uiSnapshot1.Visibility,1))){true:{float.Assign(cursor,float.Add(cursor,float.Add(w,__uiSnapshot3.Spacing)));}false:{}}
+                            }
+                            false:{}
+                        }
+                        Branch(execute,bool.Or(int.Equal(__uiSnapshot3.Kind,2),int.Equal(__uiSnapshot3.Kind,7)))
+                        {
+                            true:
+                            {
+                                float.Assign(h,__uiSnapshot1.DesiredHeight);
+                                Branch(execute,bool.And(float.Greater(weights,0.0f),float.Greater(__uiSnapshot1.Fill,0.0f))){true:{float.Assign(h,float.Mul(extent,float.Div(__uiSnapshot1.Fill,weights)));}false:{}}
+                                float.Assign(y,float.Sub(float.Add(inner.Location.Y,cursor),__uiSnapshot3.ScrollOffset));
+                                node alignX=UI.Geometry.Align(inner.Location.X,inner.Size.X,__uiSnapshot1.DesiredWidth,__uiSnapshot1.HorizontalAlignment);float.Assign(x,alignX.position);float.Assign(w,alignX.size);
+                                Branch(execute,bool.And(__uiSnapshot1.Alive,int.NotEqual(__uiSnapshot1.Visibility,1))){true:{float.Assign(cursor,float.Add(cursor,float.Add(h,__uiSnapshot3.Spacing)));}false:{}}
+                            }
+                            false:{}
+                        }
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,8))
+                        {
+                            true:
+                            {
+                                float.Assign(w,float.Min(inner.Size.X,__uiSnapshot1.DesiredWidth));float.Assign(h,__uiSnapshot1.DesiredHeight);
+                                Branch(execute,bool.And(float.Greater(wrapX,0.0f),float.Greater(float.Add(wrapX,w),inner.Size.X))){true:{float.Assign(wrapX,0.0f);float.Assign(wrapY,float.Add(wrapY,float.Add(rowHeight,__uiSnapshot3.Spacing)));float.Assign(rowHeight,0.0f);}false:{}}
+                                float.Assign(x,float.Add(inner.Location.X,wrapX));float.Assign(y,float.Add(inner.Location.Y,wrapY));float.Assign(wrapX,float.Add(wrapX,float.Add(w,__uiSnapshot3.Spacing)));float.Assign(rowHeight,float.Max(rowHeight,h));
+                            }
+                            false:{}
+                        }
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,9))
+                        {
+                            true:
+                            {
+                                node columns=int.Max(1,__uiSnapshot3.Columns);
+                                node rows=int.Max(int.Max(1,gridRows),int.Div(int.Add(children,int.Sub(columns.value,1)),columns.value));
+                                float.Assign(w,float.Max(0.0f,float.Div(float.Sub(inner.Size.X,float.Mul(__uiSnapshot3.Spacing,float.Cast(int.Sub(columns.value,1)))),float.Cast(columns.value))));
+                                float.Assign(h,float.Max(0.0f,float.Div(float.Sub(inner.Size.Y,float.Mul(__uiSnapshot3.Spacing,float.Cast(int.Sub(rows.value,1)))),float.Cast(rows.value))));
+                                                                int.Assign(gridRow,int.Div(childOrdinal,columns.value));int.Assign(gridColumn,int.Mod(childOrdinal,columns.value));
+                                Branch(execute,int.GreaterEqual(__uiSnapshot1.GridRow,0)){true:{int.Assign(gridRow,__uiSnapshot1.GridRow);}false:{}}
+                                Branch(execute,int.GreaterEqual(__uiSnapshot1.GridColumn,0)){true:{int.Assign(gridColumn,__uiSnapshot1.GridColumn);}false:{}}
+                                float.Assign(x,float.Add(inner.Location.X,float.Mul(float.Cast(gridColumn),float.Add(w,__uiSnapshot3.Spacing))));float.Assign(y,float.Add(inner.Location.Y,float.Mul(float.Cast(gridRow),float.Add(h,__uiSnapshot3.Spacing))));
+                                float.Assign(w,float.Add(float.Mul(w,float.Cast(__uiSnapshot1.ColumnSpan)),float.Mul(__uiSnapshot3.Spacing,float.Cast(int.Sub(__uiSnapshot1.ColumnSpan,1)))));
+                                float.Assign(h,float.Add(float.Mul(h,float.Cast(__uiSnapshot1.RowSpan)),float.Mul(__uiSnapshot3.Spacing,float.Cast(int.Sub(__uiSnapshot1.RowSpan,1)))));
+                            }
+                            false:{}
+                        }
+                        Branch(execute,bool.Or(int.Equal(__uiSnapshot3.Kind,3),bool.Or(int.Equal(__uiSnapshot3.Kind,4),int.Equal(__uiSnapshot3.Kind,5))))
+                        {
+                            true:{node ax=UI.Geometry.Align(x,w,__uiSnapshot1.DesiredWidth,__uiSnapshot1.HorizontalAlignment);node ay=UI.Geometry.Align(y,h,__uiSnapshot1.DesiredHeight,__uiSnapshot1.VerticalAlignment);float.Assign(x,ax.position);float.Assign(y,ay.position);float.Assign(w,ax.size);float.Assign(h,ay.size);}
+                            false:{}
+                        }
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,6))
+                        {
+                            true:
+                            {
+                                node scale=float.Min(float.Div(w,float.Max(1.0f,__uiSnapshot1.DesiredWidth)),float.Div(h,float.Max(1.0f,__uiSnapshot1.DesiredHeight)));
+                                float.Assign(w,float.Mul(__uiSnapshot1.DesiredWidth,scale.value));float.Assign(h,float.Mul(__uiSnapshot1.DesiredHeight,scale.value));float.Assign(x,float.Add(x,float.Mul(float.Sub(inner.Size.X,w),0.5f)));float.Assign(y,float.Add(y,float.Mul(float.Sub(inner.Size.Y,h),0.5f)));
+                            }
+                            false:{}
+                        }
+                        Branch(execute,int.Equal(__uiSnapshot3.Kind,10)){true:{bool.Assign(__uiSnapshot1.Drawn,bool.And(__uiSnapshot1.Drawn,int.Equal(childOrdinal,__uiSnapshot3.ActiveIndex)));}false:{}}
+                        UI.Geometry.Set(__uiSnapshot1.Bounds,x,y,w,h);
+                        UI.Geometry.Copy(__uiSnapshot1.Clip,__uiSnapshot3.Clip);
+                        Branch(execute,__uiSnapshot3.ClipChildren){true:{UI.Geometry.Intersect(__uiSnapshot3.Clip,__uiSnapshot3.Bounds,__uiSnapshot1.Clip);}false:{}}
+                        Elements.SetArrayElem(ulong.Cast(child),__uiSnapshot1);
+                        Branch(execute,bool.And(__uiSnapshot1.Alive,int.NotEqual(__uiSnapshot1.Visibility,1))){true:{int.Assign(childOrdinal,int.Add(childOrdinal,1));}false:{}}
+                        int.Assign(child,__uiSnapshot1.NextSibling);
+                    }
+                    false:{}
+                }
+
+                int.Assign(siblingsCounter,int.Add(siblingsCounter,1));
+                bool.Assign(siblingsMore,int.LessEqual(siblingsCounter,siblingsLimit));
+            }
+            Completed:{}
+        }
+
+    }
+}
+
+
+

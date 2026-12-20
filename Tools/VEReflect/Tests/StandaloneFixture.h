@@ -1,0 +1,1 @@
+struct StandaloneContextFixture { int Value; };

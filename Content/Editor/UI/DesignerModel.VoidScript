@@ -1,0 +1,229 @@
+// Inline editor behavior. Selection and undo data are editor state, never saved.
+namespace UIEditor;
+
+blueprint DesignerModel
+{
+    UIEditor.Document Document;
+    UIEditor.Document Previous;
+    int Selected = -1;
+    bool Dirty = false;
+    bool CanUndo = false;
+    bool CanRedo = false;
+    ScriptableAsset<UIEditor.Document> Persistence;
+public:
+    node Reset()
+    {
+        local { UIEditor.Document defaults; }
+        UIEditor.Document.Copy(Document,defaults);
+        int.Assign(Selected,-1);
+        bool.Assign(Dirty,false);
+        bool.Assign(CanUndo,false);
+        bool.Assign(CanRedo,false);
+    }
+    node Checkpoint()
+    {
+        UIEditor.Document.Copy(Previous,Document);
+        bool.Assign(CanUndo,true);
+        bool.Assign(CanRedo,false);
+        bool.Assign(Dirty,true);
+    }
+    node HasSelection(out bool valid) pure
+    {
+        bool.Assign(valid,UIEditor.DocumentAccess.InRange(Document,Selected));
+    }
+    node Add(in int kind,out bool added)
+    {
+        bool.Assign(added,false);
+        Branch(execute,bool.Or(int.GreaterEqual(Document.Count,64),bool.Or(int.Less(kind,0),int.Greater(kind,12)))){true:{return;}false:{}}
+        local { UIEditor.Element item; }
+        Checkpoint();
+        int.Assign(item.Id,Document.NextId);
+                int.Assign(item.Kind,kind);int.Assign(item.ParentId,0);
+        Branch(execute,HasSelection()){true:{node chosen=UIEditor.DocumentAccess.Read(Document,Selected);int.Assign(item.ParentId,chosen.value.ParentId);Branch(execute,UIEditor.DocumentAccess.IsPanel(chosen.value.Kind)){true:{int.Assign(item.ParentId,chosen.value.Id);}false:{}}}false:{}}
+        Branch(execute,bool.Not(UIEditor.DocumentAccess.CanAttach(Document,item.ParentId))){true:{return;}false:{}}
+        float.Assign(item.Slot.OffsetMin.X,float.Mul(float.Cast(int.Mod(Document.Count,8)),24.0f));
+        float.Assign(item.Slot.OffsetMin.Y,float.Mul(float.Cast(int.Mod(Document.Count,8)),24.0f));
+        float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMin.X,160.0f));
+        float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMin.Y,48.0f));
+        Branch(execute,int.Equal(kind,2)){true:{float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMin.Y,24.0f));}false:{}}
+        Branch(execute,UIEditor.DocumentAccess.IsPanel(kind)){true:{float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMin.X,320.0f));float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMin.Y,240.0f));}false:{}}
+        UIEditor.DocumentAccess.Write(Document,Document.Count,item);
+        int.Assign(Selected,Document.Count);
+        int.Assign(Document.Count,int.Add(Document.Count,1));
+        int.Assign(Document.NextId,int.Add(Document.NextId,1));
+        bool.Assign(added,true);
+    }
+    node Select(in int index)
+    {
+        Branch(execute,UIEditor.DocumentAccess.InRange(Document,index)){true:{int.Assign(Selected,index);}false:{int.Assign(Selected,-1);}}
+    }
+    node SelectNext()
+    {
+        Branch(execute,int.Equal(Document.Count,0)){true:{int.Assign(Selected,-1);return;}false:{}}
+        int.Assign(Selected,int.Mod(int.Add(Selected,1),Document.Count));
+    }
+    node SelectAt(in float x,in float y)
+    {
+        local { FlaxEngine.Rectangle bounds; }
+        int.Assign(Selected,-1);
+        node entries = ForLoop(execute,0,int.Sub(Document.Count,1))
+        {
+            LoopBody:
+            {
+                node item = UIEditor.DocumentAccess.Read(Document,entries.Index);
+                UIEditor.DocumentAccess.Bounds(Document,item.value,bounds);
+                Branch(execute,bool.And(item.value.Visible,UIEditor.DocumentAccess.Contains(bounds,x,y)))
+                {true:{int.Assign(Selected,entries.Index);}false:{}}
+            }
+            Completed: {}
+        }
+    }
+    node DeleteSelection()
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        Checkpoint();
+        local {int removedId;int kept;UIEditor.Document original;UIEditor.Element empty;}
+        UIEditor.Document.Copy(original,Document);node selected=UIEditor.DocumentAccess.Read(original,Selected);int.Assign(removedId,selected.value.Id);int.Assign(kept,0);
+        node entries=ForLoop(execute,0,int.Sub(original.Count,1))
+        {LoopBody:{Branch(execute,bool.Not(UIEditor.DocumentAccess.IsDescendant(original,entries.Index,removedId))){true:{node entry=UIEditor.DocumentAccess.Read(original,entries.Index);UIEditor.DocumentAccess.Write(Document,kept,entry.value);int.Assign(kept,int.Add(kept,1));}false:{}}}Completed:{}}
+        node clear=ForLoop(execute,kept,int.Sub(original.Count,1)){LoopBody:{UIEditor.DocumentAccess.Write(Document,clear.Index,empty);}Completed:{}}
+        int.Assign(Document.Count,kept);int.Assign(Selected,-1);
+    }    node DuplicateSelection()
+    {
+        Branch(execute,bool.Or(bool.Not(HasSelection()),int.GreaterEqual(Document.Count,64))){true:{return;}false:{}}
+        local { UIEditor.Element item; }
+        node selected = UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,selected.value);
+        Branch(execute,bool.Not(UIEditor.DocumentAccess.CanAttach(Document,item.ParentId))){true:{return;}false:{}}
+        Checkpoint();
+        int.Assign(item.Id,Document.NextId);
+        float.Assign(item.Slot.OffsetMin.X,float.Add(item.Slot.OffsetMin.X,16.0f));
+        float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMax.X,16.0f));
+        float.Assign(item.Slot.OffsetMin.Y,float.Add(item.Slot.OffsetMin.Y,16.0f));
+        float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMax.Y,16.0f));
+        UIEditor.DocumentAccess.Write(Document,Document.Count,item);
+        int.Assign(Selected,Document.Count);
+        int.Assign(Document.Count,int.Add(Document.Count,1));
+        int.Assign(Document.NextId,int.Add(Document.NextId,1));
+    }
+    node MoveSelection(in float dx,in float dy)
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local { UIEditor.Element item; }
+        node selected = UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,selected.value);
+        Checkpoint();
+        float.Assign(item.Slot.OffsetMin.X,float.Add(item.Slot.OffsetMin.X,dx));
+        float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMax.X,dx));
+        float.Assign(item.Slot.OffsetMin.Y,float.Add(item.Slot.OffsetMin.Y,dy));
+        float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMax.Y,dy));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }
+    node TranslateSelection(in float dx,in float dy)
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local {UIEditor.Element item;}
+        node original=UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,original.value);
+        float.Assign(item.Slot.OffsetMin.X,float.Add(item.Slot.OffsetMin.X,dx));
+        float.Assign(item.Slot.OffsetMin.Y,float.Add(item.Slot.OffsetMin.Y,dy));
+        float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMax.X,dx));
+        float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMax.Y,dy));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);bool.Assign(Dirty,true);
+    }
+    node ResizeSelection(in float dx,in float dy)
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local { UIEditor.Element item; FlaxEngine.Rectangle bounds; }
+        node selected = UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,selected.value);
+        UIEditor.DocumentAccess.Bounds(Document,item,bounds);
+        Checkpoint();
+        float.Assign(item.Slot.OffsetMax.X,float.Add(item.Slot.OffsetMax.X,float.Sub(float.Max(8.0f,float.Add(bounds.Size.X,dx)),bounds.Size.X)));
+        float.Assign(item.Slot.OffsetMax.Y,float.Add(item.Slot.OffsetMax.Y,float.Sub(float.Max(8.0f,float.Add(bounds.Size.Y,dy)),bounds.Size.Y)));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }
+    // Presets preserve the arranged rectangle: 0 top-left, 1 center, 2 stretch.
+    node SetAnchors(in int preset)
+    {
+        Branch(execute,bool.Or(bool.Not(HasSelection()),bool.Or(int.Less(preset,0),int.Greater(preset,2)))){true:{return;}false:{}}
+        local { UIEditor.Element item; FlaxEngine.Rectangle bounds; float min = 0.0f; float max = 0.0f; }
+        node selected = UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,selected.value);
+        Branch(execute,int.NotEqual(item.ParentId,0)){true:{return;}false:{}}
+        UIEditor.DocumentAccess.Bounds(Document,item,bounds);
+        Checkpoint();
+        float.Assign(min,0.0f);float.Assign(max,0.0f);
+        Branch(execute,int.Equal(preset,1)){true:{float.Assign(min,0.5f);float.Assign(max,0.5f);}false:{}}
+        Branch(execute,int.Equal(preset,2)){true:{float.Assign(max,1.0f);}false:{}}
+        float.Assign(item.Slot.Anchor.Min.X,min);float.Assign(item.Slot.Anchor.Min.Y,min);
+        float.Assign(item.Slot.Anchor.Max.X,max);float.Assign(item.Slot.Anchor.Max.Y,max);
+        float.Assign(item.Slot.OffsetMin.X,float.Sub(bounds.Location.X,float.Mul(Document.Width,min)));
+        float.Assign(item.Slot.OffsetMin.Y,float.Sub(bounds.Location.Y,float.Mul(Document.Height,min)));
+        float.Assign(item.Slot.OffsetMax.X,float.Sub(float.Add(bounds.Location.X,bounds.Size.X),float.Mul(Document.Width,max)));
+        float.Assign(item.Slot.OffsetMax.Y,float.Sub(float.Add(bounds.Location.Y,bounds.Size.Y),float.Mul(Document.Height,max)));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }
+    node ToggleVisibility()
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local { UIEditor.Element item; }
+        node selected = UIEditor.DocumentAccess.Read(Document,Selected);
+        UIEditor.Element.Copy(item,selected.value);
+        Checkpoint();bool.Assign(item.Visible,bool.Not(item.Visible));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }
+    node SetGeometry(in float x,in float y,in float width,in float height)
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local {UIEditor.Element item;}
+        node selected=UIEditor.DocumentAccess.Read(Document,Selected);UIEditor.Element.Copy(item,selected.value);Checkpoint();
+        // Inspector edits are local slot offsets. Preserve anchors and parent identity.
+        float.Assign(item.Slot.OffsetMin.X,x);float.Assign(item.Slot.OffsetMin.Y,y);
+        float.Assign(item.Slot.OffsetMax.X,float.Add(x,float.Max(8.0f,width)));float.Assign(item.Slot.OffsetMax.Y,float.Add(y,float.Max(8.0f,height)));
+        UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }
+    node DetachSelection()
+    {
+        Branch(execute,bool.Not(HasSelection())){true:{return;}false:{}}
+        local {UIEditor.Element item;}
+        node selected=UIEditor.DocumentAccess.Read(Document,Selected);UIEditor.Element.Copy(item,selected.value);
+        Branch(execute,int.Equal(item.ParentId,0)){true:{return;}false:{}}
+        Checkpoint();int.Assign(item.ParentId,0);UIEditor.DocumentAccess.Write(Document,Selected,item);
+    }    node Undo()
+    {
+        Branch(execute,bool.Not(CanUndo)){true:{return;}false:{}}
+        local { UIEditor.Document current; }
+        UIEditor.Document.Copy(current,Document);UIEditor.Document.Copy(Document,Previous);UIEditor.Document.Copy(Previous,current);
+        bool.Assign(CanUndo,false);bool.Assign(CanRedo,true);bool.Assign(Dirty,true);
+        int.Assign(Selected,int.Min(Selected,int.Sub(Document.Count,1)));
+    }
+    node Redo()
+    {
+        Branch(execute,bool.Not(CanRedo)){true:{return;}false:{}}
+        local { UIEditor.Document current; }
+        UIEditor.Document.Copy(current,Document);UIEditor.Document.Copy(Document,Previous);UIEditor.Document.Copy(Previous,current);
+        bool.Assign(CanUndo,true);bool.Assign(CanRedo,false);bool.Assign(Dirty,true);
+        int.Assign(Selected,int.Min(Selected,int.Sub(Document.Count,1)));
+    }
+    node SavePath(in MemoryAddress path,in ulong count,out bool success)
+    {
+        bool.Assign(success,false);node saved=Persistence.AssetAttributeSaveSnapshot(Document);
+        Branch(execute,saved.success){true:{node written=VoidScriptRuntime.ReflectionServices.WriteFile(path,count,saved.snapshot);bool.Assign(success,written.value);VoidScriptRuntime.ReflectionServices.ReleaseText(saved.snapshot);}false:{}}
+        Branch(execute,success){true:{bool.Assign(Dirty,false);}false:{}}
+    }
+    node LoadPath(in MemoryAddress path,in ulong count,out bool success)
+    {
+        local {UIEditor.Document candidate;}
+        bool.Assign(success,false);node text=VoidScriptRuntime.ReflectionServices.ReadFile(path,count);
+        Branch(execute,MemoryAddress.IsNull(text.value)){true:{return;}false:{}}
+        node loaded=Persistence.AssetAttributeLoadSnapshot(candidate,text.value);VoidScriptRuntime.ReflectionServices.ReleaseText(text.value);
+        Branch(execute,bool.Not(loaded.success)){true:{return;}false:{}}
+        node checked=UIEditor.DocumentAccess.Validate(candidate);Branch(execute,bool.Not(checked.valid)){true:{return;}false:{}}
+        Checkpoint();UIEditor.Document.Copy(Document,candidate);int.Assign(Selected,-1);bool.Assign(Dirty,false);bool.Assign(success,true);
+    }
+    node Save(in const char8[count]& path,out bool success)
+    {node address=SourceReflection.Address(path);node length=SourceReflection.TextCount(path);node saved=SavePath(address.value,length.value);bool.Assign(success,saved.success);}
+    node Load(in const char8[count]& path,out bool success)
+    {node address=SourceReflection.Address(path);node length=SourceReflection.TextCount(path);node loaded=LoadPath(address.value,length.value);bool.Assign(success,loaded.success);}
+}

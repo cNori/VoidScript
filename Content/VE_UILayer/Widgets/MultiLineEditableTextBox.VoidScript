@@ -1,0 +1,13 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint MultiLineEditableTextBox : UI.WidgetBinding
+{
+    node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,22);Attach(element.id);tree.SetRect(Handle,0.0f,0.0f,180.0f,84.0f);tree.SetStyle(Handle,0.1f,0.1f,0.1f,1.0f);}
+    
+    node SetReadOnly(in UI.WidgetTree& tree,in bool value){local { UI.WidgetRecord record; } node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);bool.Assign(record.ReadOnly,value);tree.Write(Handle,record);}
+    node SetPassword(in UI.WidgetTree& tree,in bool value){local { UI.WidgetRecord record; } node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);bool.Assign(record.Password,value);tree.Write(Handle,record);}
+    node SetMaxLength(in UI.WidgetTree& tree,in int value){local { UI.WidgetRecord record; } node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);int.Assign(record.MaxLength,int.Max(0,int.Min(value,1024)));tree.Write(Handle,record);}
+    node GetLength(in UI.WidgetTree& tree,out int length){node entry=tree.Read(Handle);int.Assign(length,entry.value.TextCount);}
+    node GetCharacter(in UI.WidgetTree& tree,in int index,out char8 value){node ch=tree.GetCharacter(Handle,index);char.Assign(value,ch.value);}
+ 
+}

@@ -1,0 +1,35 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint CheckBox : UI.WidgetBinding
+{
+    public:
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        node element=tree.Add(parent,14);Attach(element.id);
+    }
+    node SetChecked(in UI.WidgetTree& tree,in bool checked){
+        local
+        {
+            UI.WidgetRecord __uiSnapshot2;
+        }
+        node entry=tree.Read(Handle);
+
+        UI.WidgetRecord.Copy(__uiSnapshot2,entry.value);bool.Assign(__uiSnapshot2.Checked,checked);int.Assign(__uiSnapshot2.CheckState,0);Branch(execute,checked){true:{int.Assign(__uiSnapshot2.CheckState,1);}false:{}}tree.Write(Handle,__uiSnapshot2);}
+    node IsChecked(in UI.WidgetTree& tree,out bool checked){
+        local
+        {
+            UI.WidgetRecord __uiSnapshot1;
+        }
+        node entry=tree.Read(Handle);
+
+        UI.WidgetRecord.Copy(__uiSnapshot1,entry.value);bool.Assign(checked,__uiSnapshot1.Checked);}
+
+    node SetCheckedState(in UI.WidgetTree& tree,in int state)
+    {
+        local { UI.WidgetRecord record; }node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);
+        int.Assign(record.CheckState,int.Max(0,int.Min(state,2)));bool.Assign(record.Checked,int.Equal(record.CheckState,1));tree.Write(Handle,record);
+    }
+    node GetCheckedState(in UI.WidgetTree& tree,out int state){node entry=tree.Read(Handle);int.Assign(state,entry.value.CheckState);}}
+
+
+

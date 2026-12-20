@@ -1,0 +1,2 @@
+#tag [graph] Pair(const bool Enabled,const int Count)
+[Pair(true)] graph Test {}

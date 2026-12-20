@@ -1,0 +1,7 @@
+library VoidProjectInfo
+{
+    const char[] Type = u8"FE_VES_HOST";
+    const ulong Version = 0;
+    const ulong Info = 0;
+    const char16[,] VEReflectSourceFolders = [u"FolderFixture", u"MissingOptionalFolder"];
+}

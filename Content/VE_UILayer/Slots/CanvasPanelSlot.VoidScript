@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint CanvasPanelSlot
+{
+    UI.PanelSlot<UI.CanvasPanelSlotData> Slot;
+
+public:
+    node SetSettings(in UI.CanvasPanelSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

@@ -2,7 +2,7 @@
 // VoidScript.Screen is generated from the C++ ScreenHost.h interface.
 // Arrow keys move/drop/rotate, Space hard-drops, P pauses, R restarts.
 
-[Using("VoidScript")]
+using VoidScript;
 library TetrisScreen
 {
     node Repeat(in int key, in float deltaTime, in float& timer, out bool fired)
@@ -193,7 +193,6 @@ library TetrisScreen
     const int[6] pausedText = [80, 65, 85, 83, 69, 68];
 }
 
-[ProgramEnttry, Export]
 library Entry : global
 {
     HLTetrisGame game;

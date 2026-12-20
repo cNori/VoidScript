@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint UniformGridSlot
+{
+    UI.PanelSlot<UI.UniformGridSlotData> Slot;
+
+public:
+    node SetSettings(in UI.UniformGridSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

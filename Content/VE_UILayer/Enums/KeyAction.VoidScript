@@ -1,0 +1,10 @@
+// Keyboard/text event kinds.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+enum KeyAction : byte
+{
+    Down,
+    Up,
+    Text,
+}

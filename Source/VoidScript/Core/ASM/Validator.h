@@ -47,6 +47,7 @@ public:
     struct Result { bool Success=false; bool RuntimeTypes=false; Diagnostic Failure; };
     // Canonical built-in literal inference, also used during node/pin generation.
     static bool TryLiteralType(const Text&,TypeInfo&);
+    static bool TryEnumValue(const Parameter&,uint64_t& bits);
     // Transactional; failed resolution/validation leaves input metadata intact.
     static Result ResolveTypes(AssemblyProgram&,const Context&);
     static Result Resolve(AssemblyProgram&,const Context&);

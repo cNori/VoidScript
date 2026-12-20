@@ -15,13 +15,16 @@ struct ModuleInstance::Impl
     struct Cell {Text Name;TypeInfo Type;uint64_t Bits=0;StateArray Array;WildcardValue Any;CompositeValue Composite;GraphLifetime::Reference GraphValue;RuntimeStorage Inline;const VariableDeclaration* Declaration=nullptr;bool ReadOnly=false;};
     struct Graph {Impl* Owner;const NodeLowerer::Data* Type;GraphLifetime::Handle Handle;VEUtils::Array<Cell> Fields;bool Initializing=false,SkipDestroy=false;SharedGraphControl::Object Object{};bool Proxy=false;void* NativeData=nullptr;const VE_Reflect::Type* NativeType=nullptr;void* NativeWatch=nullptr;};
     struct NativeDispatch {AssemblyProgram Program;const VE_Reflect::Function* Function=nullptr;};
-    struct Method {Impl* Owner;Graph* Self;const AssemblyProgram* Program;CallBindings Calls;Interpreter VM;VEUtils::Array<TypeInfo> ReceiverTypes;VEUtils::Array<NativeDispatch*> NativeCalls;~Method(){for(auto* call:NativeCalls)delete call;}};
+    struct LifecyclePlan {const AssemblyProgram* Program=nullptr;MemoryLayout::Info Layout;CompositeValue Defaults;};
+    VEUtils::Array<LifecyclePlan> LifecyclePlans;
+    struct CopyPlan {const TypeInfo* Type=nullptr;size_t Size=0;bool Trivial=false;};
+    struct Method {VEUtils::Array<CopyPlan> CopyPlans;Impl* Owner;Graph* Self;const AssemblyProgram* Program;CallBindings Calls;Interpreter VM;VEUtils::Array<TypeInfo> ReceiverTypes;VEUtils::Array<NativeDispatch*> NativeCalls;~Method(){for(auto* call:NativeCalls)delete call;}};
     struct CallbackTarget {Impl* Owner;const AssemblyProgram* Program;void* Handle=nullptr;uintptr_t Receiver=0;};
     VEUtils::Array<CallbackTarget*> CallbackTargets;
     const NodeLowerer::Module& Module;const Source& Symbols;NativeResolver Native;void* NativeContext;
     RuntimeTypeRegistry Types;MemoryHeap Heap;GraphLifetime Graphs;VEUtils::Array<Graph*> Proxies;VEUtils::Array<GraphLifetime::Handle> Handles;VEUtils::Array<Cell> Globals;VEUtils::Array<Method*> Methods;VEUtils::Array<GraphLifetime::Handle> NativeGone;size_t ActiveRuns=0;Text Failure;bool Initializing=false,Closing=false;
     Impl(const NodeLowerer::Module& m,const Source& s,NativeResolver n,void* c):Module(m),Symbols(m.Symbols(s)),Native(n),NativeContext(c),Types(m,s){}
-    ~Impl(){Closing=true;for(auto* callback:CallbackTargets){VE_Reflect::Callback::Revoke(callback->Handle);if(callback->Receiver)SharedGraphControl::Drop(SharedGraphControl::FromSlot(reinterpret_cast<void**>(callback->Receiver)));delete callback;}while(Handles.Count()){auto handle=Handles[Handles.Count()-1];Handles.RemoveAt(Handles.Count()-1);Graphs.Destroy(handle);}for(auto* method:Methods)delete method;for(auto* graph:Proxies){SharedGraphControl::Drop(SharedGraphControl::FromSlot(reinterpret_cast<void**>(graph->Handle.Identity)));delete graph;}}
+    ~Impl(){FunctionLookup::CompilationScope scope(Symbols);Closing=true;for(auto* callback:CallbackTargets){VE_Reflect::Callback::Revoke(callback->Handle);if(callback->Receiver)SharedGraphControl::Drop(SharedGraphControl::FromSlot(reinterpret_cast<void**>(callback->Receiver)));delete callback;}while(Handles.Count()){auto handle=Handles[Handles.Count()-1];Handles.RemoveAt(Handles.Count()-1);Graphs.Destroy(handle);}for(auto* method:Methods)delete method;for(auto* graph:Proxies){SharedGraphControl::Drop(SharedGraphControl::FromSlot(reinterpret_cast<void**>(graph->Handle.Identity)));delete graph;}}
     bool Fail(const char* value){Failure=Text(value);return false;}
 #include "ModuleNativeObjects.inc"
     static size_t Size(const TypeInfo& type,const Source* symbols=nullptr,const IContainer* scope=nullptr)
@@ -83,7 +86,9 @@ struct ModuleInstance::Impl
         }
         if(!strcmp(name,"this")&&method.Self){out={&method.Self->Object,sizeof(method.Self->Object),Scalar::Opaque,false};return true;}
         if(method.Self&&!strncmp(name,"this.",5)){if(auto* field=Find(method.Self->Fields,name+5)){out=View(*field,method.Self->Initializing);return true;}}
-        if(auto* field=Find(owner.Globals,name)){out=View(*field,owner.Initializing);return true;}return false;
+        if(auto* field=Find(owner.Globals,name)){out=View(*field,owner.Initializing);return true;}
+        for(const auto& container:owner.Module.Containers)if(container.Kind==IContainer::ContainerKind::Library)for(const auto& field:container.Fields)
+        {Text qualified=container.Name;qualified.Append(".");qualified.Append(field.Declaration?field.Declaration->Name:field.Name);if(qualified.Equals(Text(name)))if(auto* cell=Find(owner.Globals,field.Name.CStr())){out=View(*cell,owner.Initializing);return true;}}return false;
     }
     static bool ResolveMember(void* data,void* receiver,const char* name,const TypeInfo* expected,RuntimeStorage& out)
     {
@@ -102,7 +107,7 @@ struct ModuleInstance::Impl
     InterpreterHost Host(Method& method)
     {
         InterpreterHost host;host.RuntimeTypes=&Types;host.Symbols=&Symbols;host.Memory=&Heap;host.Context=&method;host.Resolve=Resolve;host.ResolveMember=ResolveMember;host.AssemblyExecutor=Execute;
-        host.CopyValue=[](void* data,const TypeInfo& type,void* to,const void* from){auto& method=*static_cast<Method*>(data);Text error;const bool okay=CompositeValue::CopyValue(type,to,from,method.Owner->Symbols,method.Program->Declaration,error,CopyGraphValue,method.Owner);if(!okay)method.Owner->Failure=error;return okay;};
+        host.CopyValue=[](void* data,const TypeInfo& type,void* to,const void* from){auto& method=*static_cast<Method*>(data);CopyPlan* plan=nullptr;for(auto& old:method.CopyPlans)if(old.Type==&type){plan=&old;break;}if(!plan){MemoryLayout::Info layout;CopyPlan item;item.Type=&type;if(MemoryLayout::Get(type,&method.Owner->Symbols,method.Program->Declaration,layout)){item.Size=layout.Size;item.Trivial=layout.Trivial&&!layout.Managed;}method.CopyPlans.Add(item);plan=&method.CopyPlans[method.CopyPlans.Count()-1];}if(plan->Trivial){memmove(to,from,plan->Size);return true;}Text error;const bool okay=CompositeValue::CopyValue(type,to,from,method.Owner->Symbols,method.Program->Declaration,error,CopyGraphValue,method.Owner);if(!okay)method.Owner->Failure=error;return okay;};
         host.GraphRefCount=[](void*,uintptr_t identity,uint64_t& count){count=SharedGraphControl::Count(SharedGraphControl::FromSlot(reinterpret_cast<void**>(identity)));return true;};
         host.GraphElementIdentity=[](void*,const void* address,uintptr_t& identity){const auto& reference=*static_cast<const GraphLifetime::Reference*>(address);identity=reference.IsValid()?reference.Identity():0;return true;};
         host.GraphElementRetain=[](void* data,uintptr_t identity){return !identity||static_cast<Method*>(data)->Owner->Graphs.Retain({identity});};
@@ -116,7 +121,7 @@ struct ModuleInstance::Impl
     bool InitializeArray(const VariableDeclaration& declaration,const TypeInfo& type,GraphLifetime::Reference& destination)
     {
         const auto& create=*declaration.Construct;destination.Reset();uintptr_t identity=0;auto* graph=Construct(type.Name,identity);if(!graph)return false;destination.Adopt({identity});
-        CompositeValue buffer;Text error;if(!buffer.Configure(create.BufferType,&Symbols,nullptr,error,create.Initializer.Get(),&Types)){Failure=error;destination.Reset();return false;}
+        CompositeValue buffer;Text error;if(!buffer.Configure(create.BufferType,&Symbols,nullptr,error,create.Initializer.Get(),&Types)){Failure=Text("Array constructor buffer ");Failure.Append(declaration.Name);Failure.Append(": ");Failure.Append(error);destination.Reset();return false;}
         const auto& data=*static_cast<const FormatArrayData*>(buffer.Data());
         const auto* constructor=Function(type.Name.CStr(),create.ConstructorName.CStr());if(!constructor||constructor->Parameters.Count()!=1){destination.Reset();return Fail("Cannot resolve captured array constructor.");}
         void* args[]={constructor->Parameters[0].Type.Format?buffer.Data():data.Data};
@@ -139,14 +144,16 @@ struct ModuleInstance::Impl
             Text operand=self?Text("this."):Text();operand.Append(cell.Name.CStr());AssemblyProgram::Slot slot;slot.Name=slot.SourceName=operand;slot.Type=cell.Type;slot.IsOutput=true;initializer.Slots.Add(slot);
             Text literal;for(const auto& token:cell.Declaration->Default->Tokens)literal.Append(token.text.CStr());Text op("move r0,");op.Append(literal.CStr());op.Append(";");if(!emit(op))return Fail("Invalid field initializer.");op=Text("store r0,");op.Append(operand.CStr());op.Append(";");if(!emit(op))return false;
         }
-        emit(Text("ret;"));Method context;context.Owner=this;context.Self=self;context.Program=&initializer;Interpreter vm;ExecutionDiagnostic diagnostic;
+        emit(Text("ret;"));AssemblyValidator::Context resolveContext;resolveContext.Symbols=&Symbols;resolveContext.Scope=self?self->Type->Declaration:nullptr;
+        const auto resolved=AssemblyValidator::Resolve(initializer,resolveContext);if(!resolved.Success){Failure=resolved.Failure.Message;return false;}
+        Method context;context.Owner=this;context.Self=self;context.Program=&initializer;Interpreter vm;ExecutionDiagnostic diagnostic;
         if(self)self->Initializing=true;else Initializing=true;
         const bool bound=vm.Bind(initializer,Host(context),nullptr,diagnostic);const bool okay=bound&&vm.Begin()==ExecutionState::Completed;
         if(self)self->Initializing=false;else Initializing=false;
         return okay||Fail("Cannot execute module field initializers.");
     }
     const AssemblyProgram* Target(const AssemblyProgram::Callee& callee)const
-    {for(const auto& f:Module.Functions)if(f.Declaration==callee.TargetDeclaration||f.Declaration==callee.Declaration)return &f;return nullptr;}
+    {for(const auto& f:Module.Functions)if(f.Declaration==callee.Declaration)return &f;for(const auto& f:Module.Functions)if(f.Declaration==callee.TargetDeclaration)return &f;return nullptr;}
     Method* Bind(const AssemblyProgram& program,Graph* self)
     {
         for(auto* old:Methods)if(old&&old->Program==&program&&old->Self==self)return old;
@@ -210,7 +217,29 @@ struct ModuleInstance::Impl
     {
         using Operation=IContainer::ValueOperation;const auto operation=static_cast<Operation>(program.CompilerValueOperation);
         if(count!=program.Parameters.Count() || (count&&!args))return Fail("Invalid value-operation arguments.");
-        MemoryLayout::Info layout;if(program.CompilerValueType.NativeSize){layout.Size=program.CompilerValueType.NativeSize;layout.Alignment=program.CompilerValueType.NativeAlignment;layout.Managed=program.CompilerValueManaged;}else if(!MemoryLayout::Get(program.CompilerValueType,&Symbols,program.Declaration,layout))return Fail("Cannot resolve element lifecycle layout.");
+        LifecyclePlan* plan=nullptr;for(auto& old:LifecyclePlans)if(old.Program==&program){plan=&old;break;}
+        if(!plan)
+        {
+            LifecyclePlan item;item.Program=&program;
+            if(!MemoryLayout::Get(program.CompilerValueType,&Symbols,program.Declaration,item.Layout))
+            {if(!program.CompilerValueType.NativeSize)return Fail("Cannot resolve element lifecycle layout.");item.Layout.Size=program.CompilerValueType.NativeSize;item.Layout.Alignment=program.CompilerValueType.NativeAlignment;item.Layout.Managed=program.CompilerValueManaged;item.Layout.Trivial=false;}
+            LifecyclePlans.Add(static_cast<LifecyclePlan&&>(item));plan=&LifecyclePlans[LifecyclePlans.Count()-1];
+        }
+        const auto layout=plan->Layout;
+        if(layout.Trivial&&!layout.Managed)
+        {
+            if(operation==Operation::Copy){memmove(args[0],args[1],layout.Size);return true;}
+            if(operation==Operation::Make||operation==Operation::Destroy)
+            {Text error;if(!plan->Defaults.Data()&&!plan->Defaults.Configure(program.CompilerValueType,&Symbols,program.Declaration,error,nullptr,&Types)){Failure=error;return false;}return plan->Defaults.CopyTo(args[0],error)||Fail(error.CStr());}
+        }
+        if(operation==Operation::Reflection)
+        {
+            *static_cast<const VE_TypeInfo**>(args[1])=Types.Get(program.CompilerValueType);
+            void* data=args[0];
+            if(program.CompilerValueType.Type==TypeInfo::Kind::Graph&&!program.CompilerValueType.IsArray()&&!program.CompilerValueType.Format)
+            {data=static_cast<GraphLifetime::Reference*>(args[0])->Payload();}
+            *static_cast<void**>(args[2])=data;return true;
+        }
         if(operation==Operation::SizeOf){*static_cast<uint64_t*>(args[0])=layout.Size;return true;}
         if(operation==Operation::Destroy||operation==Operation::Make){CompositeValue::DestroyValue(program.CompilerValueType,args[0],Symbols,program.Declaration);Text error;return CompositeValue::ConstructValue(program.CompilerValueType,args[0],nullptr,Symbols,program.Declaration,error,nullptr,nullptr,&Types)||Fail(error.CStr());}
         if(operation==Operation::Copy)
@@ -232,10 +261,26 @@ struct ModuleInstance::Impl
     {Text cause=Failure;char position[64];snprintf(position,sizeof(position)," at instruction %zu operand %zu (call %u)",diagnostic.Instruction,diagnostic.Operand,unsigned(diagnostic.Call.Error));Failure=program.Owner;Failure.Append(".");Failure.Append(program.Name);Failure.Append(": ");Failure.Append(Interpreter::ErrorName(diagnostic.Error));Failure.Append(position);if(diagnostic.Instruction<program.Code.Count()){auto instruction=program.Code[diagnostic.Instruction];Failure.Append(" [");Failure.Append(instruction.Generate());Failure.Append("]");}if(cause.Length()){Failure.Append(" -- ");Failure.Append(cause);}}
     ExecutionState Run(const AssemblyProgram& program,Graph* self,void* const* args,size_t count,const char* entry=nullptr)
     {
+        FunctionLookup::CompilationScope scope(Symbols);
         struct ActiveRun {Impl& Owner;~ActiveRun(){if(--Owner.ActiveRuns==0)Owner.DrainNativeGone();}}; ++ActiveRuns;ActiveRun active{*this};
         if(program.CompilerValueOperation)return ValueOperation(program,args,count)?ExecutionState::Completed:ExecutionState::Failed;
         if(Marked(program,"NativeCppConstructor")||Marked(program,"NativeCppCopyConstructor"))return ConstructNative(program,self,args,count)?ExecutionState::Completed:ExecutionState::Failed;
         if(Marked(program,"NativeCppDestructor"))return ExecutionState::Completed; // Final native delete follows the complete script destructor.
+        if(count&&program.Parameters.Count()&&program.Parameters[0].Type.IsArray()&&
+           (program.Name.Equals(Text("Make"))||(program.Declaration&&(program.Declaration->CompilerArrayConstructor||!program.Declaration->LiteralBaseField.IsEmpty()))))
+        {
+            Text baseName=program.Declaration&&!program.Declaration->LiteralBaseField.IsEmpty()?program.Declaration->LiteralBaseField:Text("base");
+            Cell* base=self?Find(self->Fields,baseName.CStr()):Find(Globals,AssemblyProgram::GlobalName(program.Owner,baseName).CStr());
+            if(base)
+            {
+                const auto& input=program.Parameters[0].Type;FormatArrayData buffer;
+                if(input.Format)buffer=*static_cast<const FormatArrayData*>(args[0]);
+                else {MemoryRange range;Text shape=input.Name;shape.Append(input.ArrayShape);if(!MemoryRange::Parse(shape,range))return ExecutionState::Failed;buffer={args[0],size_t(range.End.Value)};}
+                Text error;CompositeValue value;
+                if(!value.Configure(base->Type,&Symbols,self?self->Type->Declaration:program.Declaration,error,nullptr,&Types)||!value.AssignArray(buffer.Data,buffer.Count,error)||!value.CopyTo(View(*base,true).Address,error))
+                {Failure=error;return ExecutionState::Failed;}
+            }
+        }
         if(entry)
         {bool declared=false;for(const auto& name:program.Entries)if(name.Equals(Text(entry)))declared=true;if(!declared){Fail("Requested exec entry is not declared by this node.");return ExecutionState::Failed;}}
         else if(!program.HasImplicitEntry&&program.Entries.Count())
@@ -355,8 +400,8 @@ struct ModuleInstance::Impl
 ModuleInstance::~ModuleInstance(){delete _impl;}
 bool ModuleInstance::Bind(const NodeLowerer::Module& module,const Source& symbols,NativeResolver native,void* context)
 {
-    auto* next=new Impl(module,symbols,native,context);if(!module.Success){next->Fail("Module has not compiled.");delete _impl;_impl=next;return false;}
-    for(const auto& type:module.Containers)if(type.Kind==IContainer::ContainerKind::Library)for(const auto& field:type.Fields)if(!next->Add(next->Globals,field)){delete _impl;_impl=next;return false;}
+    auto* next=new Impl(module,module.ExpandedSource?*module.ExpandedSource:symbols,native,context);if(!module.Success){next->Fail("Module has not compiled.");delete _impl;_impl=next;return false;}
+    FunctionLookup::CompilationScope scope(next->Symbols);for(const auto& type:module.Containers)if(type.Kind==IContainer::ContainerKind::Library)for(const auto& field:type.Fields)if(!next->Add(next->Globals,field)){delete _impl;_impl=next;return false;}
     const bool success=next->Initialize(next->Globals,nullptr);delete _impl;_impl=next;return success;
 }
 ExecutionState ModuleInstance::Invoke(const char* owner,const char* name,void* const* args,size_t count)
@@ -378,7 +423,7 @@ GraphLifetime::Reference* ModuleInstance::Root()const
 {if(_impl)if(auto* cell=Impl::Find(_impl->Globals,"__runtime_root"))return static_cast<GraphLifetime::Reference*>(Impl::View(*cell).Address);return nullptr;}
 bool ModuleInstance::CreateRoot(const char* type)
 {
-    if(!_impl||Root())return false;AssemblyProgram::Field field;field.Name=Impl::Text("__runtime_root");field.Type=TypeInfo::FromName(type);field.Owner=Impl::Text(type);
+    if(!_impl||Root())return false;FunctionLookup::CompilationScope scope(_impl->Symbols);AssemblyProgram::Field field;field.Name=Impl::Text("__runtime_root");field.Type=TypeInfo::FromName(type);field.Owner=Impl::Text(type);
     if(!_impl->Add(_impl->Globals,field))return false;uintptr_t identity=0;auto* graph=_impl->Construct(Impl::Text(type),identity);if(!graph)return false;Root()->Adopt({identity});return true;
 }
 bool ModuleInstance::PrepareObject(GraphLifetime::Reference& object,const char* method)

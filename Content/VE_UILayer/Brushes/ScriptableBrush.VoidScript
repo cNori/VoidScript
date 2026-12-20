@@ -1,0 +1,92 @@
+// Scriptable brush with reflection-driven snapshot and file persistence.
+// Values can also be loaded from any source asset field
+// with the exact UI.BrushSettings type. Interface drawing/binding remains TODO.
+namespace UI;
+
+[Asset(false, u8"UI.Brush")]
+graph ScriptableBrush : UI.IBrush
+{
+private:
+    [Savable] UI.BrushSettings Settings;
+    ScriptableAsset<UI.ScriptableBrush> Persistence;
+
+public:
+    node Make()
+    {
+        // Graph construction initializes Settings from its declared defaults.
+    }
+    node Make(in const UI.BrushSettings& asset)
+    {
+        UI.BrushSettings.Copy(Settings, asset);
+    }
+    node Copy(in const UI.ScriptableBrush& source)
+    {
+        UI.BrushSettings.Copy(Settings, source.Settings);
+    }
+    node Destroy()
+    {
+        // Graph teardown releases the owned Settings value and its resource text.
+    }
+    node Apply(in const UI.BrushSettings& asset)
+    {
+        UI.BrushSettings.Copy(Settings, asset);
+    }
+    node GetSettings(out UI.BrushSettings value) pure
+    {
+        UI.BrushSettings.Copy(value, Settings);
+    }
+    node GetDesiredSize(out FlaxEngine.Float2 size) pure
+    {
+        float.Assign(size.X,Settings.DesiredSize.X);float.Assign(size.Y,Settings.DesiredSize.Y);
+    }
+    node AssetAttributeSaveSnapshot(out MemoryAddress snapshot,out bool success)
+    {
+        node saved = Persistence.AssetAttributeSaveSnapshot(this);
+        MemoryAddress.Assign(snapshot,saved.snapshot);
+        bool.Assign(success,saved.success);
+    }
+    node AssetAttributeLoadSnapshot(in MemoryAddress snapshot,out bool success)
+    {
+        node loaded = Persistence.AssetAttributeLoadSnapshot(this,snapshot);
+        bool.Assign(success,loaded.success);
+    }
+    node SaveFile(in const char8[count]& path,out bool success)
+    {
+        node saved = Persistence.SaveFile(this,path);
+        bool.Assign(success,saved.success);
+    }
+    node LoadFile(in const char8[count]& path,out bool success)
+    {
+        node loaded = Persistence.LoadFile(this,path);
+        bool.Assign(success,loaded.success);
+    }
+    node SetTint(in float r,in float g,in float b,in float a)
+    {
+        float.Assign(Settings.TintR,r);float.Assign(Settings.TintG,g);
+        float.Assign(Settings.TintB,b);float.Assign(Settings.TintA,a);
+    }
+    node SetBorderThickness(in float thickness){float.Assign(Settings.BorderThickness,float.Max(0.0f,thickness));}
+    // Solid brush backend. Texture/material resource binding remains separate work.
+    node Draw(in UI.PaintContext context,in FlaxEngine.Rectangle bounds)
+    {
+        Branch(execute,int.NotEqual(Settings.Kind,0)){true:{return;}false:{}}
+        Branch(execute,bool.Or(float.LessEqual(bounds.Size.X,0.0f),float.LessEqual(bounds.Size.Y,0.0f))){true:{return;}false:{}}
+        node color = FlaxEngine.Color.Make(Settings.TintR,Settings.TintG,Settings.TintB,float.Mul(Settings.TintA,context.Opacity));
+        FlaxEngine.Render2D.PushClip(context.ClipBounds);
+        Branch(execute,float.Greater(Settings.BorderThickness,0.0f))
+        {
+            true:{FlaxEngine.Render2D.DrawRectangle(bounds,color.value,Settings.BorderThickness);}
+            false:{FlaxEngine.Render2D.FillRectangle(bounds,color.value);}
+        }
+        FlaxEngine.Render2D.PopClip();
+    }
+    node DrawGlyph(in int code,in float x,in float y,in float scale)
+    {
+        VoidScript.Screen.Glyph(code,x,y,scale,Settings.TintR,Settings.TintG,Settings.TintB,Settings.TintA);
+    }
+    node DrawNumber(in int value,in float x,in float y)
+    {
+        VoidScript.Screen.Number(value,x,y,2.0f,Settings.TintR,Settings.TintG,Settings.TintB,Settings.TintA);
+    }
+}
+

@@ -1,0 +1,9 @@
+// Data-only UI record. Child ID zero is unset; runtime ownership and routing are not implemented.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct CanvasPanelSlotData : UI.CanvasSlot
+{
+    FlaxEngine.Float2 Alignment;
+    bool AutoSize = false;
+}

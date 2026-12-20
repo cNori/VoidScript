@@ -2,9 +2,13 @@
 #include "Engine/Core/Types/StringView.h"
 #include "Engine/Threading/Threading.h"
 #include "../Core/Project/Settings.h"
+#include "../Core/Text/SourceImports.h"
 #include "Engine/Platform/CriticalSection.h"
 #include "Engine/Platform/FileSystem.h"
+#include "Engine/Platform/StringUtils.h"
 #include "Engine/Platform/File.h"
+#include "Engine/Engine/Globals.h"
+#include "Engine/Utilities/StringConverter.h"
 #include <string.h>
 namespace VoidScriptHost
 {
@@ -27,14 +31,15 @@ bool Write(const String& path,const String& text,String& error)
 }
 }
 String ProjectConfiguration::Resolve(const Snapshot& config,const String& value)
-{if(value.IsEmpty())return String::Empty;String path=value;path.Replace(TEXT("$(ProjectPath)"),config.Root.Get());path.Replace(TEXT("$(EnginePath)"),config.EngineFolder.Get());if(FileSystem::IsRelative(path))path=config.Root/path;FileSystem::NormalizePath(path);return path;}
+{if(value.IsEmpty())return String::Empty;String path=value;path.Replace(TEXT("$(ProjectPath)"),config.Root.Get());path.Replace(TEXT("$(EnginePath)"),config.EngineFolder.Get());if(FileSystem::IsRelative(path))path=config.Root/path;StringUtils::PathRemoveRelativeParts(path);return path;}
 bool ProjectConfiguration::Publish(const String& source,const String& path,String& error)
 {
     VoidProjectSettings parsed;Text diagnostic;auto utf8=source.ToStringAnsi();if(!parsed.Parse(Text(utf8.Get()),diagnostic)){error=Host(diagnostic);return false;}
+    if(parsed.Find("Info")->Number!=0){error=TEXT("Flax hosts VoidScript libraries, not executables. Set VoidProjectInfo.Info = 0; invoke nodes explicitly from the host.");return false;}
     Snapshot next;next.Loaded=true;next.Executable=parsed.Find("Info")->Number==1;next.Path=path;next.Root=Parent(path);next.Source=source;
     const auto text=[&](const char* name){auto* field=parsed.Find(name);return field?Host(field->String):String::Empty;};
     const auto flag=[&](const char* name){auto* field=parsed.Find(name);return field&&field->Boolean;};
-    next.EngineFolder=Resolve(next,text("VEReflectEngineFolder"));
+    next.EngineFolder=Globals::StartupFolder;
     next.Enabled=flag("Enabled");next.JustInTimeCompile=flag("JustInTimeCompile");next.PreferedCppCompile=flag("PreferedCppCompile");
     next.CppOutputFolder=Resolve(next,text("CppOutputFolder"));next.ReflectOutputFolder=Resolve(next,text("ReflectOutputFolder"));next.VASMOutputFolder=Resolve(next,text("VASMOutputFolder"));next.OutputCasheFolder=Resolve(next,text("OutputCasheFolder"));
     if(auto* folders=parsed.Find("SourceFolders"))for(const auto& folder:folders->Strings)next.SourceFolders.Add(Resolve(next,Host(folder)));
@@ -46,7 +51,6 @@ bool ProjectConfiguration::Publish(const String& source,const String& path,Strin
         String value=Host(define.Value);if(count!=1||!valid||value.Contains(TEXT("\n"))||value.Contains(TEXT("\r"))){error=TEXT("Invalid native compiler define: ")+Host(define.Name);return false;}
         Define item;item.Name=Host(define.Name);item.Value=value;next.Defines.Add(item);
     }
-    if(auto* includes=parsed.Find("VEReflectIncludeFolders"))for(const auto& folder:includes->Strings){String value=Host(folder),engine=Resolve(next,text("VEReflectEngineFolder"));value.Replace(TEXT("$(EnginePath)"),engine.Get());next.IncludeFolders.Add(Resolve(next,value));}
     next.CppCompiler=text("CppCompiler");if(next.CppCompiler.HasChars())next.CppCompiler=Resolve(next,next.CppCompiler);
     if(auto* folders=parsed.Find("CppIncludeFolders"))for(const auto& folder:folders->Strings)next.IncludeFolders.Add(Resolve(next,Host(folder)));
     if(auto* libraries=parsed.Find("CppLibraries"))for(const auto& library:libraries->Strings)next.CppLibraries.Add(Resolve(next,Host(library)));
@@ -58,12 +62,42 @@ ProjectConfiguration::Snapshot ProjectConfiguration::Get(){ScopeLock lock(mutex)
 bool ProjectConfiguration::IsEnabled(){ScopeLock lock(mutex);return current.Loaded&&current.Enabled;}
 bool ProjectConfiguration::UsesJit(){ScopeLock lock(mutex);return current.Loaded&&current.Enabled&&current.JustInTimeCompile;}
 uint64 ProjectConfiguration::Revision(){ScopeLock lock(mutex);return current.Revision;}
+bool ProjectConfiguration::LoadSource(const Snapshot& config,const String& source,const String& path,Source& result,Array<String>& files,String& error)
+{
+    SourceImports::Host host;host.Context=const_cast<Snapshot*>(&config);
+    host.Resolve=[](void* context,const Text& from,const Text& requested,Text& resolved)->bool
+    {
+        const auto& config=*static_cast<Snapshot*>(context);String request=Host(requested);
+        Array<String> candidates;
+        if(!FileSystem::IsRelative(request))candidates.Add(request);
+        else
+        {
+            candidates.Add(Parent(Host(from))/request);
+            for(const auto& folder:config.SourceFolders)candidates.Add(folder/request);
+            candidates.Add(config.Root/request);
+        }
+        for(auto candidate:candidates)
+        {
+            StringUtils::PathRemoveRelativeParts(candidate);if(!FileSystem::FileExists(candidate))continue;
+            resolved=Text(candidate.ToStringAnsi().Get());return true;
+        }
+        return false;
+    };
+    host.Read=[](void*,const Text& path,Text& text)->bool
+    {StringAnsi input;if(File::ReadAllText(Host(path),input))return false;text=Text(input.Get());return true;};
+    SourceImports::Array<Text> loaded;Text diagnostic;
+    String root=path.IsEmpty()?config.Root/TEXT("Untitled.VoidScript"):Resolve(config,path);
+    StringAsUTF8<> utf8(source.Get(),source.Length());
+    if(!SourceImports::Load(Text(utf8.Get()),Text(root.ToStringAnsi().Get()),host,result,loaded,diagnostic))
+    {error=Host(diagnostic);return false;}
+    files.Clear();for(const auto& file:loaded)files.Add(Host(file));error=String::Empty;return true;
+}
 bool ProjectConfiguration::CollectSources(const Snapshot& config,Array<String>& files,String& error)
 {
     files.Clear();if(!config.Loaded){error=TEXT("VoidProjectInfo has not been loaded.");return false;}
     for(const auto& folder:config.SourceFolders)
     {
-        if(!FileSystem::DirectoryExists(folder)){error=TEXT("VoidScript source folder does not exist: ")+folder;return false;}
+        if(!FileSystem::DirectoryExists(folder))continue;
         Array<String> found;if(FileSystem::DirectoryGetFiles(found,folder,TEXT("*"),DirectorySearchOption::AllDirectories)){error=TEXT("Cannot scan VoidScript source folder: ")+folder;return false;}
         for(auto path:found){if(!path.EndsWith(TEXT(".VoidScript"),StringSearchCase::IgnoreCase))continue;FileSystem::NormalizePath(path);if(!files.Contains(path))files.Add(path);}
     }

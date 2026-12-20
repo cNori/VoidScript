@@ -1,0 +1,2 @@
+#tag [field] FieldOnly()
+[FieldOnly] graph Test { }

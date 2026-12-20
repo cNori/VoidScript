@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint HorizontalBoxSlot
+{
+    UI.PanelSlot<UI.HorizontalBoxSlotData> Slot;
+
+public:
+    node SetSettings(in UI.HorizontalBoxSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

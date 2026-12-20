@@ -22,7 +22,7 @@ struct VE_TypeInfo
     enum class Execution : uint8_t { Pure, Implicit, Explicit };
     enum class NodeKind : uint8_t { Node, Assembly, Macro, Event };
     enum Qualifier : uint32_t { Const=1, Reference=2, CompilerLiteral=4 };
-    enum Flag : uint32_t { LayoutKnown=1, PayloadLayoutKnown=2, Managed=4, Exported=8 };
+    enum Flag : uint32_t { LayoutKnown=1, PayloadLayoutKnown=2, Managed=4, Exported=8, Union=16 };
     template<class T> struct View
     {
         const T* Data=nullptr;size_t Count=0;

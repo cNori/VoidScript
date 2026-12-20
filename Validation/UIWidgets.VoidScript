@@ -1,0 +1,136 @@
+#include "../Content/VE_UILayer/UI.VoidScript"
+[Export]
+library WidgetCases
+{
+    UI.WidgetTree Tree;
+    UI.ProgressBar Bar;UI.SpinBox Spin;UI.EditableText Edit;UI.MultiLineEditableTextBox Multi;
+    UI.ComboBoxString Combo;UI.ExpandableArea Expand;UI.MenuAnchor Menu;
+    UI.InputKeySelector Key;UI.Throbber Loading;UI.CircularThrobber Circular;
+    UI.CheckBox Choice;UI.EditableTextBox Box;UI.ScrollBar Scroll;UI.GridPanel Grid;UI.ListView List;UI.TileView Tiles;UI.TreeView Hierarchy;UI.SafeZone Safe;UI.StackBox Stack;UI.DynamicEntryBox Dynamic;
+    node Progress(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Bar.Make(Tree,0);Bar.SetPercent(Tree,-1.0f);node zero=Bar.GetPercent(Tree);
+        Branch(execute,float.NotEqual(zero.percent,0.0f)){true:{return;}false:{}}
+        Bar.SetPercent(Tree,2.0f);node one=Bar.GetPercent(Tree);Branch(execute,float.NotEqual(one.percent,1.0f)){true:{return;}false:{}}
+        local {FlaxEngine.Rectangle bounds;}
+        Tree.SetRect(Bar.Handle,10.0f,20.0f,100.0f,20.0f);Bar.SetPercent(Tree,0.25f);UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);
+        DrawLog.Reset();Tree.Paint();Branch(execute,float.NotEqual(DrawLog.Width,25.0f)){true:{int.Assign(result,2);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node Numeric(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Spin.Make(Tree,0);Spin.SetRange(Tree,-10.0f,10.0f,0.5f);Spin.SetValue(Tree,3.0f);Tree.SetFocus(Spin.Handle);
+        Tree.TextInput(53);Tree.TextInput(46);Tree.TextInput(53);Tree.Key(13,false);
+        node number=Spin.GetValue(Tree);Branch(execute,float.NotEqual(number.value,5.5f)){true:{return;}false:{}}
+        Tree.Key(39,false);node increment=Spin.GetValue(Tree);Branch(execute,float.NotEqual(increment.value,6.0f)){true:{int.Assign(result,2);return;}false:{}}
+        Spin.SetValue(Tree,99.0f);node maximum=Spin.GetValue(Tree);Branch(execute,float.NotEqual(maximum.value,10.0f)){true:{int.Assign(result,3);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node Editing(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Edit.Make(Tree,0);Edit.SetText(Tree,u8"AB");Tree.SetFocus(Edit.Handle);Tree.Key(37,false);Tree.TextInput(88);
+        node first=Edit.GetCharacter(Tree,1);Branch(execute,int.NotEqual(int.Cast(first.value),88)){true:{return;}false:{}}
+        Tree.Key(8,false);Tree.Key(36,false);Tree.Key(46,false);Edit.SetReadOnly(Tree,true);Tree.TextInput(67);
+        node length=Edit.GetLength(Tree);node remaining=Edit.GetCharacter(Tree,0);
+        Branch(execute,bool.Or(int.NotEqual(length.length,1),int.NotEqual(int.Cast(remaining.value),66))){true:{int.Assign(result,2);return;}false:{}}
+        Multi.Make(Tree,0);Multi.SetText(Tree,u8"A\nBC");Tree.SetFocus(Multi.Handle);Tree.Key(13,false);Tree.TextInput(68);
+        node multiline=Tree.Read(Multi.Handle);Branch(execute,bool.Or(int.NotEqual(multiline.value.TextLines,3),int.NotEqual(multiline.value.TextColumns,2))){true:{int.Assign(result,3);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node Composite(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Combo.Make(Tree,0);node a=Combo.AddOption(Tree,u8"FIRST");node b=Combo.AddOption(Tree,u8"SECOND");
+        Tree.Activate(Combo.Header);node open=Combo.IsOpen(Tree);Branch(execute,bool.Not(open.open)){true:{return;}false:{}}
+        Tree.Activate(b.id);node selected=Combo.GetSelectedIndex(Tree);node closed=Combo.IsOpen(Tree);node label=Tree.Read(Combo.Header);
+        Branch(execute,bool.Or(int.NotEqual(selected.index,1),bool.Or(closed.open,int.NotEqual(label.value.TextCount,6)))){true:{int.Assign(result,2);return;}false:{}}
+        Expand.Make(Tree,0);Tree.Activate(Expand.Header);node expanded=Expand.IsExpanded(Tree);Branch(execute,bool.Not(expanded.expanded)){true:{int.Assign(result,3);return;}false:{}}
+        Expand.SetExpanded(Tree,false);node collapsed=Expand.IsExpanded(Tree);Branch(execute,collapsed.expanded){true:{int.Assign(result,4);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node KeyCapture(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Key.Make(Tree,0);Key.BeginSelection(Tree);Tree.Key(65,true);
+        node chosen=Key.GetSelectedKey(Tree);node selecting=Key.IsSelecting(Tree);
+        Branch(execute,bool.Or(int.NotEqual(chosen.key,65),bool.Or(bool.Not(chosen.shift),selecting.value))){true:{return;}false:{}}
+        Key.BeginSelection(Tree);Tree.Key(27,false);node unchanged=Key.GetSelectedKey(Tree);Branch(execute,int.NotEqual(unchanged.key,65)){true:{int.Assign(result,2);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node Animation(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Loading.Make(Tree,0);Circular.Make(Tree,0);Tree.Tick(0.25f);
+        node phase=Tree.Read(Loading.Handle);Branch(execute,float.NotEqual(phase.value.Phase,0.25f)){true:{return;}false:{}}
+        local {FlaxEngine.Rectangle bounds;}UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);DrawLog.Reset();Tree.Paint();
+        Branch(execute,int.NotEqual(DrawLog.Rectangles,11)){true:{int.Assign(result,2);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node VirtualList(out int result)
+    {
+        int.Assign(result,1);Tree.Make();List.Make(Tree,0);List.SetItemCount(Tree,100000);List.SetFirstVisible(Tree,99999);
+        node row=List.GetEntry(Tree,0);node hidden=List.GetEntry(Tree,1);
+        Branch(execute,bool.Or(int.NotEqual(row.itemIndex,99999),int.NotEqual(hidden.itemIndex,-1))){true:{return;}false:{}}
+        Tree.Activate(row.id);node selected=List.GetSelectedIndex(Tree);Branch(execute,int.NotEqual(selected.index,99999)){true:{int.Assign(result,2);return;}false:{}}
+        List.SetFirstVisible(Tree,10);node reused=List.GetEntry(Tree,0);
+        Branch(execute,bool.Or(int.NotEqual(reused.id,row.id),bool.Or(int.NotEqual(reused.itemIndex,10),int.NotEqual(Tree.Count,18)))){true:{int.Assign(result,3);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node TreeVisibility(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Hierarchy.Make(Tree,0);node root=Hierarchy.AddItem(Tree,-1);node child=Hierarchy.AddItem(Tree,root.index);node leaf=Hierarchy.AddItem(Tree,child.index);node other=Hierarchy.AddItem(Tree,-1);
+        Hierarchy.SetExpanded(Tree,root.index,false);node visible=Hierarchy.Visible.Length();node row=Hierarchy.GetEntry(Tree,1);
+        Branch(execute,bool.Or(ulong.NotEqual(visible.value,2ul),int.NotEqual(row.itemIndex,other.index))){true:{return;}false:{}}
+        Hierarchy.SetExpanded(Tree,root.index,true);node restored=Hierarchy.Visible.Length();Branch(execute,ulong.NotEqual(restored.value,4ul)){true:{int.Assign(result,2);return;}false:{}}
+        Hierarchy.Release(Tree);int.Assign(result,0);
+    }
+    node Layout(out int result)
+    {
+        int.Assign(result,1);Tree.Make();Safe.Make(Tree,0);Tree.SetRect(Safe.Handle,10.0f,20.0f,100.0f,60.0f);Safe.SetSafePadding(Tree,5.0f,7.0f,11.0f,13.0f);
+        node child=Tree.Add(Safe.Handle,16);local {FlaxEngine.Rectangle bounds;}UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);node placed=Tree.Read(child.id);
+        Branch(execute,float.NotEqual(placed.value.Bounds.Location.X,15.0f)){true:{int.Assign(result,int.Add(100,int.Cast(placed.value.Bounds.Location.X)));return;}false:{}}
+        Branch(execute,float.NotEqual(placed.value.Bounds.Location.Y,27.0f)){true:{int.Assign(result,int.Add(200,int.Cast(placed.value.Bounds.Location.Y)));return;}false:{}}
+        Branch(execute,float.NotEqual(placed.value.Bounds.Size.X,84.0f)){true:{int.Assign(result,int.Add(300,int.Cast(placed.value.Bounds.Size.X)));return;}false:{}}
+        Dynamic.Make(Tree,0);node item=Dynamic.CreateEntry(Tree,13);Dynamic.RemoveEntry(Tree,item.id);node alive=Tree.IsValid(item.id);Branch(execute,alive.valid){true:{int.Assign(result,2);return;}false:{}}
+        int.Assign(result,0);
+    }
+
+    node Popups(out int result)
+    {
+        local { FlaxEngine.Rectangle bounds; }
+        int.Assign(result,1);Tree.Make();Combo.Make(Tree,0);node empty=Combo.GetSelectedIndex(Tree);
+        Branch(execute,int.NotEqual(empty.index,-1)){true:{return;}false:{}}
+        node option=Combo.AddOption(Tree,u8"OPTION");node cover=Tree.Add(0,11);Tree.SetRect(cover.id,0.0f,28.0f,200.0f,100.0f);
+        Combo.SetOpen(Tree,true);UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);
+        node hit=Tree.HitTest(10.0f,40.0f);Branch(execute,int.NotEqual(hit.id,option.id)){true:{int.Assign(result,2);return;}false:{}}
+        Tree.Pointer(500.0f,300.0f,true,0.0f);Tree.Pointer(500.0f,300.0f,false,0.0f);node closed=Combo.IsOpen(Tree);
+        Branch(execute,closed.open){true:{int.Assign(result,3);return;}false:{}}
+        Combo.SetOpen(Tree,true);Tree.Key(27,false);node escaped=Combo.IsOpen(Tree);Branch(execute,escaped.open){true:{int.Assign(result,4);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node GridCells(out int result)
+    {
+        local {FlaxEngine.Rectangle bounds;}
+        int.Assign(result,1);Tree.Make();Grid.Make(Tree,0);Tree.SetRect(Grid.Handle,0.0f,0.0f,300.0f,100.0f);Grid.SetColumns(Tree,3);
+        node cell=Tree.Add(Grid.Handle,16);Grid.SetCell(Tree,cell.id,1,1,1,2);UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);
+        node placed=Tree.Read(cell.id);Branch(execute,bool.Or(float.NotEqual(placed.value.Bounds.Location.X,100.0f),bool.Or(float.NotEqual(placed.value.Bounds.Location.Y,50.0f),float.NotEqual(placed.value.Bounds.Size.X,200.0f)))){true:{return;}false:{}}
+        int.Assign(result,0);
+    }
+    node OtherControls(out int result)
+    {
+        local {FlaxEngine.Rectangle bounds;}
+        int.Assign(result,1);Tree.Make();Box.Make(Tree,0);Box.SetText(Tree,u8"BOX");Tree.SetFocus(Box.Handle);Box.SetReadOnly(Tree,true);Tree.TextInput(65);node length=Box.GetLength(Tree);Branch(execute,int.NotEqual(length.length,3)){true:{return;}false:{}}
+        Choice.Make(Tree,0);Choice.SetCheckedState(Tree,2);node mixed=Choice.GetCheckedState(Tree);Branch(execute,int.NotEqual(mixed.state,2)){true:{int.Assign(result,2);return;}false:{}}
+        Tree.Activate(Choice.Handle);node checked=Choice.GetCheckedState(Tree);Branch(execute,int.NotEqual(checked.state,1)){true:{int.Assign(result,3);return;}false:{}}
+        Key.Make(Tree,0);Key.BeginSelection(Tree);Tree.KeyChord(75,true,true,true);node chord=Tree.Read(Key.Handle);
+        Branch(execute,bool.Not(bool.And(chord.value.KeyShift,bool.And(chord.value.KeyControl,chord.value.KeyAlt)))){true:{int.Assign(result,4);return;}false:{}}
+        Scroll.Make(Tree,0);Tree.SetRect(Scroll.Handle,0.0f,100.0f,16.0f,100.0f);Scroll.SetOrientation(Tree,1);Scroll.SetState(Tree,0.0f,0.2f);UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);Tree.PointerValue(Scroll.Handle,8.0f,150.0f);
+        node offset=Scroll.GetOffset(Tree);Branch(execute,float.NotEqual(offset.value,0.5f)){true:{int.Assign(result,5);return;}false:{}}
+        int.Assign(result,0);
+    }
+    node ContentButton(out int result)
+    {
+        local {FlaxEngine.Rectangle bounds;}
+        int.Assign(result,1);Tree.Make();node button=Tree.Add(0,13);Tree.SetRect(button.id,10.0f,10.0f,100.0f,30.0f);Tree.SetUserId(button.id,77);
+        node label=Tree.Add(button.id,12);Tree.SetText(label.id,u8"CHILD");
+        UI.Geometry.Set(bounds,0.0f,0.0f,640.0f,400.0f);Tree.Arrange(bounds);Tree.Pointer(20.0f,20.0f,true,0.0f);Tree.Pointer(20.0f,20.0f,false,0.0f);
+        node focus=Tree.Poll();node action=Tree.Poll();Branch(execute,bool.Or(bool.Not(action.available),bool.Or(int.NotEqual(action.action.Kind,1),int.NotEqual(action.action.UserId,77)))){true:{return;}false:{}}
+        int.Assign(result,0);
+    }}

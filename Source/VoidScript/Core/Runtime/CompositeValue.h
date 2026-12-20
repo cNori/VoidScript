@@ -15,13 +15,14 @@ class CompositeValue
     using Text=AssemblyProgram::Text;
     using Value=VariableDeclaration::Value;
     RuntimeTypeRegistry* _runtimeTypes=nullptr;TypeInfo _type;const Source* _source=nullptr;const IContainer* _scope=nullptr;
-    void* _data=nullptr;size_t _size=0;
+    void* _data=nullptr;void* _defaults=nullptr;bool _trivial=false;size_t _size=0;
     using GraphCopy=bool (*)(void*,const TypeInfo&,GraphLifetime::Reference&,const GraphLifetime::Reference&,Text&);
     using Equality=bool (*)(void*,const TypeInfo&,const void*,const void*,bool&,bool&,Text&);
     Equality _equality=nullptr;void* _equalityContext=nullptr;
     GraphCopy _graphCopy=nullptr;void* _graphContext=nullptr;
     static bool Fail(Text& error,const char* text){error=Text(text);return false;}
     bool Layout(const TypeInfo& type,MemoryLayout::Info& out)const{return MemoryLayout::Get(type,_source,_scope,out);}
+    bool Union(const TypeInfo& type)const {const auto* record=dynamic_cast<const StructDeclaration*>(MemoryLayout::Find(_source,type.Name));return !type.Format&&!type.IsArray()&&record&&record->IsUnion;}
     template<class Action> bool Fields(const TypeInfo& type,Action action)const
     {
         if(!type.Format)
@@ -34,6 +35,7 @@ class CompositeValue
                 for(const auto& anchor:structure.Fields)
                 {
                     const auto* field=static_cast<const VariableDeclaration*>(anchor.Get());TypeInfo child;size_t offset=0;
+                    if(field->UnionGroup){bool first=true;for(const auto& earlier:structure.Fields){const auto* other=static_cast<const VariableDeclaration*>(earlier.Get());if(other==field)break;if(other->UnionGroup==field->UnionGroup)first=false;}if(!first)continue;}
                     if(!MemoryLayout::Member(type,field->Name,_source,_scope,child,offset)||!action(ordinal++,child,offset,field))return false;
                 }
                 for(const auto& base:structure.BaseTypes){const auto resolved=FunctionLookup(*_source,&structure).ResolveType(base);const auto* parent=dynamic_cast<const StructDeclaration*>(MemoryLayout::Find(_source,resolved.Name));if(!parent||!self(self,*parent,depth+1))return false;}return true;
@@ -63,6 +65,7 @@ class CompositeValue
             }
             Fields(type,[&](size_t,const TypeInfo& child,size_t offset,const VariableDeclaration*){Destroy(child,static_cast<char*>(data)+offset);return true;});return;
         }
+        if(Union(type))return;
         if(type.Type==TypeInfo::Kind::Struct){Fields(type,[&](size_t,const TypeInfo& child,size_t offset,const VariableDeclaration*){Destroy(child,static_cast<char*>(data)+offset);return true;});return;}
         if(type.IsWildcard())static_cast<WildcardValue*>(data)->~WildcardValue();
         else if(type.Type==TypeInfo::Kind::Graph)static_cast<GraphLifetime::Reference*>(data)->~Reference();
@@ -79,7 +82,7 @@ class CompositeValue
             const auto& tree=*type.Format;const auto& node=tree.Nodes[tree.Root];
             if(node.Form==TypeFormat::Kind::Array)
             {
-                if(initial&&!initial->IsArray)return Fail(error,"Array initializer must use [...].");
+                if(initial&&!initial->IsArray&&!(initial->IsGroup&&CompositeInitializer::SingleFieldArray(tree,tree.Root)))return Fail(error,"Array initializer must use [...].");
                 CompositeInitializer::Values values;if(initial&&!CompositeInitializer::Expand(tree,tree.Root,*initial,values,error))return false;
                 size_t count=0;if(!tree.FixedCount(tree.Root,count))return Fail(error,"Array extents must be resolved before execution.");
                 if(!node.Dimensions.Count())count=values.Count();
@@ -94,10 +97,10 @@ class CompositeValue
                 }
                 return true;
             }
-            if(initial&&(!initial->IsGroup || initial->Elements.Count()>node.Members.Count()))return Fail(error,"Group initializer must use {...} in member order.");
+            if(initial&&((!initial->IsGroup&&node.Members.Count()!=1) || (initial->IsGroup&&initial->Elements.Count()>node.Members.Count())))return Fail(error,"Group initializer must use {...} in member order.");
             size_t made=0;
             bool okay=Fields(type,[&](size_t ordinal,const TypeInfo& child,size_t offset,const VariableDeclaration*)
-            {if(!Construct(child,static_cast<char*>(data)+offset,initial&&ordinal<initial->Elements.Count()?initial->Elements[ordinal].Get():nullptr,error))return false;++made;return true;});
+            {if(!Construct(child,static_cast<char*>(data)+offset,CompositeInitializer::MemberValue(node,initial,ordinal),error))return false;++made;return true;});
             if(!okay)Fields(type,[&](size_t ordinal,const TypeInfo& child,size_t offset,const VariableDeclaration*){if(ordinal<made)Destroy(child,static_cast<char*>(data)+offset);return true;});return okay;
         }
         if(type.IsArray())
@@ -132,6 +135,7 @@ class CompositeValue
     {
         const auto type=_source?FunctionLookup(*_source,_scope).ResolveType(input):input;
         if(type.NativeRequiresLifetime)return Fail(error,"Native object lifetime requires native construction; pass the existing object by reference.");
+        if(Union(type)){MemoryLayout::Info item;if(!Layout(type,item))return false;memcpy(to,from,item.Size);return true;}
         if(type.Format)
         {
             const auto& tree=*type.Format;const auto& node=tree.Nodes[tree.Root];
@@ -167,6 +171,7 @@ class CompositeValue
         if(type.Format && type.Format->Nodes[type.Format->Root].Form==TypeFormat::Kind::Array){new(to)FormatArrayData(*static_cast<FormatArrayData*>(from));*static_cast<FormatArrayData*>(from)={};return true;}
         if(type.IsWildcard()){new(to)WildcardValue(static_cast<WildcardValue&&>(*static_cast<WildcardValue*>(from)));return true;}
         if(type.Type==TypeInfo::Kind::Graph){new(to)GraphLifetime::Reference(static_cast<GraphLifetime::Reference&&>(*static_cast<GraphLifetime::Reference*>(from)));return true;}
+        if(Union(type)){memcpy(to,from,layout.Size);return true;}
         if(type.Format || (type.Type==TypeInfo::Kind::Struct&&!layout.Primitive.IsBuiltin()))return Fields(type,[&](size_t,const TypeInfo& child,size_t offset,const VariableDeclaration*){return Move(child,static_cast<char*>(to)+offset,static_cast<char*>(from)+offset,error);});
         memcpy(to,from,layout.Size);return true;
     }
@@ -182,6 +187,7 @@ class CompositeValue
         }
         if(type.IsWildcard())return static_cast<const WildcardValue*>(a)->TryEquals(*static_cast<const WildcardValue*>(b),result)||Fail(error,"Runtime Wildcard type requires an equality hook.");
         if(type.Type==TypeInfo::Kind::Graph){const auto& x=*static_cast<const GraphLifetime::Reference*>(a);const auto& y=*static_cast<const GraphLifetime::Reference*>(b);result=x.IsValid()&&y.IsValid()?x.DataRef()==y.DataRef():x.IsValid()==y.IsValid();return true;}
+        if(Union(type)){result=memcmp(a,b,layout.Size)==0;return true;}
         if(type.Format || (type.Type==TypeInfo::Kind::Struct&&!layout.Primitive.IsBuiltin()))return Fields(type,[&](size_t,const TypeInfo& child,size_t offset,const VariableDeclaration*){bool same;if(!Equals(child,static_cast<const char*>(a)+offset,static_cast<const char*>(b)+offset,same,error))return false;result=result&&same;return true;});
         result=ScalarEquals(layout.Primitive.Type,layout.Size,a,b);return true;
     }
@@ -207,9 +213,9 @@ public:
     CompositeValue& operator=(const CompositeValue& other){if(this!=&other){CompositeValue next(other);*this=static_cast<CompositeValue&&>(next);}return *this;}
     CompositeValue(CompositeValue&& other)noexcept{*this=static_cast<CompositeValue&&>(other);}
     CompositeValue& operator=(CompositeValue&& other)noexcept
-    {if(this!=&other){Clear();_runtimeTypes=other._runtimeTypes;_type=static_cast<TypeInfo&&>(other._type);_source=other._source;_scope=other._scope;_data=other._data;_size=other._size;other._data=nullptr;other._size=0;}return *this;}
-    void Clear(){if(_data){Destroy(_type,_data);FormatFree(_data);}_data=nullptr;_size=0;}
-    bool Reset(Text& error){if(!_data)return true;Destroy(_type,_data);return Construct(_type,_data,nullptr,error);}
+    {if(this!=&other){Clear();_runtimeTypes=other._runtimeTypes;_type=static_cast<TypeInfo&&>(other._type);_source=other._source;_scope=other._scope;_data=other._data;_defaults=other._defaults;_trivial=other._trivial;_size=other._size;other._data=nullptr;other._defaults=nullptr;other._size=0;}return *this;}
+    void Clear(){if(_data){if(!_trivial)Destroy(_type,_data);FormatFree(_data);}FormatFree(_defaults);_defaults=nullptr;_data=nullptr;_size=0;_trivial=false;}
+    bool Reset(Text& error){if(!_data)return true;if(_trivial&&_defaults){memcpy(_data,_defaults,_size);return true;}Destroy(_type,_data);return Construct(_type,_data,nullptr,error);}
     bool HasGraphValues()const{return _data && ContainsGraph(_type,_data);}
     void* Data()const{return _data;}size_t Size()const{return _size;}
     bool Configure(const TypeInfo& type,const Source* source,const IContainer* scope,Text& error,const Value* initial=nullptr,RuntimeTypeRegistry* types=nullptr)
@@ -218,13 +224,15 @@ public:
         if(!next.Layout(type,layout))return Fail(error,"Cannot resolve composite storage layout.");
         auto* data=FormatAllocate(layout.Size,layout.Alignment);if(!data)return Fail(error,"Cannot allocate composite value.");
         if(!next.Construct(type,data,initial,error)){FormatFree(data);return false;}
-        next._data=data;next._size=layout.Size;*this=static_cast<CompositeValue&&>(next);return true;
+        next._data=data;next._size=layout.Size;next._trivial=layout.Trivial&&!layout.Managed;
+        if(next._trivial){next._defaults=FormatAllocate(layout.Size,layout.Alignment);if(!next._defaults)return Fail(error,"Cannot allocate value defaults.");if(initial){if(!next.Construct(type,next._defaults,nullptr,error))return false;}else memcpy(next._defaults,data,layout.Size);}
+        *this=static_cast<CompositeValue&&>(next);return true;
     }
     bool AssignArray(const void* elements,size_t count,Text& error)
     {
         if(!_type.Format || _type.Format->Nodes[_type.Format->Root].Form!=TypeFormat::Kind::Array)return Fail(error,"Array base storage is not a descriptor.");
         const auto& tree=*_type.Format;auto element=tree.SubType(tree.Nodes[tree.Root].Element);MemoryLayout::Info item;
-        if(!Layout(element,item)||!item.Size||count>SIZE_MAX/item.Size)return Fail(error,"Array construction size overflow.");
+        if(!Layout(element,item)||!item.Size){error=Text("Cannot resolve array element layout: ");error.Append(element.Name);error.Append(element.ArrayShape);return false;}if(count>SIZE_MAX/item.Size)return Fail(error,"Array construction size overflow.");
         CompositeValue next;if(!next.Configure(_type,_source,_scope,error,nullptr,_runtimeTypes))return false;
         auto& array=*static_cast<FormatArrayData*>(next.Data());next.Destroy(_type,next.Data());
         array.Data=FormatAllocate(count*item.Size,item.Alignment);if(count&&!array.Data)return Fail(error,"Cannot allocate array base storage.");
@@ -236,7 +244,7 @@ public:
         }
         *this=static_cast<CompositeValue&&>(next);return true;
     }
-    bool CopyTo(void* destination,Text& error)const{return destination&&_data&&Copy(_type,destination,_data,error);}
-    bool Assign(const void* source,Text& error){if(source==_data)return true;return _data&&source&&Copy(_type,_data,source,error);}
+    bool CopyTo(void* destination,Text& error)const{if(!destination||!_data)return false;if(_trivial){memmove(destination,_data,_size);return true;}return Copy(_type,destination,_data,error);}
+    bool Assign(const void* source,Text& error){if(source==_data)return true;if(!_data||!source)return false;if(_trivial){memmove(_data,source,_size);return true;}return Copy(_type,_data,source,error);}
 };
 }

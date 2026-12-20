@@ -1,0 +1,63 @@
+// Inline UI state and API skeleton.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+graph Widget
+{
+    UI.Visual Visual;
+    UI.WidgetState State;
+
+public:
+    node Make()
+    {
+        // TODO: implement this operation.
+    }
+    node Copy(in const UI.Widget& source)
+    {
+        // TODO: implement this operation.
+    }
+    node Destroy()
+    {
+        // TODO: implement this operation.
+    }
+    node InvalidateMeasure()
+    {
+        // TODO: implement this operation.
+    }
+    node InvalidateLayout()
+    {
+        // TODO: implement this operation.
+    }
+    node InvalidatePaint()
+    {
+        // TODO: implement this operation.
+    }
+    node SetBounds(in FlaxEngine.Rectangle bounds)
+    {
+        float.Assign(State.LastBounds.Location.X,State.Bounds.Location.X);
+        float.Assign(State.LastBounds.Location.Y,State.Bounds.Location.Y);
+        float.Assign(State.LastBounds.Size.X,State.Bounds.Size.X);
+        float.Assign(State.LastBounds.Size.Y,State.Bounds.Size.Y);
+        float.Assign(State.Bounds.Location.X,bounds.Location.X);
+        float.Assign(State.Bounds.Location.Y,bounds.Location.Y);
+        float.Assign(State.Bounds.Size.X,bounds.Size.X);
+        float.Assign(State.Bounds.Size.Y,bounds.Size.Y);
+        bool.Assign(State.PaintDirty,true);
+    }
+    node SetVisibility(in UI.Visibility visibility)
+    {
+        // TODO: implement this operation.
+    }
+    node SetEnabled(in bool enabled)
+    {
+        // TODO: implement this operation.
+    }
+    event Measure(in UI.MeasureContext context, out FlaxEngine.Float2 desiredSize);
+    event Arrange(in FlaxEngine.Rectangle bounds);
+    event Paint(in UI.PaintContext context);
+    event Pointer(in UI.PointerEvent input, out UI.EventReply reply);
+    event Key(in UI.KeyEvent input, out UI.EventReply reply);
+    event FocusChanged(in bool focused);
+    event Tick(in float deltaTime);
+}
+

@@ -1,0 +1,1 @@
+#error Generated folders must never be scanned

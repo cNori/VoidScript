@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint VerticalBoxSlot
+{
+    UI.PanelSlot<UI.VerticalBoxSlotData> Slot;
+
+public:
+    node SetSettings(in UI.VerticalBoxSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

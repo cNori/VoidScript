@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint WrapBoxSlot
+{
+    UI.PanelSlot<UI.WrapBoxSlotData> Slot;
+
+public:
+    node SetSettings(in UI.WrapBoxSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

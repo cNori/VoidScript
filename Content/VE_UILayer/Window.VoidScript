@@ -37,7 +37,6 @@ public:
     }
 }
 
-[ProgramEnttry]
 library UIProgram : global
 {
     Window window;

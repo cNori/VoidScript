@@ -53,6 +53,8 @@ public:
 
     static bool CachedOwner(const Source&,const NodeDeclaration&,const IContainer*&);
     static bool CachedQualified(const Source&,const IContainer&,Text&);
+    static bool CachedTypeDeclaration(const Source&,const Text&,const IContainer*&);
+    static bool CachedContainer(const Source&,const Text&,const IContainer*,const IContainer*&,size_t&);
 
     FunctionLookup() = default;
     explicit FunctionLookup(const Source& source,const IContainer* context=nullptr) : _context(context) { AddSource(source); }
@@ -68,6 +70,8 @@ public:
     VOID_SCRIPT_CORE_API Candidates Collect(const char* name) const;
     VOID_SCRIPT_CORE_API Result Resolve(const char* name, const Arguments& arguments) const;
 
+    // Shared typed parameter matching for executable node signatures and metadata tags.
+    bool MatchesParameters(const IContainer& schema,const Arguments& arguments) const {size_t rank=0;return Match(schema,arguments,rank);}
     static VOID_SCRIPT_CORE_API Text ApplyArrayBindings(const Text&,const ArrayBindings&);
     static VOID_SCRIPT_CORE_API Source::Anchor SpecializeArrays(const NodeDeclaration&,const ArrayBindings&,Text& error);
 
@@ -76,6 +80,11 @@ public:
 
     VOID_SCRIPT_CORE_API bool TryResolveType(const TypeInfo&,TypeInfo& output,Text& error,const IContainer* context=nullptr) const;
 
+    struct RestrictionBinding { Text Name,Value; };
+    using RestrictionBindings=VEUtils::Array<RestrictionBinding>;
+    // Wildcard, type-category, nominal base/interface, or captured array pattern.
+    VOID_SCRIPT_CORE_API bool AcceptsRestriction(const TypeInfo& restriction,const TypeInfo& argument,Text& error,const IContainer* context=nullptr,RestrictionBindings* captures=nullptr) const;
+
 private:
     TypeInfo ResolveNamedType(const TypeInfo&,const IContainer*) const;
     VEUtils::Array<const Source*> _sources;
@@ -83,6 +92,6 @@ private:
     Candidates Exact(const VEUtils::String&) const;
     void Visit(const Source::Anchor& anchor, const VEUtils::String& prefix,
         const VEUtils::String& target, const VEUtils::String& nameSpace, bool imported, const VEUtils::String& aliasPrefix, Candidates& output) const;
-    bool Match(const NodeDeclaration& node, const Arguments& arguments, size_t& wildcardCount,ArrayBindings* captured=nullptr) const;
+    bool Match(const IContainer& node, const Arguments& arguments, size_t& wildcardCount,ArrayBindings* captured=nullptr) const;
 
 };

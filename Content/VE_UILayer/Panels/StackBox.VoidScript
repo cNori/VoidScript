@@ -1,0 +1,7 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint StackBox : UI.WidgetBinding
+{
+ node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,2);Attach(element.id);}
+ node SetOrientation(in UI.WidgetTree& tree,in int orientation){local { UI.WidgetRecord record; } node entry=tree.Read(Handle);UI.WidgetRecord.Copy(record,entry.value);int.Assign(record.Kind,2);Branch(execute,int.Equal(orientation,0)){true:{int.Assign(record.Kind,1);}false:{}}tree.Write(Handle,record);}
+}

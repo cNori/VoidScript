@@ -1,0 +1,2 @@
+// Reject: plain structs contain data, not user node bodies.
+struct BadStruct { node Run() { } }

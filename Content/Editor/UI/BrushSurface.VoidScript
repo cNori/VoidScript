@@ -1,0 +1,34 @@
+// The editor consumes an ordinary UI component; only its brush knows Render2D.
+namespace UIEditor;
+graph BrushSurface : UI.BrushWidget
+{
+    UI.ColorBrush Ink;
+public:
+    node Make(){Ink.Make();}
+    node Copy(in const UIEditor.BrushSurface& source){Ink.Copy(source.Ink);}
+    node Destroy(){Ink.Destroy();}
+    node PaintRect(in float x,in float y,in float width,in float height,in float r,in float g,in float b,in float a,in float thickness)
+    {
+        local { UI.PaintContext context; }
+        node bounds = FlaxEngine.Rectangle.Make(x,y,width,height);
+        // The enclosing canvas may already impose a tighter clip; clips intersect.
+        float.Assign(context.ClipBounds.Location.X,x);float.Assign(context.ClipBounds.Location.Y,y);
+        float.Assign(context.ClipBounds.Size.X,width);float.Assign(context.ClipBounds.Size.Y,height);
+        float.Assign(context.Opacity,1.0f);
+        Ink.SetTint(r,g,b,a);Ink.SetBorderThickness(thickness);
+        PaintWithBrush(context,bounds.value,Ink);
+    }
+}
+graph LabelSurface : UI.TextBlock
+{
+    UI.TextBrush Ink;
+public:
+    node Make(){Ink.Make();Ink.SetTint(0.82f,0.86f,0.92f,1.0f);}
+    node Copy(in const UIEditor.LabelSurface& source){Ink.Copy(source.Ink);}
+    node Destroy(){Ink.Destroy();}
+    node PaintLabel(in const char8[count]& text,in float x,in float y)
+    {
+        PaintTextWithBrush(text,x,y,Ink);
+    }
+    node PaintNumber(in int value,in float x,in float y){Ink.DrawNumber(value,x,y);}
+}

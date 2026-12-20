@@ -48,22 +48,32 @@ bool Name(const Text& text,bool qualified)
     }
     return !first;
 }
-const IContainer* FindContainer(const Source* source,const Text& name,size_t& matches)
+const IContainer* FindContainer(const Source* source,const Text& name,size_t& matches,const IContainer* scope=nullptr)
 {
-    const IContainer* found=nullptr; matches=0; if (!source) return nullptr;
-    const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void
+    matches=0;if(!source)return nullptr;const IContainer* cached=nullptr;if(FunctionLookup::CachedContainer(*source,name,scope,cached,matches))return cached;
+    const auto exact=[&](const Text& target,size_t& count)->const IContainer*
     {
-        auto* container=dynamic_cast<const IContainer*>(anchor.Get()); if (!container) return;
-        Text full=DeclarationNames::Qualify(*container,prefix);
-        if (full.Equals(name))
+        const IContainer* found=nullptr;count=0;
+        const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void
         {
-            const bool type=container->GetKind()==IContainer::ContainerKind::Graph || container->GetKind()==IContainer::ContainerKind::Struct || container->GetKind()==IContainer::ContainerKind::Enum || container->GetKind()==IContainer::ContainerKind::Interface;
-            if(!found || type) { if(found && found->GetKind()==IContainer::ContainerKind::Library && type) matches=0; found=container; ++matches; }
-        }
-        for (const auto& child:container->Declarations) self(self,child,full);
+            auto* container=dynamic_cast<const IContainer*>(anchor.Get());if(!container)return;
+            const Text full=DeclarationNames::Qualify(*container,prefix);
+            if(full.Equals(target))
+            {
+                const bool type=container->GetKind()==IContainer::ContainerKind::Graph||container->GetKind()==IContainer::ContainerKind::Struct||container->GetKind()==IContainer::ContainerKind::Enum||container->GetKind()==IContainer::ContainerKind::Interface;
+                if(!found||type){if(found&&found->GetKind()==IContainer::ContainerKind::Library&&type)count=0;found=container;++count;}
+            }
+            for(const auto& child:container->Declarations)self(self,child,full);
+        };
+        for(const auto& anchor:source->Anchors)visit(visit,anchor,Text());return found;
     };
-    for (const auto& anchor:source->Anchors) visit(visit,anchor,Text());
-    return found;
+    size_t directCount=0;const auto* direct=exact(name,directCount);
+    if(strchr(name.CStr(),'.')&&directCount){matches=directCount;return direct;}
+    if(scope)for(const auto& prefix:DeclarationNames::Scopes(*source,scope)){const auto* local=exact(DeclarationNames::Join(prefix,name),matches);if(matches)return local;}
+    if(directCount){matches=directCount;return direct;}
+    const IContainer* imported=nullptr;size_t total=0;
+    if(scope)for(const auto& prefix:DeclarationNames::Imports(*source,scope)){size_t count=0;const auto* candidate=exact(DeclarationNames::Join(prefix,name),count);if(count&&candidate!=imported){total+=count;imported=candidate;}}
+    matches=total;return imported;
 }
 bool ResolveType(TypeInfo& type,const V::Context& context)
 {
@@ -187,7 +197,7 @@ bool BoundName(const AssemblyProgram& program,const V::Context& context,const Re
         {
             const Text base=text.Substring(0,open-1),index=text.Substring(open,text.Length()-open-1);P array;
             TypeInfo graphArray;Text graphField;
-            if(StorageRoot(lookup,base) && BoundName(program,context,lookup,base,array) && (array.DefincionType.IsArray() || MemoryLayout::GraphArray(array.DefincionType,context.Symbols,context.Scope,graphArray,graphField)))
+            if(BoundName(program,context,lookup,base,array) && (array.DefincionType.IsArray() || MemoryLayout::GraphArray(array.DefincionType,context.Symbols,context.Scope,graphArray,graphField)))
             {
                 if(!graphField.IsEmpty())array.DefincionType=graphArray;
                 TypeInfo element;size_t count=0;
@@ -220,7 +230,7 @@ bool BoundName(const AssemblyProgram& program,const V::Context& context,const Re
     {
         const Text base=text.Substring(0,split-1),member=text.Substring(split,text.Length()-split);
         P receiver;
-        const bool boundReceiver=StorageRoot(lookup,base) && BoundName(program,context,lookup,base,receiver);
+        const bool boundReceiver=BoundName(program,context,lookup,base,receiver);
         if(boundReceiver && (member.Equals(Text("Count"))||member.Equals(Text("Data"))))
         {
             TypeInfo arrayType,fieldType;Text field;size_t offset=0;
@@ -281,12 +291,12 @@ bool BoundName(const AssemblyProgram& program,const V::Context& context,const Re
             { out.Operand=K::Variable; out.DefincionType=TypeInfo::FromName("ulong"); out.IsReadOnly=true; out.TypeResolved=true; return true; }
         }
         for(const auto& slot:program.Slots)if(slot.Name.Equals(base)||slot.SourceName.Equals(base))owner=slot.Type.Name;
-        size_t count=0; const auto* container=FindContainer(context.Symbols,owner,count);
+        size_t count=0; const auto* container=FindContainer(context.Symbols,owner,count,context.Scope?context.Scope:context.Owner);
         if (count==1 && container && container->GetKind()!=IContainer::ContainerKind::Enum)
             for (size_t f=0;f<container->Fields.Count();++f) if (container->GetField(f)->Name.Equals(member))
             {
                 const auto* field=container->GetField(f); out.Operand=K::Variable; out.DefincionType=field->DeclaredType;
-                out.StorageDeclaration=field; out.IsReadOnly=field->IsConst; out.TypeResolved=ResolveType(out.DefincionType,context); return true;
+                out.StorageDeclaration=field; out.IsReadOnly=field->IsConst;if(context.Symbols)out.DefincionType=FunctionLookup(*context.Symbols,container).ResolveType(out.DefincionType); out.TypeResolved=ResolveType(out.DefincionType,context); return true;
             }
     }
     for (const auto& callee:program.Callees) if (callee.Symbol.Equals(text) && callee.Declaration)
@@ -308,11 +318,12 @@ bool BoundName(const AssemblyProgram& program,const V::Context& context,const Re
     for (size_t split=text.Length();split>0;--split) if (text[split-1]=='.')
     {
         const Text owner=text.Substring(0,split-1),member=text.Substring(split,text.Length()-split);
-        size_t found=0; const auto* type=dynamic_cast<const EnumDeclaration*>(FindContainer(context.Symbols,owner,found));
+        size_t found=0; const auto* type=dynamic_cast<const EnumDeclaration*>(FindContainer(context.Symbols,owner,found,context.Scope?context.Scope:context.Owner));
         if (found==1 && type) for (size_t i=0;i<type->Fields.Count();++i) if (type->GetField(i)->Name.Equals(member))
         {
             out.Operand=K::Value; out.IsReadOnly=true; out.StorageDeclaration=type->GetField(i);
-            TypeInfo::TryUserDefined(TypeInfo::Kind::Enum,owner.CStr(),reinterpret_cast<size_t>(type),out.DefincionType);
+            const Text qualified=DeclarationNames::Qualified(context.Symbols,*type);type->TryGetTypeInfo(out.DefincionType,reinterpret_cast<size_t>(type));out.DefincionType.Name=qualified;
+            out.DefincionType=FunctionLookup(*context.Symbols,type).ResolveType(out.DefincionType);
             out.TypeResolved=true; return true;
         }
     }
@@ -427,7 +438,7 @@ V::Result ResolveOne(const AssemblyProgram& program,const V::Context& context,co
                 if(!found)return fail(V::Error::UnknownSymbol,"Cannot resolve address source");
             }
             TypeInfo graphBuffer;Text storage;
-            if((base.DefincionType.Format || MemoryLayout::GraphArray(base.DefincionType,context.Symbols,context.Scope,graphBuffer,storage)) && BoundName(program,context,lookup,text,p))
+            if(BoundName(program,context,lookup,text,p))
             {p.IsAddress=false;p.AddressSource.Clear();}
             else
             {p.Operand=K::Variable;p.DefincionType=TypeInfo::FromName("MemoryAddress");p.TypeResolved=true;p.IsReadOnly=true;p.IsAddress=true;p.AddressSource=name;p.AddressType=base.DefincionType;p.StorageDeclaration=base.StorageDeclaration;}
@@ -536,7 +547,7 @@ AssemblyValidator::Result AssemblyValidator::Validate(const AssemblyProgram& pro
             if (op.Kind!=I::Call && argument.DefincionFlow!=rule.Flow) return Failure(program,i,p,Error::OperandKind,Text("Resolved flow does not match the fixed instruction contract."));
             if (!(rule.Allowed&unsigned(argument.Operand)))
             { Text message("Expected "); message.Append(I::OperandRoleName(rule.Role)); message.Append("; got '"); message.Append(argument.ParamiterText.CStr()); message.Append("'."); return Failure(program,i,p,Error::OperandKind,message); }
-            if (rule.Writable && argument.IsReadOnly) return Failure(program,i,p,Error::ReadOnly,Text("An output cannot target a constant or readonly variable."));
+            if (rule.Writable && argument.IsReadOnly){Text message("An output cannot target constant or readonly storage: ");message.Append(argument.ParamiterText);return Failure(program,i,p,Error::ReadOnly,message);}
             if (argument.Operand==K::Register) { if (argument.RegisterIndex>99) return Failure(program,i,p,Error::RegisterRange,Text("Register is outside r0..r99.")); result.RuntimeTypes|=argument.RuntimeType; }
             if (argument.Operand==K::Value && rule.Role!=I::OperandRole::CallArgument && !ValueType(argument.DefincionType)) return Failure(program,i,p,Error::OperandKind,Text("This is not a scalar VASM valuetype."));
             if (argument.Operand==K::ConstantArray)
@@ -589,4 +600,36 @@ AssemblyValidator::Result AssemblyValidator::ResolveAndValidate(AssemblyProgram&
     auto result=Resolve(program,context); if (!result.Success) return result;
     auto validated=Validate(program,context); if (!validated.Success) return validated;
     validated.RuntimeTypes|=result.RuntimeTypes; input=static_cast<AssemblyProgram&&>(program); return validated;
+}
+
+bool AssemblyValidator::TryEnumValue(const Parameter& parameter,uint64_t& bits)
+{
+    if(parameter.DefincionType.Type!=TypeInfo::Kind::Enum || !parameter.DefincionType.SymbolId )return false;
+    const auto* enumeration=dynamic_cast<const EnumDeclaration*>(reinterpret_cast<const IContainer*>(parameter.DefincionType.SymbolId));
+    if(!enumeration)return false;
+    const VariableDeclaration* target=parameter.StorageDeclaration;
+    if(!target)
+    {
+        const char* dot=strrchr(parameter.ParamiterText.CStr(),'.');if(!dot)return false;
+        Text owner=parameter.ParamiterText.Substring(0,size_t(dot-parameter.ParamiterText.CStr()));
+        if(!owner.Equals(parameter.DefincionType.Name)&&!owner.Equals(enumeration->Name))return false;
+        for(size_t n=0;n<enumeration->Fields.Count();++n)if(enumeration->GetField(n)->Name.Equals(Text(dot+1)))target=enumeration->GetField(n);
+    }
+    if(!target)return false;
+    uint64_t next=0;
+    for(size_t n=0;n<enumeration->Fields.Count();++n)
+    {
+        const auto* field=enumeration->GetField(n);bits=next;
+        if(field->HasDefault && field->Default)
+        {
+            Text raw;for(const auto& token:field->Default->Tokens)if(!token.IsTrivia())raw.Append(token.text);
+            TypeInfo literal;if(!TryLiteralType(raw,literal)||!literal.IsInteger())return false;
+            const char* number=raw.CStr();bool negative=*number=='-';if(*number=='-'||*number=='+')++number;
+            errno=0;char* end=nullptr;bits=strtoull(number,&end,0);if(errno==ERANGE || end==number)return false;
+            if(negative)bits=uint64_t(0)-bits;
+        }
+        if(field==target)return true;
+        next=bits+1;
+    }
+    return false;
 }

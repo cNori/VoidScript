@@ -9,7 +9,7 @@ using Text=SourceModel::Text;
 Text NativeText(const String& value){auto utf8=value.ToStringAnsi();return Text(utf8.Get());}
 String HostText(const Text& value){return String(StringAnsi(value.CStr(),static_cast<int32>(value.Length())));}
 const char* Kind(IContainer::ContainerKind kind)
-{switch(kind){case IContainer::ContainerKind::Node:return "node";case IContainer::ContainerKind::Assembly:return "asm";case IContainer::ContainerKind::Macro:return "macro";case IContainer::ContainerKind::Event:return "event";case IContainer::ContainerKind::Graph:return "graph";case IContainer::ContainerKind::Interface:return "interface";case IContainer::ContainerKind::Struct:return "struct";case IContainer::ContainerKind::Enum:return "enum";case IContainer::ContainerKind::Library:return "library";case IContainer::ContainerKind::Blueprint:return "blueprint";}return "";}
+{switch(kind){case IContainer::ContainerKind::Node:return "node";case IContainer::ContainerKind::Assembly:return "asm";case IContainer::ContainerKind::Macro:return "macro";case IContainer::ContainerKind::Event:return "event";case IContainer::ContainerKind::Graph:return "graph";case IContainer::ContainerKind::Interface:return "interface";case IContainer::ContainerKind::Struct:return "struct";case IContainer::ContainerKind::Enum:return "enum";case IContainer::ContainerKind::Library:return "library";case IContainer::ContainerKind::Blueprint:return "blueprint";case IContainer::ContainerKind::Tag:return "tag";}return "";}
 }
 struct VESourceDocument::State
 {
@@ -30,6 +30,8 @@ Array<String> VESourceDocument::GetContainerNames() const
 {Array<String> names;for(const auto& anchor:_state->Syntax.Anchors)if(auto* container=dynamic_cast<IContainer*>(anchor.Get()))names.Add(HostText(container->Name));return names;}
 String VESourceDocument::GetContainerKind(const String& name) const
 {auto container=_state->Container(name);return container?String(Kind(container.Declaration()->GetKind())):String::Empty;}
+Array<String> VESourceDocument::GetTagTargets(const String& name) const
+{Array<String> targets;for(const auto& target:_state->Container(name).GetAllowedTargets())targets.Add(HostText(target));return targets;}
 Array<String> VESourceDocument::GetFieldNames(const String& name) const
 {Array<String> names;auto container=_state->Container(name);if(container)for(size_t n=0;n<container.Declaration()->Fields.Count();++n)names.Add(HostText(container.Declaration()->GetField(n)->Name));return names;}
 Array<String> VESourceDocument::GetDeclarationNames(const String& name) const
@@ -45,6 +47,12 @@ bool VESourceDocument::AddDeclaration(const String& source)
 {Text error;bool okay=SourceModel::AddRoot(_state->Syntax,NativeText(source),error);_lastError=HostText(error);return okay;}
 bool VESourceDocument::AddMember(const String& name,const String& source)
 {Text error;auto container=_state->Container(name);if(!container){_lastError=TEXT("Container not found.");return false;}bool okay=container.AddMember(NativeText(source),error);_lastError=HostText(error);return okay;}
+bool VESourceDocument::FormatFieldArray(const String& container,const String& name,int32 layout,int32 elementsPerLine)
+{
+    if(layout<0||layout>2||elementsPerLine<1){_lastError=TEXT("Invalid array layout options.");return false;}
+    SourceModel::ArrayFormat format(static_cast<SourceModel::ArrayLayout>(layout));format.ElementsPerLine=elementsPerLine;
+    Text error;bool okay=_state->Field(container,name).FormatArray(format,error);_lastError=HostText(error);return okay;
+}
 bool VESourceDocument::SetFieldInitializer(const String& container,const String& name,const String& initializer)
 {Text error;auto field=_state->Field(container,name);bool okay=field.SetInitializer(NativeText(initializer),error);_lastError=HostText(error);return okay;}bool VESourceDocument::ReadBooleanField(const String& container,const String& name)
 {Text error;bool value=false;if(!_state->Field(container,name).ReadBoolean(value,error))_lastError=HostText(error);else _lastError=String::Empty;return value;}

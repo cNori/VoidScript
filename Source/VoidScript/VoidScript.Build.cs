@@ -23,9 +23,22 @@ public class VoidScript : GameModule
                 throw new Exception("Missing VoidScript native binding source: " + generated +
                     ". Build Tools/BuildVEReflect.cmd, then run Binaries/Tools/VE_Reflect.exe bind --project VoidScriptProject.VoidProject explicitly before building; generation is not automatic.");
         }
+        foreach (var file in new[] { "RuntimeReflection.reflect.cpp", "RuntimeReflection.source.cpp" })
+        {
+            var generated = Path.Combine(FolderPath, "Core", "Runtime", "Generated", file);
+            if (!File.Exists(generated))
+                throw new Exception("Missing VoidScript runtime reflection source: " + generated +
+                    ". Run Tools/GenerateRuntimeReflection.cmd after building the native VE_Reflect tool.");
+        }
         options.PublicDependencies.Add("VE_Reflect");
         options.PrivateDependencies.Add("Graphics");
         options.PrivateDependencies.Add("Render2D");
         options.PrivateDependencies.Add("Input");
+    }
+    /// <inheritdoc />
+    public override void SetupEnvironment(BuildOptions options)
+    {
+        base.SetupEnvironment(options);
+        VEReflectBuildContext.Export(options, Name, Path.Combine(FolderPath, "Host", "EngineBindings.cpp"));
     }
 }

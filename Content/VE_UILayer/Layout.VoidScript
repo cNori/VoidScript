@@ -1,0 +1,88 @@
+// Canvas layout data and high-level anchor math. Flax uses top-left / Y-down.
+namespace UI
+{
+    struct Anchors
+    {
+        FlaxEngine.Float2 Min = {0.0f,0.0f};
+        FlaxEngine.Float2 Max = {0.0f,0.0f};
+    }
+
+    struct CanvasSlot
+    {
+        UI.Anchors Anchor;
+        // Signed offsets from anchor edges. Insets on Max use negative values.
+        // Centered 100x40: anchors .5/.5, offsets {-50,-20} and {50,20}.
+        FlaxEngine.Float2 OffsetMin = {0.0f,0.0f};
+        FlaxEngine.Float2 OffsetMax = {100.0f,30.0f};
+        int ZOrder = 0;
+    }
+
+    // Owned by the panel, describing the parent-child relationship.
+    // IDs are placeholders for the UI world; this does not allocate entities.
+    struct CanvasAttachment
+    {
+        ulong Parent = 0;
+        ulong Child = 0;
+        UI.CanvasSlot Slot;
+        FlaxEngine.Rectangle ArrangedBounds;
+    }
+
+    blueprint ElementState
+    {
+        FlaxEngine.Rectangle Bounds;
+        FlaxEngine.Float2 DesiredSize = {0.0f,0.0f};
+        bool LayoutDirty = true;
+        bool PaintDirty = true;
+    }
+
+    library CanvasLayout
+    {
+        // Initial absolute layout: identical equation for fixed/stretch anchors.
+        node ResolveAxis(in float origin, in float extent,
+            in float anchorMin, in float anchorMax,
+            in float offsetMin, in float offsetMax,
+            out float position, out float size) pure
+        {
+            float.Assign(position, float.Add(float.Add(origin,
+                float.Mul(extent,anchorMin)),offsetMin));
+            float.Assign(size, float.Max(0.0f,float.Add(
+                float.Mul(extent,float.Sub(anchorMax,anchorMin)),
+                float.Sub(offsetMax,offsetMin))));
+        }
+
+        node Arrange(in const FlaxEngine.Rectangle& parent,
+            in const UI.CanvasSlot& slot, in FlaxEngine.Rectangle& bounds)
+        {
+            node horizontal = UI.CanvasLayout.ResolveAxis(parent.Location.X,parent.Size.X,
+                slot.Anchor.Min.X,slot.Anchor.Max.X,slot.OffsetMin.X,slot.OffsetMax.X);
+            node vertical = UI.CanvasLayout.ResolveAxis(parent.Location.Y,parent.Size.Y,
+                slot.Anchor.Min.Y,slot.Anchor.Max.Y,slot.OffsetMin.Y,slot.OffsetMax.Y);
+            float.Assign(bounds.Location.X,horizontal.position);
+            float.Assign(bounds.Location.Y,vertical.position);
+            float.Assign(bounds.Size.X,horizontal.size);
+            float.Assign(bounds.Size.Y,vertical.size);
+        }
+
+        // Incremental layout from the child's current rect, matching anchor-edge
+        // deltas: newEdge = oldEdge + (newParentAnchor - oldParentAnchor).
+        // The panel must run this for EVERY attached child when its rect changes,
+        // even when a child was clean. Update the panel's LastRect once afterwards.
+        node Resize(in const FlaxEngine.Rectangle& previousParent,
+            in const FlaxEngine.Rectangle& parent, in const UI.Anchors& anchor,
+            in FlaxEngine.Rectangle& bounds)
+        {
+            float.Assign(bounds.Size.X,float.Max(0.0f,float.Add(bounds.Size.X,
+                float.Mul(float.Sub(parent.Size.X,previousParent.Size.X),
+                    float.Sub(anchor.Max.X,anchor.Min.X)))));
+            float.Assign(bounds.Size.Y,float.Max(0.0f,float.Add(bounds.Size.Y,
+                float.Mul(float.Sub(parent.Size.Y,previousParent.Size.Y),
+                    float.Sub(anchor.Max.Y,anchor.Min.Y)))));
+            float.Assign(bounds.Location.X,float.Add(bounds.Location.X,
+                float.Add(float.Sub(parent.Location.X,previousParent.Location.X),
+                    float.Mul(float.Sub(parent.Size.X,previousParent.Size.X),anchor.Min.X))));
+            float.Assign(bounds.Location.Y,float.Add(bounds.Location.Y,
+                float.Add(float.Sub(parent.Location.Y,previousParent.Location.Y),
+                    float.Mul(float.Sub(parent.Size.Y,previousParent.Size.Y),anchor.Min.Y))));
+        }
+    }
+}

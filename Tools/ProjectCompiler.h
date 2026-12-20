@@ -2,6 +2,7 @@
 #include "VEReflect/Support.h"
 #include "../Source/VoidScript/Core/Project/Settings.h"
 #include "../Source/VoidScript/Core/Graph/CppGenerator.h"
+#include "../Source/VoidScript/Core/Text/SourceImports.h"
 
 namespace ProjectCompiler
 {
@@ -18,14 +19,33 @@ inline int Run(const char* projectPath,bool full,bool nativeModule=false)
         Array<Text> files;
         if(auto* folders=project.Find("SourceFolders"))for(const auto& folder:folders->Strings)
         {
-            Text directory=resolve(folder);if(!Directory(directory))throw Text("Source folder does not exist: ")+directory;
+            Text directory=resolve(folder);if(!Directory(directory))continue;
             Array<Text> found;Files(directory,found,true);for(const auto& file:found)if(Ends(file,".VoidScript")||Ends(file,".voidscript"))AddUnique(files,file);
         }
         if(!files.Count())throw Text("VoidProjectInfo.SourceFolders contains no VoidScript sources");
         for(size_t n=1;n<files.Count();++n)for(size_t m=n;m&&strcmp(files[m].CStr(),files[m-1].CStr())<0;--m){auto value=files[m];files[m]=files[m-1];files[m-1]=value;}
-        Text source;for(const auto& file:files){source.Append("\n// Project source: "+file+"\n");source.Append(Read(file));source.Append("\n");}
-        Source parsed;parsed.Parshe(source);if(parsed.HasErrors())throw Text("Project source has parse errors");
-        auto module=NodeLowerer::LowerModule(parsed);if(!module.Success)throw module.Error;
+        struct Imports { Array<Text> Folders;Text Root; } imports;imports.Root=root;
+        if(auto* folders=project.Find("SourceFolders"))for(const auto& folder:folders->Strings)imports.Folders.Add(resolve(folder));
+        SourceImports::Host host;host.Context=&imports;
+        host.Resolve=[](void* context,const Text& from,const Text& requested,Text& resolved)->bool
+        {
+            const auto& config=*static_cast<Imports*>(context);Text nearby=Absolute(requested,Parent(from));
+            if(Exists(nearby)){resolved=nearby;return true;}
+            for(const auto& folder:config.Folders){Text candidate=Absolute(requested,folder);if(Exists(candidate)){resolved=candidate;return true;}}
+            Text candidate=Absolute(requested,config.Root);if(Exists(candidate)){resolved=candidate;return true;}return false;
+        };
+        host.Read=[](void*,const Text& path,Text& text)->bool{try{text=Read(path);return true;}catch(const Text&){return false;}};
+        Source parsed;Array<Text> loaded;
+        for(const auto& file:files)
+        {
+            bool seen=false;for(const auto& previous:loaded)if(Normal(previous).Equals(Normal(file))){seen=true;break;}if(seen)continue;
+            Source unit;SourceImports::Array<Text> imported;
+            if(!SourceImports::Load(Read(file),file,host,unit,imported,error,&loaded))throw error;
+            for(const auto& included:imported)AddUnique(loaded,included);
+            for(const auto& anchor:unit.Anchors)parsed.Anchors.Add(anchor);
+        }
+        auto module=NodeLowerer::LowerModule(parsed,true,nullptr,project.Find("Info")->Number==1);if(!module.Success)throw module.Error;
+        if(project.Find("Info")->Number==1&&module.ProgramEntryOwner.IsEmpty())throw Text("Executable project requires one [ProgramEnttry] global library with main(out int errorcode).");
         CppGenerator::Options options;options.FullyOptimize=full;options.EmitNativeModule=nativeModule;auto* info=project.Find("Info");options.EmitProgramMain=info&&info->Number==1;
         auto generated=CppGenerator::Generate(module,parsed,options);if(!generated.Success)throw generated.Error;
         Text cpp,rsp;

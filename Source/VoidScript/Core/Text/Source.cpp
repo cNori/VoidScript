@@ -1,5 +1,6 @@
 #include "Source.h"
 #include "TypeFormatParser.h"
+#include "../Runtime/CompositeInitializer.h"
 #include "../Graph/Names.h"
 #include "../Graph/Containers.h"
 #include "../../Diagnostic.h"
@@ -18,6 +19,64 @@ class Source::Parser
     size_t _length = 0;
     bool _errors = false;
 
+    // `local` declares the field scope once; subsequent fields belong in that block.
+    void ValidateLocalScopes(size_t first,size_t end)
+    {
+        bool declared=false;
+        for(size_t member=first;member<end;)
+        {
+            member=Skip(member);if(member>=end)break;
+            const size_t open=Skip(member+1);
+            if(Is(member,"local")&&Symbol(open,'{'))
+            {
+                if(declared)Report("Local field scope is already defined; put all local fields in a single local block in this scope.",member);
+                declared=true;member=_matches[open]+1;
+            }
+            else if(Symbol(member,'{'))
+            {const size_t close=_matches[member];ValidateLocalScopes(member+1,close);member=close+1;}
+            else if(Symbol(member,'(')||Symbol(member,'['))member=_matches[member]+1;
+            else ++member;
+        }
+    }
+    void ValidateHighLevelBody(size_t first,size_t end)
+    {
+        const auto previous=[&](size_t n)->size_t {while(n>first){--n;if(!_tokens[n].IsTrivia())return n;}return None;};
+        for(size_t member=first;member<end;)
+        {
+            member=Skip(member);if(member>=end)break;
+            const size_t next=Skip(member+1);
+            if(Is(member,"local")&&Symbol(next,'{')) {member=_matches[next]+1;continue;}
+            if(Is(member,"blueprint"))
+            {size_t keyword=member,finish=0;IContainer::ContainerKind kind;if(FindDeclaration(member,keyword,finish,kind)){member=finish;continue;}}
+            if(Symbol(member,'['))
+            {
+                const size_t before=previous(member);
+                if(before==None||Symbol(before,'{')||Symbol(before,';')||Symbol(before,'(')||Symbol(before,',')||Symbol(before,':'))
+                {member=_matches[member]+1;continue;}
+            }
+            if(Symbol(member,'<'))
+            {
+                const size_t finish=AngleEnd(member),after=finish==None?None:Skip(finish);
+                if(finish!=None&&finish<=end&&(Symbol(after,'(')||Symbol(after,'.'))){member=finish;continue;}
+                Report("Operators are not supported in high-level code. Use explicit nodes.",member);
+            }
+            else if(Symbol(member,'>')||Is(member,"&")||Is(member,"?"))Report("Operators are not supported in high-level code. Use explicit nodes.",member);
+            else if(Symbol(member,'='))
+            {
+                const size_t name=previous(member),keyword=name==None?None:previous(name);
+                if(name==None||keyword==None||_tokens[name].kind!=Token::Identifier||!Is(keyword,"node"))
+                    Report("Assignment statements are not supported. Use an Assign node; '=' only initializes declarations.",member);
+            }
+            else if(Is(member,"+")||Is(member,"-")||Is(member,"*")||Is(member,"/")||Is(member,"%")||Is(member,"!")||Is(member,"~")||Is(member,"|")||Is(member,"^"))
+            {
+                const size_t before=previous(member);
+                const bool signedLiteral=(Is(member,"+")||Is(member,"-"))&&next<end&&_tokens[next].kind==Token::Number&&
+                    (before==None||Symbol(before,'(')||Symbol(before,',')||Symbol(before,'[')||Symbol(before,'{')||Symbol(before,'='));
+                if(!signedLiteral)Report("Operators are not supported in high-level code. Use explicit nodes.",member);
+            }
+            ++member;
+        }
+    }
     void Report(const char* message, size_t token, bool warning = false)
     {
         if (!warning) _errors = true;
@@ -186,11 +245,18 @@ class Source::Parser
         else return false;
         return true;
     }
+    bool InlineAccess(size_t index)
+    {
+        VariableDeclaration::Access access;
+        if(!AccessAt(index,access))return false;
+        Report("Access modifiers are sections, not declaration prefixes. Use 'public:', 'private:', 'protected:' or 'internal:' inside a container; file-level declarations have no access prefix.",index);
+        return true;
+    }
     bool FindDeclaration(size_t start, size_t& keyword, size_t& next, IContainer::ContainerKind& kind)
     {
         keyword = Skip(start);
         while (Symbol(keyword, '[')) keyword = Skip(_matches[keyword] + 1);
-        while (IsModifier(keyword)) keyword = Skip(keyword + 1);
+        while (IsModifier(keyword)) { if(InlineAccess(keyword))return false; keyword = Skip(keyword + 1); }
         if (!DeclarationKind(keyword, kind))
         {
             Report("Expected a graph, struct, blueprint, interface, enum, library or node declaration.", keyword);
@@ -215,6 +281,8 @@ class Source::Parser
             }
             cursor = Skip(_matches[cursor] + 1);
         }
+        if(!function&&Symbol(cursor,':')&&Is(Skip(cursor+1),"const"))
+        {TypeInfo extension;VEUtils::String error;size_t after=cursor;if(!TypeFormatParser::Prefix(_tokens,Skip(cursor+1),extension,after,error)){Report(error.CStr(),cursor);return false;}cursor=after;}
         while (cursor < _tokens.Count())
         {
             if (Symbol(cursor, '{'))
@@ -409,7 +477,8 @@ class Source::Parser
         VEUtils::Array<Token> tokens=field.TypeTokens;
         for(const auto& token:field.ArrayShape)tokens.Add(token);
         TypeFormat::Text error;
-        if(TypeFormatParser::Parse(tokens,field.DeclaredType,error))return true;
+        if(TypeFormatParser::Parse(tokens,field.DeclaredType,error))
+        {if(field.DeclaredType.IsLiteralType&&!field.DeclaredType.IsArray())field.IsConst=true;if(!field.Default||CompositeInitializer::Infer(field.DeclaredType,field.Default.Get(),error))return true;}
         size_t location=0;
         if(tokens.Count())for(size_t n=0;n<_tokens.Count();++n)
             if(_tokens[n].line==tokens[0].line && _tokens[n].col==tokens[0].col){location=n;break;}
@@ -430,16 +499,12 @@ class Source::Parser
     }
 
     bool ReadField(size_t first, size_t end, VariableDeclaration& field,
-        const VEUtils::Array<Token>* inherited = nullptr)
+        const VEUtils::Array<Token>* inherited = nullptr,bool requireFlow=true)
     {
         end = TrimEnd(first, end);
         size_t cursor = ReadPrefix(first, end, field.Attributes, &field.DocumentationComments);
         if (cursor >= end) return false;
-        if (AccessAt(cursor, field.Accessibility))
-        {
-            field.HasExplicitAccessibility = true;
-            cursor = Skip(cursor + 1);
-        }
+        if (InlineAccess(cursor)) return false;
         if (field.Type == VariableDeclaration::Kind::EnumValue)
         {
             if (_tokens[cursor].kind != Token::Identifier)
@@ -454,7 +519,7 @@ class Source::Parser
         }
         else
         {
-            if (field.Type == VariableDeclaration::Kind::Parameter && !Is(cursor, "in") && !Is(cursor, "out"))
+            if (requireFlow && field.Type == VariableDeclaration::Kind::Parameter && !Is(cursor, "in") && !Is(cursor, "out"))
             {
                 Report("Node parameters must begin with 'in' or 'out'.", cursor);
                 return false;
@@ -469,9 +534,9 @@ class Source::Parser
                 field.IsConst = true;
                 cursor = Skip(cursor + 1);
             }
-            if (cursor >= end || _tokens[cursor].kind != Token::Identifier) return false;
+            if (cursor >= end || (_tokens[cursor].kind != Token::Identifier && !Symbol(cursor,'{'))) return false;
             const size_t typeFirst = cursor;
-            cursor = Skip(cursor + 1);
+            cursor = Symbol(cursor,'{') ? Skip(_matches[cursor]+1) : Skip(cursor + 1);
             while (cursor < end && Symbol(cursor, '.'))
             {
                 cursor = Skip(cursor + 1);
@@ -525,14 +590,14 @@ class Source::Parser
 
     void AddField(IContainer& container, VEUtils::Array<Placement>& placements, size_t first, size_t end,
         size_t sourceEnd, VariableDeclaration::Kind kind, VariableDeclaration::Access access,
-        const VEUtils::Array<Token>* inherited = nullptr)
+        const VEUtils::Array<Token>* inherited = nullptr,bool requireFlow=true)
     {
         auto anchor = MakeAnchor<VariableDeclaration>();
         auto* field = static_cast<VariableDeclaration*>(anchor.Get());
         field->Type = kind;
         field->Accessibility = access;
         field->Ordinal = container.Fields.Count();
-        if (!ReadField(first, end, *field, inherited))
+        if (!ReadField(first, end, *field, inherited,requireFlow))
         {
             if(!_errors)Report("Expected a field declaration: type format, name, optional default value.",Skip(first));
             return;
@@ -647,7 +712,15 @@ class Source::Parser
         return true;
     }
 
-    void ReadParameters(IContainer& container, VEUtils::Array<Placement>& placements, size_t open)
+    struct ParameterRules
+    {
+        bool RequireFlow=true;
+        bool AllowDefaults=true;
+        bool AllowFlow=true;
+        bool AllowReferences=true;
+        bool AllowExec=true;
+    };
+    void ReadParameters(IContainer& container, VEUtils::Array<Placement>& placements, size_t open,const ParameterRules* rules=nullptr)
     {
         const size_t close = _matches[open];
         size_t first = open + 1;
@@ -662,10 +735,52 @@ class Source::Parser
             }
             const size_t before = container.Fields.Count();
             AddField(container, placements, first, end, end < close ? end + 1 : end,
-                VariableDeclaration::Kind::Parameter, VariableDeclaration::Access::Default);
-            if (container.Fields.Count() == before) Report("Invalid node parameter declaration.", first);
+                VariableDeclaration::Kind::Parameter, VariableDeclaration::Access::Default,nullptr,rules?rules->RequireFlow:true);
+            if (container.Fields.Count() == before) Report("Invalid parameter declaration.", first);
+            else if(rules)
+            {
+                const auto* field=container.GetField(before);
+                if(!rules->AllowDefaults&&field->HasDefault)Report("Defaults are not allowed in this parameter list.",first);
+                if(!rules->AllowFlow&&field->Flow!=VariableDeclaration::Direction::None)Report("in/out is not allowed in this parameter list.",first);
+                if(!rules->AllowReferences&&field->IsReference)Report("References are not allowed in this parameter list.",first);
+                if(!rules->AllowExec&&field->DeclaredType.Name.Equals(VEUtils::String("exec")))Report("Exec is not allowed in this parameter list.",first);
+            }
             first = end < close ? end + 1 : close;
         }
+    }
+
+
+    bool ReadTag(TagDeclaration& tag)
+    {
+        size_t cursor=Skip(0);
+        if(!Symbol(cursor,'#')||!Is(Skip(cursor+1),"tag")){Report("Expected #tag declaration.",cursor);return false;}
+        cursor=Skip(Skip(cursor+1)+1);
+        if(!Symbol(cursor,'[')){Report("Expected allowed targets after #tag.",cursor);return false;}
+        const size_t close=_matches[cursor];tag.AllowedTargets.Clear();
+        cursor=Skip(cursor+1);
+        while(cursor<close)
+        {
+            if(_tokens[cursor].kind!=Token::Identifier){Report("Expected an attribute target name.",cursor);return false;}
+            const auto target=_tokens[cursor].text;
+            for(const auto& old:tag.AllowedTargets)if(old.Equals(target)){Report("Duplicate attribute target.",cursor);return false;}
+            tag.AllowedTargets.Add(target);cursor=Skip(cursor+1);
+            if(cursor==close)break;
+            if(!Symbol(cursor,',')){Report("Expected ',' between attribute targets.",cursor);return false;}
+            cursor=Skip(cursor+1);
+        }
+        if(!tag.AllowedTargets.Count()){Report("A tag must allow at least one target.",cursor);return false;}
+        cursor=Skip(close+1);
+        if(cursor>=_tokens.Count()||_tokens[cursor].kind!=Token::Identifier){Report("Expected an attribute name after allowed targets.",cursor);return false;}
+        tag.Name=_tokens[cursor].text;cursor=Skip(cursor+1);
+        if(!Symbol(cursor,'(')){Report("Expected a tag parameter list.",cursor);return false;}
+        tag.Fields.Clear();tag.Members.Clear();tag.Declarations.Clear();tag.Properties.Clear();
+        ParameterRules rules;rules.RequireFlow=false;rules.AllowDefaults=false;rules.AllowFlow=false;rules.AllowReferences=false;rules.AllowExec=false;
+        VEUtils::Array<Placement> placements;ReadParameters(tag,placements,cursor,&rules);
+        for(size_t n=0;n<tag.Fields.Count();++n)for(size_t earlier=0;earlier<n;++earlier)
+            if(tag.GetField(earlier)->Name.Equals(tag.GetField(n)->Name))Report("Duplicate tag parameter name.",cursor);
+        cursor=Skip(_matches[cursor]+1);if(Symbol(cursor,';'))cursor=Skip(cursor+1);
+        if(cursor<_tokens.Count()&&_tokens[cursor].kind!=Token::EndOfFile)Report("Tags have no body or execution modifiers.",cursor);
+        ApplyPlacements(tag,placements,0,_length);return !_errors;
     }
 
     static Anchor NewContainer(IContainer::ContainerKind kind)
@@ -688,7 +803,7 @@ class Source::Parser
     }
 
     void ReadMembers(IContainer& container, VEUtils::Array<Placement>& placements, size_t first, size_t end,
-        VariableDeclaration::Kind fieldKind, const VEUtils::Array<Token>* inherited = nullptr)
+        VariableDeclaration::Kind fieldKind, const VEUtils::Array<Token>* inherited = nullptr, size_t unionGroup = 0)
     {
         auto access = VariableDeclaration::Access::Default;
         size_t cursor = first;
@@ -706,7 +821,19 @@ class Source::Parser
             }
             size_t keyword = significant;
             while (Symbol(keyword, '[')) keyword = Skip(_matches[keyword] + 1);
-            while (IsModifier(keyword)) keyword = Skip(keyword + 1);
+            while (IsModifier(keyword)) { if(InlineAccess(keyword))return; keyword = Skip(keyword + 1); }
+            if(Is(keyword,"union"))
+            {
+                auto* structure=dynamic_cast<StructDeclaration*>(&container);
+                const size_t body=Skip(keyword+1);
+                if(!structure||fieldKind!=VariableDeclaration::Kind::Field||unionGroup||!Symbol(body,'{')){Report("Use an anonymous union { fields } block inside a struct.",keyword);return;}
+                const size_t close=_matches[body],before=container.Fields.Count(),group=before+1;
+                structure->IsUnion=true;
+                ReadMembers(container,placements,body+1,close,fieldKind,inherited,group);
+                if(container.Fields.Count()==before)Report("An anonymous union requires at least one field.",keyword);
+                for(size_t n=before;n<container.Fields.Count();++n)if(container.GetField(n)->Accessibility==VariableDeclaration::Access::Default)container.GetField(n)->Accessibility=access;
+                cursor=Skip(close+1);if(Symbol(cursor,';'))++cursor;continue;
+            }
             IContainer::ContainerKind childKind;
             if (fieldKind != VariableDeclaration::Kind::EnumValue && fieldKind != VariableDeclaration::Kind::Local && DeclarationKind(keyword, childKind))
             {
@@ -771,7 +898,7 @@ class Source::Parser
             {
                 size_t next = 0;
                 if (ReadProperty(container, placements, start, keyword, end, access, next))
-                { cursor = next; continue; }
+                { if(unionGroup)Report("Union blocks contain fields only; implemented properties belong on graphs or blueprints.",keyword);cursor = next; continue; }
             }
             size_t finish = significant;
             const char separator = fieldKind == VariableDeclaration::Kind::EnumValue ? ',' : ';';
@@ -783,8 +910,7 @@ class Source::Parser
             if (fieldKind != VariableDeclaration::Kind::EnumValue && finish == end)
             {
                 if (container.GetKind() == IContainer::ContainerKind::Interface) Report("Expected an event or property signature in interface.", significant);
-                else if (container.GetKind() == IContainer::ContainerKind::Struct || container.GetKind() == IContainer::ContainerKind::Library)
-                    Report("Expected a field declaration ending in ';'.", significant);
+                else Report("Expected a field declaration ending in ';'.", significant);
                 return;
             }
             const size_t next = finish < end ? finish + 1 : finish;
@@ -792,10 +918,10 @@ class Source::Parser
             {
                 const size_t before = container.Fields.Count();
                 AddField(container, placements, start, finish, next, fieldKind, access, inherited);
+                for(size_t n=before;n<container.Fields.Count();++n){auto* field=container.GetField(n);field->UnionGroup=unionGroup;if(unionGroup&&(field->HasDefault||field->IsReference||field->IsConst))Report("Union fields cannot have defaults, const or reference storage.",significant);}
                 if (fieldKind == VariableDeclaration::Kind::EnumValue && container.Fields.Count() == before)
                     Report("Invalid enum value declaration.", start);
-                else if (container.Fields.Count() == before &&
-                    (container.GetKind() == IContainer::ContainerKind::Struct || container.GetKind() == IContainer::ContainerKind::Library))
+                else if (container.Fields.Count() == before)
                     Report("Invalid field declaration.", start);
             }
             else Report("Interfaces cannot contain stored variables; declare a property or event signature instead.", significant);
@@ -822,10 +948,13 @@ class Source::Parser
             while(cursor<finish-1)
             {
                 IContainer::TemplateParameter parameter;
-                if(Is(cursor,"const")){parameter.IsType=false;cursor=Skip(cursor+1);}
+                if(Is(cursor,"const")){parameter.IsType=false;parameter.IsConst=true;cursor=Skip(cursor+1);}
                 if(cursor>=finish || _tokens[cursor].kind!=Token::Identifier){Report("Expected template parameter type.",cursor);return;}
                 const size_t parameterStart=cursor,look=Skip(cursor+1);
-                const bool shorthand=kind==IContainer::ContainerKind::Blueprint && (Symbol(look,',')||Symbol(look,'>')||Symbol(look,'.'));
+                const bool ellipsis=Symbol(look,'.')&&Symbol(Skip(look+1),'.')&&Symbol(Skip(Skip(look+1)+1),'.');
+                const size_t packName=ellipsis?Skip(Skip(Skip(look+1)+1)+1):None;
+                const bool explicitPack=packName<_tokens.Count()&&_tokens[packName].kind==Token::Identifier;
+                const bool shorthand=kind==IContainer::ContainerKind::Blueprint && !explicitPack && (Symbol(look,',')||Symbol(look,'>')||ellipsis);
                 if(shorthand)
                 {
                     parameter.Type=TypeInfo::FromName("Wildcard");parameter.Name=_tokens[cursor].text;cursor=look;
@@ -835,10 +964,20 @@ class Source::Parser
                     if(parameter.IsPack&&!Symbol(cursor,'>')){Report("A blueprint type pack must be final.",cursor);return;}
                     if(Symbol(cursor,'>'))break;if(!Symbol(cursor,',')){Report("Expected ',' or '>' after blueprint parameter.",cursor);return;}cursor=Skip(cursor+1);continue;
                 }
-                parameter.Type=TypeInfo::FromName(_tokens[cursor].text.CStr());
-                if(parameter.IsType && !parameter.Type.IsWildcard() && !parameter.Type.IsGenericCategory()){Report("Type template parameters use Wildcard or a type category.",cursor);return;}
-                if(!parameter.IsType && !parameter.Type.IsInteger()){Report("Value template parameters require an integer type.",cursor);return;}
+                const size_t restrictionStart=cursor;
                 cursor=Skip(cursor+1);
+                while(Symbol(cursor,'.') && !Symbol(Skip(cursor+1),'.'))
+                {
+                    cursor=Skip(cursor+1);if(cursor>=finish||_tokens[cursor].kind!=Token::Identifier){Report("Expected a qualified template restriction.",cursor);return;}
+                    cursor=Skip(cursor+1);
+                }
+                if(Symbol(cursor,'<')){const size_t end=AngleEnd(cursor);if(end==None){Report("Unclosed template restriction.",cursor);return;}cursor=Skip(end);}
+                while(Symbol(cursor,'[')){if(_matches[cursor]==None){Report("Unclosed template array restriction.",cursor);return;}cursor=Skip(_matches[cursor]+1);}
+                VEUtils::Array<Token> restrictionTokens;for(size_t n=restrictionStart;n<cursor;++n)restrictionTokens.Add(_tokens[n]);
+                VEUtils::String restrictionError;
+                if(!TypeFormatParser::Parse(restrictionTokens,parameter.Type,restrictionError,true)){Report("Invalid template restriction.",restrictionStart);return;}
+                if(parameter.Type.IsArray())parameter.IsType=true;
+                if(!parameter.IsType && !parameter.Type.IsInteger()){Report("Value template parameters require an integer type.",restrictionStart);return;}
                 if(Symbol(cursor,'.') && Symbol(Skip(cursor+1),'.') && Symbol(Skip(Skip(cursor+1)+1),'.'))
                 {
                     if(kind!=IContainer::ContainerKind::Blueprint || !parameter.IsType){Report("Type packs are supported only in blueprint parameters.",cursor);return;}
@@ -862,6 +1001,8 @@ class Source::Parser
             cursor = Skip(_matches[cursor] + 1);
         }
         const size_t headerType = cursor;
+        if(!function&&Symbol(cursor,':')&&Is(Skip(cursor+1),"const"))
+        {TypeInfo extension;VEUtils::String error;size_t after=cursor;if(!TypeFormatParser::Prefix(_tokens,Skip(cursor+1),extension,after,error)){Report(error.CStr(),cursor);return;}container.CompilerLiteralExtension=extension;cursor=after;}
         while (cursor < _tokens.Count() && !Symbol(cursor, '{') && !Symbol(cursor, ';'))
         {
             if (function && Is(cursor, "pure")) static_cast<NodeDeclaration&>(container).IsPure = true;
@@ -893,6 +1034,8 @@ class Source::Parser
                 ReadMembers(container, placements, cursor + 1, close, VariableDeclaration::Kind::Field);
             else
             {
+                if(kind==K::Node||kind==K::Macro)ValidateHighLevelBody(cursor+1,close);
+                ValidateLocalScopes(cursor+1,close);
                 // Only explicit local blocks contain local declarations; node calls remain body source.
                 size_t member = cursor + 1;
                 while (member < close)
@@ -987,6 +1130,12 @@ public:
         for (const auto index : stack) Report("Unclosed source scope.", index);
     }
 
+    bool AttributeSectionOnly(AttributeSection& section)
+    {
+        const size_t first=Skip(0);if(_errors||!Symbol(first,'[')||!ReadSection(first,section))return false;
+        const size_t end=Skip(_matches[first]+1);return end>=_tokens.Count()||_tokens[end].kind==Token::EndOfFile;
+    }
+
     static LineArray TokenizeLines(const VEUtils::String& source)
     {
         LineArray lines;
@@ -1038,6 +1187,7 @@ public:
 
     bool ParseHeader(IContainer& container)
     {
+        if(auto* tag=dynamic_cast<TagDeclaration*>(&container))return ReadTag(*tag);
         container.Name.Clear();
         container.Attributes.Clear();
         container.DocumentationComments.Clear();
@@ -1075,7 +1225,12 @@ public:
         }
         while (IsModifier(cursor))
         {
-            if (AccessAt(cursor, container.Accessibility)) container.HasExplicitAccessibility = true;
+            if (AccessAt(cursor, container.Accessibility))
+            {
+                const auto* accessor=dynamic_cast<const NodeDeclaration*>(&container);
+                if(!accessor || accessor->Accessor==NodeDeclaration::AccessorKind::None) {InlineAccess(cursor);return false;}
+                container.HasExplicitAccessibility=true;
+            }
             cursor = Skip(cursor + 1);
         }
         if (auto* node = dynamic_cast<NodeDeclaration*>(&container))
@@ -1100,6 +1255,8 @@ public:
                 if (!bodyless)
                 {
                     const size_t close = _matches[body];
+                    ValidateHighLevelBody(body+1,close);
+                    ValidateLocalScopes(body+1,close);
                     size_t member = body + 1;
                     while (member < close)
                     {
@@ -1130,6 +1287,7 @@ public:
             Report("Source declaration does not match its container type.", cursor);
             return false;
         }
+        if(auto* structure=dynamic_cast<StructDeclaration*>(&container))structure->IsUnion=false;
         cursor = Skip(cursor + 1);
         if (cursor >= _tokens.Count() || _tokens[cursor].kind != Token::Identifier)
         {
@@ -1141,9 +1299,10 @@ public:
         {
             structure->HasLiteralBase=false; structure->LiteralBase=TypeInfo{}; structure->BaseTypes.Clear();
             size_t base=Skip(cursor+1);
-            if (Symbol(base,':') && Is(Skip(base+1),"const"))
+            if(structure->IsUnion && Symbol(base,':')){Report("Unions cannot have extensions.",base);return false;}
+            if (Symbol(base,':') && (Is(Skip(base+1),"const")||(_tokens[Skip(base+1)].text.Length()>6&&_tokens[Skip(base+1)].text.Substring(0,6).Equals(VEUtils::String("const_")))))
             {
-                base=Skip(Skip(base+1)+1);
+                base=Skip(base+1);if(Is(base,"const"))base=Skip(base+1);
                 TypeInfo literal;
                 if (base>=_tokens.Count() || !TypeInfo::TryBuiltin(_tokens[base].text.CStr(),literal) ||
                     (!literal.IsCoreValue() && literal.Type!=TypeInfo::Kind::Boolean))
@@ -1187,16 +1346,22 @@ public:
             }
         }
         if (!_errors) ReadFields(container);
+
         if (const auto* structure=dynamic_cast<const StructDeclaration*>(&container))
             if (structure->HasLiteralBase && structure->Fields.Count())
                 Report("Literal-backed structs alias compiler storage; additional instance fields are not allowed.",cursor);
+        if(const auto* structure=dynamic_cast<const StructDeclaration*>(&container))if(structure->IsUnion&&structure->BaseTypes.Count())Report("Structs with union storage cannot have extensions yet.",cursor);
         if (auto* node = dynamic_cast<NodeDeclaration*>(&container))
             if ((node->Type == NodeDeclaration::Assembly || node->Type == NodeDeclaration::Macro) && !node->HasValidExecutionPins())
-                Report("ASM/macro declarations with explicit exec pins require at least one 'in exec' and one 'out exec'; default execute/then pins are not added to an explicit signature.", cursor);
+            {
+                if(node->Type==NodeDeclaration::Macro&&!node->GetExecPinCount(VariableDeclaration::Direction::In)&&!node->GetExecPinCount(VariableDeclaration::Direction::Out))
+                    Report("Non-pure macros require explicit input and output exec pins; macros never receive implicit exec/then pins.",cursor);
+                else Report("ASM/macro declarations with explicit exec pins require at least one 'in exec' and one 'out exec'; default execute/then pins are not added to an explicit signature.",cursor);
+            }
         return !_errors;
     }
 
-    bool ParseFile(VEUtils::Array<Anchor>& anchors, VEUtils::Array<AttributeSection>& globals)
+    bool ParseFile(VEUtils::Array<Anchor>& anchors, VEUtils::Array<AttributeSection>& globals, VEUtils::Array<Import>& imports,VEUtils::String& fileNamespace,VEUtils::Array<VEUtils::String>& fileUsings)
     {
         if (_errors)
         {
@@ -1205,6 +1370,17 @@ public:
         }
         size_t cursor = 0, consumed = 0;
         bool seenDeclaration = false;
+        VEUtils::String lexicalNamespace;
+        VEUtils::Array<VEUtils::String> lexicalUsings;
+        struct NamespaceFrame { VEUtils::String Name;VEUtils::Array<VEUtils::String> Usings;bool Seen=false; };
+        VEUtils::Array<NamespaceFrame> namespaces;
+        bool fileScopedNamespace=false,namespaceBlock=false;
+        const auto directiveName=[&](size_t& at,VEUtils::String& name)->bool
+        {
+            if(at>=_tokens.Count()||_tokens[at].kind!=Token::Identifier){Report("Expected a namespace path.",at);return false;}
+            name=_tokens[at].text;at=Skip(at+1);
+            while(Symbol(at,'.')){at=Skip(at+1);if(at>=_tokens.Count()||_tokens[at].kind!=Token::Identifier){Report("Expected a name after '.' in namespace path.",at);return false;}name.Append(".");name.Append(_tokens[at].text);at=Skip(at+1);}return true;
+        };
         while (cursor < _tokens.Count())
         {
             const size_t significant = Skip(cursor);
@@ -1213,6 +1389,81 @@ public:
                 for (size_t i = cursor; i < significant; ++i)
                     if (IsDoc(i)) Report("Documentation comment has no declaration to document.", i, true);
                 break;
+            }
+            if(Symbol(significant,'}'))
+            {
+                if(!namespaces.Count()){Report("Unexpected closing namespace brace.",significant);break;}
+                const size_t after=significant+1,end=EndOffset(after);AddText(anchors,consumed,end);consumed=end;cursor=after;
+                auto& frame=namespaces[namespaces.Count()-1];lexicalNamespace=frame.Name;lexicalUsings=frame.Usings;seenDeclaration=frame.Seen;namespaces.RemoveAt(namespaces.Count()-1);continue;
+            }
+            if(Is(significant,"namespace"))
+            {
+                size_t after=Skip(significant+1);VEUtils::String name;if(!directiveName(after,name))break;
+                if(Symbol(after,';'))
+                {
+                    if(fileScopedNamespace||namespaceBlock||namespaces.Count()||seenDeclaration){Report("A file-scoped namespace must precede declarations and cannot be combined with namespace blocks.",significant);break;}
+                    fileScopedNamespace=true;lexicalNamespace=name;fileNamespace=name;
+                }
+                else if(Symbol(after,'{'))
+                {
+                    if(fileScopedNamespace){Report("A file-scoped namespace cannot be combined with namespace blocks.",significant);break;}
+                    NamespaceFrame frame;frame.Name=lexicalNamespace;frame.Usings=lexicalUsings;frame.Seen=true;namespaces.Add(frame);
+                    lexicalNamespace=DeclarationNames::Join(lexicalNamespace,name);seenDeclaration=false;namespaceBlock=true;
+                }
+                else{Report("Expected ';' or '{' after namespace path.",after);break;}
+                ++after;const size_t end=EndOffset(after);AddText(anchors,consumed,end);consumed=end;cursor=after;continue;
+            }
+            if(Is(significant,"using"))
+            {
+                if(seenDeclaration){Report("Using directives must precede declarations in their namespace scope.",significant);break;}
+                size_t after=Skip(significant+1);VEUtils::String name;if(!directiveName(after,name))break;
+                if(!Symbol(after,';')){Report("Expected ';' after using namespace path.",after);break;}
+                bool duplicate=false;for(const auto& old:lexicalUsings)if(old.Equals(name))duplicate=true;if(!duplicate)lexicalUsings.Add(name);if(!namespaces.Count())fileUsings=lexicalUsings;
+                ++after;const size_t end=EndOffset(after);AddText(anchors,consumed,end);consumed=end;cursor=after;continue;
+            }
+            if (Symbol(significant, '#'))
+            {
+
+                if(Is(Skip(significant+1),"tag"))
+                {
+                    size_t open=Skip(Skip(significant+1)+1);
+                    if(!Symbol(open,'[')){Report("Expected allowed targets after #tag.",open);break;}
+                    const size_t name=Skip(_matches[open]+1),parameters=Skip(name+1);
+                    if(name>=_tokens.Count()||_tokens[name].kind!=Token::Identifier||!Symbol(parameters,'('))
+                    {Report("Expected #tag [targets] Name(parameters).",name);break;}
+                    size_t after=_matches[parameters]+1;
+                    const size_t terminator=Skip(after);if(Symbol(terminator,';'))after=terminator+1;
+                    while(after<_tokens.Count()&&_tokens[after].kind!=Token::NewLine&&_tokens[after].kind!=Token::EndOfFile)
+                    {if(!_tokens[after].IsTrivia()){Report("Tags have no body or trailing declaration text.",after);break;}++after;}
+                    if(_errors)break;
+                    if(after<_tokens.Count()&&_tokens[after].kind==Token::NewLine)++after;
+                    const size_t end=EndOffset(after);
+                    Anchor anchor=MakeAnchor<TagDeclaration>();anchor->SetLines(Slice(consumed,end));
+                    auto* tag=static_cast<TagDeclaration*>(anchor.Get());tag->HasLexicalNamespace=!lexicalNamespace.IsEmpty();tag->LexicalNamespace=lexicalNamespace;tag->LexicalUsings=lexicalUsings;
+                    tag->Parshe();_errors=_errors||tag->HasErrors();anchors.Add(anchor);
+                    consumed=end;cursor=after;seenDeclaration=true;continue;
+                }
+
+                size_t name=Skip(significant+1),literal=Skip(name+1);
+                if(name>=_tokens.Count()||!_tokens[name].text.Equals(VEUtils::String("include")))
+                {Report("Expected #include \"file.VoidScript\".",significant);break;}
+                if(literal>=_tokens.Count()||_tokens[literal].kind!=Token::String||_tokens[literal].text.Length()<2)
+                {Report("#include requires a quoted VoidScript file path.",name);break;}
+                Import import;const auto& value=_tokens[literal].text;
+                for(size_t n=1;n+1<value.Length();++n)
+                {
+                    if(value[n]=='\\'&&n+2<value.Length()&&(value[n+1]=='\\'||value[n+1]=='"'))++n;
+                    import.Path.Append(value.CStr()+n,1);
+                }
+                if(import.Path.IsEmpty()){Report("#include path cannot be empty.",literal);break;}
+                import.Line=_tokens[significant].line+1;import.Column=_tokens[significant].col+1;
+                size_t after=literal+1;
+                while(after<_tokens.Count()&&_tokens[after].kind!=Token::NewLine&&_tokens[after].kind!=Token::EndOfFile)
+                {if(!_tokens[after].IsTrivia()){Report("Unexpected text after #include path.",after);break;}++after;}
+                if(_errors)break;
+                if(after<_tokens.Count()&&_tokens[after].kind==Token::NewLine)++after;
+                const size_t end=EndOffset(after);
+                AddText(anchors,consumed,end);consumed=end;cursor=after;imports.Add(static_cast<Import&&>(import));continue;
             }
             const AttributeTarget target = Symbol(significant, '[') ? SectionTarget(significant) : AttributeTarget::Default;
             if (target == AttributeTarget::Assembly || target == AttributeTarget::Module)
@@ -1252,6 +1503,7 @@ public:
             const size_t end = EndOffset(next);
             anchor->SetLines(Slice(consumed, end));
             auto* container = static_cast<IContainer*>(anchor.Get());
+            container->HasLexicalNamespace=!lexicalNamespace.IsEmpty();container->LexicalNamespace=lexicalNamespace;container->LexicalUsings=lexicalUsings;
             container->Parshe();
             _errors = _errors || container->HasErrors();
             anchors.Add(static_cast<Anchor&&>(anchor));
@@ -1259,6 +1511,7 @@ public:
             cursor = next;
             consumed = end;
         }
+        if(namespaces.Count()&&!_errors)Report("Unclosed namespace block.",_tokens.Count()? _tokens.Count()-1:0);
         AddText(anchors, consumed, _length);
         return !_errors;
     }
@@ -1278,11 +1531,21 @@ void Source::Parshe(VEUtils::String source)
     Parser parser(lines);
     VEUtils::Array<Anchor> anchors;
     VEUtils::Array<AttributeSection> globals;
-    _hasErrors = !parser.ParseFile(anchors, globals);
+    VEUtils::Array<Import> imports;
+    FileNamespace.Clear();FileUsings.Clear();
+    _hasErrors = !parser.ParseFile(anchors, globals, imports,FileNamespace,FileUsings);
+    Imports=static_cast<VEUtils::Array<Import>&&>(imports);
     Anchors = static_cast<VEUtils::Array<Anchor>&&>(anchors);
     GlobalAttributes = static_cast<VEUtils::Array<AttributeSection>&&>(globals);
     for(const auto& anchor:Anchors) if(const auto* c=dynamic_cast<const IContainer*>(anchor.Get()))
     { VEUtils::String error; if(!DeclarationNames::Validate(*c,error)) { _hasErrors=true; Diagnostic::Write(error); } }
+}
+
+bool Source::ParsheAttributeSection(const VEUtils::String& text,AttributeSection& result,VEUtils::String& error)
+{
+    auto lines=Parser::TokenizeLines(text);Parser parser(lines);AttributeSection section;
+    if(!parser.AttributeSectionOnly(section)){error=VEUtils::String("Invalid attribute section.");return false;}
+    result=static_cast<AttributeSection&&>(section);return true;
 }
 
 bool Source::ParsheContainer(IContainer& container)

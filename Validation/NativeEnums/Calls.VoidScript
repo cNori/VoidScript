@@ -1,0 +1,41 @@
+library EnumChecks
+{
+    EnumFixture.MouseButton Button;
+    EnumFixture.MouseButton DefaultButton = EnumFixture.MouseButton.Left;
+
+    asm Initial()
+    {
+        move r0, 1;
+        store r0, Button;
+        ret;
+    }
+
+    asm Pass(in EnumFixture.MouseButton button, out EnumFixture.MouseButton value) pure
+    {
+        load r0, button;
+        store r0, value;
+        ret;
+    }
+
+    node Test(out bool result)
+    {
+        Initial();
+        node echoed = EnumFixture.Echo(Button);
+        node left = EnumFixture.IsLeft(echoed.value);
+        node literal = EnumFixture.IsLeft(EnumFixture.MouseButton.Alias);
+        node passed = Pass(EnumFixture.MouseButton.Left);
+        node inlineOkay = EnumFixture.IsLeft(passed.value);
+        node defaultOkay = EnumFixture.IsLeft(DefaultButton);
+        node small = EnumFixture.EchoSmall(EnumFixture.SignedSmall.Negative);
+        node smallOkay = EnumFixture.IsNegative(small.value);
+        node wide = EnumFixture.EchoWide(EnumFixture.Wide.Maximum);
+        node wideOkay = EnumFixture.IsMaximum(wide.value);
+        node plain = EnumFixture.EchoPlain(EnumFixture.Plain.PlainMinus);
+        node plainOkay = EnumFixture.IsPlain(plain.value);
+        EnumFixture.SetRight(Button);
+        node right = EnumFixture.Read(Button);
+        bool.Assign(result, bool.And(inlineOkay.value, bool.And(defaultOkay.value,
+            bool.And(smallOkay.value, bool.And(wideOkay.value, bool.And(plainOkay.value,
+            bool.And(literal.value, bool.And(left.value, right.value))))))));
+    }
+}

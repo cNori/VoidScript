@@ -1,0 +1,5 @@
+namespace A { #tag [graph] Flag(const bool Enabled)
+}
+namespace B { #tag [graph] Flag(const int Enabled)
+}
+namespace C { using A; using B; [Flag(true)] graph Test {} }

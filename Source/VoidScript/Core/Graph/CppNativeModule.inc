@@ -6,19 +6,21 @@
         const auto* record=Container(root);bool receiver=record&&record->Kind==IContainer::ContainerKind::Graph;
         Text type=receiver?RecordName(root):Text();
         output.Append("static void* ve_native_create(){try{");
+        if(!NativeGlobalInitializers.IsEmpty()){output.Append("static bool initialized=false;if(!initialized){");output.Append(NativeGlobalInitializers);output.Append("initialized=true;}\n");}
         if(receiver)
         {
             output.Append("auto* object=new "+type+"(vs_null_graph);vs_graph_storage.Prepare<typename "+type+"::"+PayloadName(*record)+">(object->__Object,"+type+"::GetTypeInfo(),"+GraphDestroy(root)+");VoidScriptRuntime::GraphObjectStorage::Make(object->__Object);return object;");
         }
         else output.Append("static int context;return &context;");
         output.Append("}catch(...){return nullptr;}}\nstatic void ve_native_release(void* context){");
+        if(NeedsCallbacks)output.Append("vs_callbacks.Close();");
         if(receiver)output.Append("delete static_cast<"+type+"*>(context);");else output.Append("(void)context;");
         output.Append("}\nstatic bool ve_native_can(const char* owner,const char* name,size_t count){if(!owner||!name)return false;\n");
         for(size_t n=0;n<Programs.Count();++n)
         {
             const auto& f=Programs[n];if(!Keep[n]||f.IsExternal||f.IsAsync||(f.ReceiverType.Length()&&(!receiver||!f.Owner.Equals(root))))continue;
             bool supported=f.Parameters.Count()==0;
-            if(f.Parameters.Count()==1){const auto& p=f.Parameters[0];auto kind=Resolve(p.Type).Type;supported=!p.Type.IsArray()&&!p.IsReference&&((!p.IsOutput&&kind==K::Float)||(p.IsOutput&&kind==K::SignedInt));}
+            if(f.Parameters.Count()==1){const auto& p=f.Parameters[0];auto kind=Resolve(p.Type).Type;supported=!p.Type.IsArray()&&!p.IsReference&&((!p.IsOutput&&(kind==K::Float||kind==K::MemoryAddress))||(p.IsOutput&&kind==K::SignedInt));}
             if(!supported)continue;
             output.Append("if(count=="+Number(f.Parameters.Count())+"&&VE_TypeInfo::Equal(owner,"+Quote(f.Owner)+")&&VE_TypeInfo::Equal(name,"+Quote(f.Name)+"))return true;\n");
         }
@@ -27,11 +29,11 @@
         {
             const auto& f=Programs[n];if(!Keep[n]||f.IsExternal||f.IsAsync||(f.ReceiverType.Length()&&(!receiver||!f.Owner.Equals(root))))continue;
             bool supported=f.Parameters.Count()==0;
-            if(f.Parameters.Count()==1){const auto& p=f.Parameters[0];auto kind=Resolve(p.Type).Type;supported=!p.Type.IsArray()&&!p.IsReference&&((!p.IsOutput&&kind==K::Float)||(p.IsOutput&&kind==K::SignedInt));}
+            if(f.Parameters.Count()==1){const auto& p=f.Parameters[0];auto kind=Resolve(p.Type).Type;supported=!p.Type.IsArray()&&!p.IsReference&&((!p.IsOutput&&(kind==K::Float||kind==K::MemoryAddress))||(p.IsOutput&&kind==K::SignedInt));}
             if(!supported)continue;
             output.Append("if(count=="+Number(f.Parameters.Count())+"&&VE_TypeInfo::Equal(owner,"+Quote(f.Owner)+")&&VE_TypeInfo::Equal(name,"+Quote(f.Name)+")){");
             if(f.ReceiverType.Length())output.Append("static_cast<"+type+"*>(context)->"+MemberNames[n]);else output.Append(Names[n]);
-            output.Append("(");if(f.Parameters.Count())output.Append(f.Parameters[0].IsOutput?"*static_cast<int32_t*>(args[0])":"*static_cast<float*>(args[0])");output.Append(");return true;}\n");
+            output.Append("(");if(f.Parameters.Count())output.Append(f.Parameters[0].IsOutput?"*static_cast<int32_t*>(args[0])":Resolve(f.Parameters[0].Type).Type==K::MemoryAddress?"*static_cast<void**>(args[0])":"*static_cast<float*>(args[0])");output.Append(");return true;}\n");
         }
         output.Append("return false;}catch(...){return false;}}\nstatic size_t ve_native_state_count(void*){return ");
         size_t globals=0;for(const auto& data:Module.Containers)if(data.Kind==IContainer::ContainerKind::Library&&NativeName(data.Declaration).IsEmpty())globals+=data.Fields.Count();

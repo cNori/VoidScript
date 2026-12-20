@@ -1,0 +1,1 @@
+#error Generated files must never be scanned

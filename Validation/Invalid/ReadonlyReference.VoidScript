@@ -1,0 +1,2 @@
+// Reject: a mutable reference cannot bind to a literal.
+library BadReference { node Run() { bool.Assign(true, false); } }

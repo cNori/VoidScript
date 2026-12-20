@@ -1,0 +1,11 @@
+// Data-only UI record. Child ID zero is unset; runtime ownership and routing are not implemented.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct Margin
+{
+    float Left = 0.0f;
+    float Top = 0.0f;
+    float Right = 0.0f;
+    float Bottom = 0.0f;
+}

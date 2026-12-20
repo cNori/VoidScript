@@ -1,0 +1,10 @@
+// Single-content slot data.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct ContentSlotData
+{
+    UI.Margin Padding;
+    UI.HorizontalAlignment HorizontalAlignment;
+    UI.VerticalAlignment VerticalAlignment;
+}

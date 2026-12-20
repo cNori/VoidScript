@@ -5,6 +5,23 @@
 struct ProgramEntry
 {
     using Text=AssemblyProgram::Text;
+    struct Entry { const IContainer* Declaration=nullptr; Text Name; };
+    static VEUtils::Array<Entry> Collect(const Source& source)
+    {
+        VEUtils::Array<Entry> entries;
+        const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void
+        {
+            const auto* container=dynamic_cast<const IContainer*>(anchor.Get());if(!container)return;
+            const auto qualified=DeclarationNames::Qualify(*container,prefix);
+            bool marked=false;
+            for(const auto& section:container->Attributes)for(const auto& attribute:section.Attributes)
+                if(attribute.Name.Equals(Text("ProgramEnttry")))marked=true;
+            if(marked){Entry entry;entry.Declaration=container;entry.Name=qualified;entries.Add(entry);}
+            for(const auto& child:container->Declarations)self(self,child,qualified);
+        };
+        for(const auto& anchor:source.Anchors)visit(visit,anchor,Text());
+        return entries;
+    }
     static bool IsStatusMain(const AssemblyProgram& function)
     {
         if (!function.Name.Equals(Text("main")) || function.Parameters.Count()!=1) return false;
@@ -13,9 +30,9 @@ struct ProgramEntry
     }
     // Attribute spelling is part of the source contract. Discover one program
     // entry without rewriting source or making every library main an entry.
-    static bool Find(const Source& source,Text& owner,Text& error)
+    static bool Find(const Source& source,Text& owner,Text& error,const IContainer** invalid=nullptr)
     {
-        owner.Clear();
+        owner.Clear();if(invalid)*invalid=nullptr;
         const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->bool
         {
             const auto* container=dynamic_cast<const IContainer*>(anchor.Get()); if (!container) return true;
@@ -25,10 +42,16 @@ struct ProgramEntry
                 if(attribute.Name.Equals(Text("ProgramEnttry"))) marked=true;
             if(marked)
             {
+                if(invalid)*invalid=container;
                 const auto* library=dynamic_cast<const LibraryDeclaration*>(container);
                 if(!library || !library->IsGlobal)
                 { error=Text("[ProgramEnttry] requires a library declared ': global'."); return false; }
-                if(owner.Length()) { error=Text("Only one [ProgramEnttry] library is allowed per program."); return false; }
+                if(owner.Length())
+                {
+                    error=Text("Multiple [ProgramEnttry] libraries: '");error.Append(owner);error.Append("' and '");error.Append(qualified);
+                    error.Append("'. Compile one program entry at a time; exclude other executable scripts from SourceFolders.");
+                    return false;
+                }
                 const NodeDeclaration* main=nullptr;
                 for(const auto& declaration:library->Declarations)
                     if(const auto* node=dynamic_cast<const NodeDeclaration*>(declaration.Get()))
@@ -59,6 +82,7 @@ struct ProgramEntry
             return true;
         };
         for(const auto& anchor:source.Anchors) if(!visit(visit,anchor,Text()))return false;
+        if(invalid)*invalid=nullptr;
         return true;
     }
 };

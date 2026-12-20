@@ -44,19 +44,12 @@
                         if(!known)calls.Add(BaseCall{originalName,hidden});
                         bool overridden=false;for(const auto& child:owner.Declarations)if(const auto* local=dynamic_cast<const NodeDeclaration*>(child.Get()))if(local->Name.Equals(originalName))overridden=true;
                         if(!overridden){members.Append("\npublic:\n");method->AppendTo(members);}
+                        if(blueprint->CompilerLiteralExtension.IsArray()&&originalName.Equals(Text("Make")))_literalBindings.Add(LiteralBinding{DeclarationNames::Qualified(&_source,owner),hidden,Text("base")});
                         method->Name=hidden;method->Build();members.Append("\nprivate:\n[BaseImplementation]\n");method->AppendTo(members);
                     }
                     // A generator's native base remains an ordinary native graph
                     // declaration, with its normal C++ class identity.
-                    replacement.Clear();const auto header=Tokenizer::Tokenize(blueprint->Generate());bool inBases=false;int brackets=0,angles=0;
-                    for(const auto& token:header)
-                    {
-                        if(Is(token,"["))++brackets;else if(Is(token,"]"))--brackets;if(brackets)continue;
-                        if(Is(token,"<"))++angles;else if(Is(token,">"))--angles;
-                        if(!angles&&Is(token,"{"))break;
-                        if(!angles&&Is(token,":")){inBases=true;continue;}
-                        if(inBases&&token.kind!=Tokenizer::Token::EndOfFile)replacement.Append(token.text);
-                    }
+                    replacement=alias.Bases;
                 }
                 else if(_error.Length())return false;
                 if(replacement.Length()){if(bases.Length())bases.Append(", ");bases.Append(replacement);}

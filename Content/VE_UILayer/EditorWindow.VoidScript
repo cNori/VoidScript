@@ -40,7 +40,6 @@ public:
         base.Destroy();
     }
 }
-[ProgramEnttry]
 library DockUIProgram : global
 {
     EditorWindow window;

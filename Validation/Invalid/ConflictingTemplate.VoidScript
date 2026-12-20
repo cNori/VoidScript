@@ -1,0 +1,3 @@
+// Reject: one synthetic T cannot capture two different concrete types.
+graph SameType<T First,T Second> { }
+library BadCapture { SameType<int,float> Value; }

@@ -1,0 +1,23 @@
+// Inline UI state and API skeleton.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+blueprint Visual
+{
+    float Opacity = 1.0f;
+    FlaxEngine.Float2 Translation;
+    FlaxEngine.Float2 Pivot;
+    float ScaleX = 1.0f;
+    float ScaleY = 1.0f;
+    float Rotation = 0.0f;
+
+public:
+    node SetOpacity(in float value)
+    {
+        // TODO: implement this operation.
+    }
+    node SetTransform(in FlaxEngine.Float2 translation, in float scaleX, in float scaleY, in float rotation)
+    {
+        // TODO: implement this operation.
+    }
+}

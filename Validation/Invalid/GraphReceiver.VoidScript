@@ -1,0 +1,3 @@
+// Reject: a graph method needs an instance, not a static type receiver.
+graph InstanceRequired { node Run() { } }
+library BadReceiver { node Test() { InstanceRequired.Run(); } }

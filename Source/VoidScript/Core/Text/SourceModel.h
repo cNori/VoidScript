@@ -8,6 +8,16 @@ struct SourceModel
     using Text=decltype(TypeInfo().Name);
     template<class T> using Array=VEUtils::Array<T>;
     using Value=VariableDeclaration::Value;
+    enum class ArrayLayout { Preserve, Layout, Force1ElementLayout };
+    struct ArrayFormat
+    {
+        explicit ArrayFormat(ArrayLayout mode=ArrayLayout::Layout):Mode(mode){}
+        ArrayLayout Mode;
+        size_t ElementsPerLine=4;
+        Text Indent=Text("\t");
+    };
+    static VOID_SCRIPT_CORE_API bool FormatArrayInitializer(const Text& input,Text& output,Text& error,const ArrayFormat& format,const Text& indent,const Text& newline);
+    static VOID_SCRIPT_CORE_API bool FormatFieldArray(VariableDeclaration& field,const ArrayFormat& format,Text& error);
     static VOID_SCRIPT_CORE_API IContainer* FindContainer(Source& source,const Text& name);
     static VOID_SCRIPT_CORE_API VariableDeclaration* FindField(IContainer& container,const Text& name);
     static VOID_SCRIPT_CORE_API bool Create(const Text& declaration,Source::Anchor& result,Text& error);

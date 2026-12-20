@@ -24,7 +24,7 @@ X(CXType,getCursorType,(CXCursor)) X(CXString,getTypeSpelling,(CXType)) X(CXType
 X(CXString,getTypeKindSpelling,(unsigned)) X(CXType,getPointeeType,(CXType)) \
 X(void*,Cursor_Evaluate,(CXCursor)) X(long long,EvalResult_getAsLongLong,(void*)) X(void,EvalResult_dispose,(void*)) \
 X(CXCursor,getCursorReferenced,(CXCursor)) X(unsigned,Type_visitFields,(CXType,FieldVisitor,void*)) \
-X(CXCursor,getTypeDeclaration,(CXType)) X(unsigned,isPODType,(CXType)) \
+X(CXCursor,getTypeDeclaration,(CXType)) X(CXCursor,getCursorDefinition,(CXCursor)) X(unsigned,isPODType,(CXType)) \
 X(CXType,getArrayElementType,(CXType)) X(long long,getArraySize,(CXType)) \
 X(unsigned,isConstQualifiedType,(CXType)) X(unsigned,isVolatileQualifiedType,(CXType)) X(unsigned,isRestrictQualifiedType,(CXType)) \
 X(long long,Type_getSizeOf,(CXType)) X(long long,Type_getAlignOf,(CXType)) \
@@ -113,7 +113,7 @@ struct Clang
     Array<CXCursor> Fields(CXType t){Array<CXCursor> list;Type_visitFields(t,[](CXCursor field,void* context)->unsigned{static_cast<Array<CXCursor>*>(context)->Add(field);return 1;},&list);return list;}
     Json At(CXCursor c)
     {
-        void* file=nullptr;unsigned line=0,column=0,offset=0;getSpellingLocation(getCursorLocation(c),&file,&line,&column,&offset);return Location(file?Normal(String(getFileName(file))):Text(),line,column);
+        void* file=nullptr;unsigned line=0,column=0,offset=0;getSpellingLocation(getCursorLocation(c),&file,&line,&column,&offset);return Location(file?Absolute(String(getFileName(file))):Text(),line,column);
     }
     Json Tokens(void* tu,CXCursor c)
     {

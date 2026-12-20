@@ -2,7 +2,7 @@
 #include "Containers.h"
 
 // Logical source names are independent of native C++ names and saved spelling.
-// Attributes are read without changing source lines or inventing namespace blocks.
+// Namespace/using directives are lexical; attributes remain host metadata.
 class DeclarationNames
 {
 public:
@@ -33,6 +33,8 @@ public:
     }
     static bool Namespace(const IContainer& container,Text& value)
     {
+        if(container.HasLexicalNamespace){value=container.LexicalNamespace;return true;}
+        // Transitional reader for existing source; new generators emit directives.
         for(const auto& section:container.Attributes) for(const auto& attribute:section.Attributes)
             if(attribute.Name.Equals(Text("Namespace"))) return Read(attribute,value);
         return false;
@@ -64,6 +66,27 @@ public:
         };
         for(const auto& anchor:source.Anchors) if(visit(visit,anchor)) return true;
         result.Clear(); return false;
+    }
+    // Nominal base names only; concrete template arguments remain in the source header.
+    static Strings BaseNames(const IContainer& owner)
+    {
+        Strings result;Text name;bool bases=false;size_t square=0,angle=0;
+        for(const auto& token:Tokenizer::Tokenize(owner.Generate()))
+        {
+            if(token.IsTrivia()||token.kind==Tokenizer::Token::EndOfFile)continue;
+            if(token.text.Equals(Text("["))){++square;continue;}
+            if(token.text.Equals(Text("]"))){if(square)--square;continue;}
+            if(square)continue;
+            if(token.text.Equals(Text("<"))){++angle;continue;}
+            if(token.text.Equals(Text(">"))){if(angle)--angle;continue;}
+            if(angle)continue;
+            if(token.text.Equals(Text("{")))break;
+            if(token.text.Equals(Text(":"))){bases=true;continue;}
+            if(!bases)continue;
+            if(token.text.Equals(Text(","))){if(name.Length())result.Add(name);name.Clear();continue;}
+            name.Append(token.text);
+        }
+        if(name.Length())result.Add(name);return result;
     }
     static Text Qualified(const Source* source,const IContainer& target)
     {
@@ -104,8 +127,12 @@ public:
     {
         Chain chain; Strings result;
         if(!context || !Find(source,context,chain)) return result;
-        for(const auto* item:chain) for(const auto& section:item->Attributes) for(const auto& attribute:section.Attributes)
-            if(attribute.Name.Equals(Text("Using"))) { Text value; if(Read(attribute,value)) Add(result,value); }
+        for(const auto* item:chain)
+        {
+            for(const auto& value:item->LexicalUsings)Add(result,value);
+            for(const auto& section:item->Attributes)for(const auto& attribute:section.Attributes)
+                if(attribute.Name.Equals(Text("Using"))) { Text value; if(Read(attribute,value)) Add(result,value); }
+        }
         return result;
     }
     static bool Validate(const IContainer& container,Text& error)

@@ -1,0 +1,2 @@
+#tag [field] Stored()
+library Test { int Value = [Stored] 1; }

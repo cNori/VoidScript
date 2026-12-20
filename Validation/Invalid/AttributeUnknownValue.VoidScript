@@ -1,0 +1,2 @@
+#tag [graph] Flag(const bool Enabled)
+[Flag(Missing)] graph Test {}

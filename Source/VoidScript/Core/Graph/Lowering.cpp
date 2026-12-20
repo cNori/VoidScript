@@ -4,6 +4,9 @@
 #include "WildcardSpecializer.h"
 #include "ExternalSignature.h"
 #include "ProgramEntry.h"
+#include "DeclarationValidation.h"
+#include "AttributeValidation.h"
+#include "../Text/SourceModel.h"
 #include "../ASM/AssemblyIndex.h"
 #include "../Runtime/TypeRegistry.h"
 #include <stdio.h>
@@ -64,6 +67,34 @@ Text Tokens(const decltype(VariableDeclaration().TypeTokens)& tokens)
 }
 }
 
+namespace
+{
+NodeLowerer::ErrorPosition ValidationPosition(const NodeDeclaration& declaration,const AssemblyProgram& program,const AssemblyValidator::Diagnostic& diagnostic)
+{
+    NodeLowerer::ErrorPosition position{&declaration,diagnostic.Source.Line?diagnostic.Source.Line:1,1};
+    if(diagnostic.Instruction>=program.Code.Count())return position;
+    auto op=program.Code[diagnostic.Instruction];auto generated=op.Generate();size_t end=0;while(end<generated.Length()&&generated[end]!=' '&&generated[end]!=';'&&generated[end]!=':')++end;
+    const auto mnemonic=generated.Substring(0,end);size_t occurrence=0;
+    for(size_t n=0;n<diagnostic.Instruction&&n<program.Origins.Count();++n)if(program.Origins[n].Line==diagnostic.Source.Line&&program.Code[n].Kind==op.Kind)++occurrence;
+    const auto tokens=Tokenizer::Tokenize(declaration.Generate());
+    for(size_t n=0;n<tokens.Count();++n)
+    {
+        if(static_cast<size_t>(tokens[n].line)+1!=position.Line||!tokens[n].text.Equals(mnemonic))continue;
+        if(occurrence){--occurrence;continue;}
+        position.Column=static_cast<size_t>(tokens[n].col)+1;size_t operand=0;int square=0,round=0;
+        for(size_t p=n+1;p<tokens.Count();++p)
+        {
+            const auto& token=tokens[p];if(token.IsTrivia())continue;if(token.text.Equals(decltype(mnemonic)(";")))break;
+            if(operand==diagnostic.Operand){position.Line=static_cast<size_t>(token.line)+1;position.Column=static_cast<size_t>(token.col)+1;return position;}
+            if(token.text.Equals(decltype(mnemonic)("[")))++square;else if(token.text.Equals(decltype(mnemonic)("]")))--square;
+            else if(token.text.Equals(decltype(mnemonic)("(")))++round;else if(token.text.Equals(decltype(mnemonic)(")")))--round;
+            else if(!square&&!round&&token.text.Equals(decltype(mnemonic)(",")))++operand;
+        }
+        break;
+    }
+    return position;
+}
+}
 class NodeLowerer::Builder
 {
     friend class NodeLowerer;
@@ -91,7 +122,7 @@ class NodeLowerer::Builder
     void Dependency(const NodeDeclaration* node)
     {for(const auto* old:_dependencies)if(old==node)return;_dependencies.Add(node);}
 
-    struct Binding { Text Name, Operand; TypeInfo Type; bool Writable = false; };
+    struct Binding { Text Name, Operand; TypeInfo Type; bool Writable = false, Constant = false; };
     struct Argument { Text Name, Operand; bool Output = false; };
     const NodeDeclaration& _root;
     const NodeDeclaration* _sourceRoot=nullptr;
@@ -104,10 +135,13 @@ class NodeLowerer::Builder
     AssemblyProgram _program;
     AssemblyProgram _bodies; // Inlined ASM exec bodies, after the caller's ret.
     VEUtils::Array<Binding> _bindings;
+    bool ImmediateValue(const Text& value)const{if(Immediate(value))return true;for(const auto& binding:_bindings)if(binding.Operand.Equals(value)&&binding.Constant)return true;return false;}
     Text _error;
+    bool _hasBlueprintMembers=false;
+    ErrorPosition _cursorPosition,_failurePosition;
 
     bool Fail(const char* message, const Text& detail = Text())
-    { _error.Assign(message); _error.Append(detail.CStr()); return false; }
+    { if (!_failurePosition.Declaration) _failurePosition=_cursorPosition; _error.Assign(message); _error.Append(detail.CStr()); return false; }
     void Emit(const char* instruction, const AssemblyProgram::Origin& origin)
     {
         Text source(instruction); I op;
@@ -118,7 +152,7 @@ class NodeLowerer::Builder
     { Text text = label; text.Append(":"); Emit(text.CStr(), origin); }
     void CopyValue(const Text& source, const Text& target, const AssemblyProgram::Origin& origin)
     {
-        Text line(Immediate(source) ? "move r0, " : "load r0, "); line.Append(source.CStr()); line.Append(";"); Emit(line.CStr(), origin);
+        Text line(ImmediateValue(source) ? "move r0, " : "load r0, "); line.Append(source.CStr()); line.Append(";"); Emit(line.CStr(), origin);
         line.Assign("store r0, "); line.Append(target.CStr()); line.Append(";"); Emit(line.CStr(), origin);
     }
     Text Slot(const VariableDeclaration& declaration, const Text& display, bool input, bool output,const IContainer* context=nullptr)
@@ -130,10 +164,11 @@ class NodeLowerer::Builder
         slot.Declaration = &declaration;slot.IsAddressTaken=bool(declaration.Construct) || declaration.Type==VariableDeclaration::Kind::Local;
         const auto name = slot.Name; _program.Slots.Add(static_cast<AssemblyProgram::Slot&&>(slot)); return name;
     }
-    bool AddBinding(const Text& name, const Text& operand, const TypeInfo& type, bool writable)
+    bool AddBinding(const Text& name, const Text& operand, const TypeInfo& type, bool writable, bool constant=false)
     {
         for (const auto& binding : _bindings) if (binding.Name.Equals(name)) return Fail("Duplicate bound symbol: ", name);
-        Binding binding; binding.Name = name; binding.Operand = operand; binding.Type = type; binding.Writable = writable;
+        Binding binding; binding.Name = name; binding.Operand = operand; binding.Type = type; binding.Writable = writable; binding.Constant=constant;
+        if(!_hasBlueprintMembers&&_symbols&&type.Type==TypeInfo::Kind::Graph){const auto resolved=FunctionLookup(*_symbols,_sourceRoot).ResolveType(type);if(resolved.SymbolId)_hasBlueprintMembers=reinterpret_cast<const IContainer*>(resolved.SymbolId)->BlueprintMembers.Count()!=0;}
         _bindings.Add(static_cast<Binding&&>(binding)); return true;
     }
     bool Operand(const Text& expression, const VariableDeclaration& parameter, Text& value,const IContainer* parameterContext=nullptr)
@@ -211,7 +246,7 @@ class NodeLowerer::Builder
             }
             if (ch == '{') ++braces;
             if (ch == '}' && --braces == 0) { if (meaningful) return Fail("Unterminated ASM statement in ", node.Name); break; }
-            if (!meaningful && !token.IsTrivia()) line = static_cast<size_t>(token.line) + 1;
+            if (!meaningful && !token.IsTrivia()) { line = static_cast<size_t>(token.line) + 1; _cursorPosition={&node,line,static_cast<size_t>(token.col)+1}; }
             statement.Append(token.text.CStr(), token.text.Length()); meaningful = meaningful || !token.IsTrivia();
             if (ch == '[') ++square; else if (ch == ']') --square;
             else if (ch == '(') ++round; else if (ch == ')') --round;
@@ -332,6 +367,7 @@ class NodeLowerer::Builder
         if (_owner)
         {
             _program.Owner = QualifiedContainer(_symbols,*_owner);
+            if(_root.Accessor!=NodeDeclaration::AccessorKind::None){const auto full=DeclarationNames::Qualified(_symbols,_root);if(full.Length()>_program.Owner.Length())_program.Name=full.Substring(_program.Owner.Length()+1);}
             if (_owner->GetKind() == IContainer::ContainerKind::Graph && _root.CompilerValueOperation==IContainer::ValueOperation::None)
             { _program.CompilerValueType=FunctionLookup(*_symbols,_owner).ResolveType(TypeInfo::FromName(_program.Owner.CStr())); _program.ReceiverType = _program.Owner; _program.ReceiverType.Append("Data"); _program.Receiver = Text("this"); }
             for (size_t i=0;i<_owner->Fields.Count();++i)
@@ -340,7 +376,7 @@ class NodeLowerer::Builder
                 AssemblyProgram::Field bound; bound.Owner=_program.Owner;
                 bound.IsGlobal=_owner->GetKind()==IContainer::ContainerKind::Library;
                 bound.Name=bound.IsGlobal ? AssemblyProgram::GlobalName(bound.Owner,field->Name) : field->Name;
-                bound.Type=field->DeclaredType; bound.IsReadOnly=field->IsConst; bound.Declaration=field;
+                bound.Type=_symbols?FunctionLookup(*_symbols,_owner).ResolveType(field->DeclaredType):field->DeclaredType; bound.IsReadOnly=field->IsConst; bound.Declaration=field;
                 _program.Fields.Add(bound);
             }
         }
@@ -390,6 +426,20 @@ class NodeLowerer::Builder
     {
         handled=false; const auto& node=*instance.Node;
         if (node.Type!=NodeDeclaration::Node && node.Type!=NodeDeclaration::Macro) return true;
+        // A graph value input invokes user Copy and destroys its temporary on
+        // return. Scalar register remapping cannot implement that ownership.
+        // Keep the real call boundary, where both backends apply the lifecycle.
+        bool keepCall=false;
+        if(node.Type==NodeDeclaration::Node && _symbols)
+            for(size_t n=0;n<node.InputPins.Count();++n)
+            {
+                const auto* pin=node.GetInputPin(n);
+                if(pin && !pin->IsReference && !pin->DeclaredType.Name.Equals(Text("exec")))
+                {
+                    const auto type=FunctionLookup(*_symbols,&node).ResolveType(pin->DeclaredType);
+                    if(type.Type==TypeInfo::Kind::Graph && !type.IsArray() && !type.Format)keepCall=true;
+                }
+            }
         // Native lifecycle declarations are not empty script functions. Their
         // generated C++ member supplies construction/finalization semantics.
         for(const auto& section:node.Attributes)for(const auto& attribute:section.Attributes)
@@ -398,6 +448,12 @@ class NodeLowerer::Builder
             if (parent->_sourceRoot==(instance.OriginalDeclaration ? instance.OriginalDeclaration : &node)) return Fail("Recursive node activation cannot be lowered: ",node.Name);
         const IContainer* owner=_symbols ? NodeLowerer::FindOwner(*_symbols,instance.OriginalDeclaration ? *instance.OriginalDeclaration : node) : nullptr;
         if (!owner && _owner) for (const auto& member:_owner->Declarations) if (member.Get()==&node) owner=_owner;
+        // Ordinary this-method calls already have a typed direct-call boundary.
+        // Keep it for impure nodes instead of duplicating whole command dispatchers
+        // at every button/keyboard call site. Pure values and macro exec scopes inline.
+        if(node.Type==NodeDeclaration::Node && !node.IsPure && node.NeedsImplicitExecutionPins() &&
+            owner && owner->GetKind()==IContainer::ContainerKind::Graph && _program.ReceiverType.Length() &&
+            _program.Owner.Equals(QualifiedContainer(_symbols,*owner)))keepCall=true;
         Specialization specialization;
         for (const auto& pin:instance.Pins) if (pin.HasArrayCount && pin.GetDeclaration())
         { ArrayCount count; count.Pin=pin.GetDeclaration()->Name; count.Count=pin.ArrayCount; specialization.ArrayCounts.Add(count); }
@@ -426,12 +482,14 @@ class NodeLowerer::Builder
         else
         {
             Builder child(node,owner,&specialization,this,_symbols,instance.OriginalDeclaration);
-            if (!child.Build(body,error)) return Fail("Cannot lower node body: ",error);
+            if (!child.Build(body,error)) { _failurePosition=child._failurePosition; return Fail("Cannot lower node body: ",error); }
             // Resolve nested pure link exits before redirecting this node's ret.
             if (!AssemblyOptimizer::ExpandLinks(body,error)) return Fail("Cannot expand nested node links: ",error);
             for(const auto* dependency:child._dependencies)Dependency(dependency);
             if(cacheable){CachedBody entry;entry.Declaration=&node;entry.Body=body;entry.Dependencies=child._dependencies;ActiveCache->Bodies.Add(static_cast<CachedBody&&>(entry));}
         }
+        // Build/check the body first so retaining a call cannot bypass recursion validation.
+        if(keepCall)return true;
         for (const auto& generated:body.DeclarationOwners) _program.DeclarationOwners.Add(generated);
         for (const auto& field:body.Fields) if (field.IsGlobal)
         {
@@ -606,7 +664,7 @@ class NodeLowerer::Builder
                                 {Text mapped=symbol;mapped.Append(text.Substring(field->Name.Length()));text=static_cast<Text&&>(mapped);}
                             }
                     bool found=false; for (const auto& existing:_program.Fields) if (existing.Declaration==field) found=true;
-                    if (!found) { AssemblyProgram::Field global; global.Name=symbol; global.Owner=owner; global.IsGlobal=true; global.Type=field->DeclaredType; global.IsReadOnly=field->IsConst; global.Declaration=field; _program.Fields.Add(global); }
+                    if (!found) { AssemblyProgram::Field global; global.Name=symbol; global.Owner=owner; global.IsGlobal=true; global.Type=FunctionLookup(*_symbols,assemblyOwner).ResolveType(field->DeclaredType); global.IsReadOnly=field->IsConst; global.Declaration=field; _program.Fields.Add(global); }
                 }
             }
             if (!assembly.Code.Count() || (assembly.Code[assembly.Code.Count() - 1].Kind != I::Return && assembly.Code[assembly.Code.Count() - 1].Kind != I::Trap))
@@ -638,7 +696,7 @@ class NodeLowerer::Builder
                         {
                             if (argument.Name.Equals(value))
                             {
-                                if (op.Kind == I::Load && p == 1 && Immediate(argument.Operand)) immediateLoad = true;
+                                if (op.Kind == I::Load && p == 1 && ImmediateValue(argument.Operand)) immediateLoad = true;
                                 value = argument.Operand; break;
                             }
                             if (value.Length()>argument.Name.Length() && (value[argument.Name.Length()]=='.'||value[argument.Name.Length()]=='[') &&
@@ -659,7 +717,7 @@ class NodeLowerer::Builder
         else
         {
             bool handled=false;
-            if ((!instance.Receiver.Length() || node.Type==NodeDeclaration::Macro) && !InlineGraph(instance,prefix,arguments,handled)) return false;
+            if (node.LiteralBaseField.IsEmpty() && (!instance.Receiver.Length() || node.Type==NodeDeclaration::Macro) && !InlineGraph(instance,prefix,arguments,handled)) return false;
             if (!handled)
             {
             Text symbol;
@@ -689,20 +747,63 @@ class NodeLowerer::Builder
             if (instance.Name.Length() && !AddBinding(output.Name, output.Operand, output.Type, false)) return false;
         return !_error.Length();
     }
+    bool BlueprintPath(Text& path)
+    {
+        if(!_symbols||!_hasBlueprintMembers||!strchr(path.CStr(),'.'))return true;
+        for(size_t pass=0;pass<32;++pass)
+        {
+            const Binding* root=nullptr;
+            for(const auto& binding:_bindings)if(path.Length()>binding.Name.Length()&&path[binding.Name.Length()]=='.'&&path.Substring(0,binding.Name.Length()).Equals(binding.Name))if(!root||binding.Name.Length()>root->Name.Length())root=&binding;
+            if(!root)return true;
+            const auto type=FunctionLookup(*_symbols,_sourceRoot).ResolveType(root->Type);
+            if(!type.SymbolId||type.Type!=TypeInfo::Kind::Graph)return true;
+            const auto* owner=reinterpret_cast<const IContainer*>(type.SymbolId);bool changed=false;
+            for(const auto& alias:owner->BlueprintMembers)
+            {
+                Text prefix=root->Name;prefix.Append(".");prefix.Append(alias.Name);prefix.Append(".");
+                if(path.Length()<=prefix.Length()||!path.Substring(0,prefix.Length()).Equals(prefix))continue;
+                size_t end=prefix.Length();while(end<path.Length()&&path[end]!='.'&&path[end]!='[')++end;
+                Text replaced=root->Name;replaced.Append(".");replaced.Append(alias.Prefix);replaced.Append(path.Substring(prefix.Length(),end-prefix.Length()));replaced.Append(alias.Suffix);replaced.Append(path.Substring(end));path=replaced;changed=true;break;
+            }
+            if(!changed)return true;
+        }
+        return Fail("Recursive blueprint member path: ",path);
+    }
     bool SourceValue(const Text& expression,Text& value,FunctionLookup::Argument& type)
     {
         Text normalized;
         for (const auto& token:Tokenizer::Tokenize(expression)) if (!token.IsTrivia() && token.kind!=Tokenizer::Token::EndOfFile) normalized.Append(token.text.CStr());
+        // Text literals are readonly array values, just like field initializers.
+        // Materialize typed storage once so references/count captures use the
+        // existing array path instead of inventing an instruction operand kind.
+        const auto textTokens=Tokenizer::Tokenize(expression);VEUtils::Array<Tokenizer::Token> literalTokens;
+        for(const auto& token:textTokens)if(!token.IsTrivia()&&token.kind!=Tokenizer::Token::EndOfFile)literalTokens.Add(token);
+        const size_t textIndex=literalTokens.Count()==2&&literalTokens[0].kind==Tokenizer::Token::Identifier?1:0;
+        if(textIndex<literalTokens.Count()&&literalTokens[textIndex].kind==Tokenizer::Token::String&&literalTokens.Count()==textIndex+1)
+        {
+            for(const auto& binding:_bindings)if(binding.Name.Equals(normalized)){value=normalized;type.Type=binding.Type;type.IsLValue=true;type.IsReadOnly=true;return true;}
+            const bool wide=textIndex&&literalTokens[0].text.Equals(Text("u"));
+            if(textIndex&&!wide&&!literalTokens[0].text.Equals(Text("u8")))return Fail("Unknown text literal prefix: ",literalTokens[0].text);
+            Text declaration(wide?"const char16[count] __text = ":"const char8[count] __text = ");declaration.Append(expression);declaration.Append(";");
+            Source::Anchor anchor;Text error;if(!SourceModel::CreateMember(declaration,anchor,error))return Fail("Cannot materialize text literal: ",error);
+            auto* field=static_cast<VariableDeclaration*>(anchor.Get());field->Type=VariableDeclaration::Kind::Local;
+            VariableDeclaration::Value decoded;const VariableDeclaration::Value* output=nullptr;
+            if(!CompositeInitializer::NormalizeText(field->DeclaredType,field->Default.Get(),decoded,output,error))return Fail("Invalid text literal: ",error);
+            auto normalizedValue=VEUtils::SharedObject<VariableDeclaration::Value>(new VariableDeclaration::Value(*output));normalizedValue->Tokens=field->Default->Tokens;field->Default=normalizedValue;
+            _program.DeclarationOwners.Add(anchor);const auto storage=Slot(*field,Text("text literal"),false,false,_sourceRoot);value=normalized;
+            type.Type=field->DeclaredType;type.IsLValue=true;type.IsReadOnly=true;return AddBinding(normalized,storage,type.Type,false);
+        }
+        if(!BlueprintPath(normalized))return false;
         bool lazy=false;if(!FlowPureValue(normalized,value,type,lazy))return false;if(lazy)return true;
         if (strchr(normalized.CStr(),'('))
         {
             if (!SourceCall(normalized,Text(),true,value)) return false;
             for (const auto& binding:_bindings) if (binding.Name.Equals(value))
-            { type.Type=binding.Type; type.IsLValue=true; type.IsReadOnly=!binding.Writable; return true; }
+            { type.Type=binding.Type; type.IsLValue=!binding.Constant; type.IsReadOnly=!binding.Writable; return true; }
             return Fail("Nested call output has no typed binding: ",value);
         }
         for (const auto& binding:_bindings) if (binding.Name.Equals(normalized))
-        { value=normalized; type.Type=binding.Type; type.IsLValue=true; type.IsReadOnly=!binding.Writable; return true; }
+        { value=normalized; type.Type=binding.Type; type.IsLValue=!binding.Constant; type.IsReadOnly=!binding.Writable; return true; }
         if(_symbols)
         {
             const auto callbacks=FunctionLookup(*_symbols,_sourceRoot).Collect(normalized.CStr());
@@ -721,9 +822,10 @@ class NodeLowerer::Builder
         if(AssemblyValidator::TryLiteralType(normalized,type.Type))
         {type.IsLValue=false;type.IsReadOnly=true;value=normalized;return true;}
         // A structural path retains the lexical binding of its root field.
+        bool mappedStorage=false;
         for(const auto& binding:_bindings)
             if(normalized.Length()>binding.Name.Length() && (normalized[binding.Name.Length()]=='.'||normalized[binding.Name.Length()]=='[') && normalized.Substring(0,binding.Name.Length()).Equals(binding.Name))
-            {Text mapped=binding.Operand;mapped.Append(normalized.Substring(binding.Name.Length()));normalized=static_cast<Text&&>(mapped);break;}
+            {Text mapped=binding.Operand;mapped.Append(normalized.Substring(binding.Name.Length()));normalized=static_cast<Text&&>(mapped);mappedStorage=true;break;}
         if(strchr(normalized.CStr(),'['))
         {
             Text expanded;size_t at=0;
@@ -738,23 +840,24 @@ class NodeLowerer::Builder
             normalized=static_cast<Text&&>(expanded);
         }
         for(const auto& binding:_bindings)if(binding.Name.Equals(normalized))
-        {value=binding.Operand;type.Type=binding.Type;type.IsLValue=true;type.IsReadOnly=!binding.Writable;return true;}
+        {value=binding.Operand;type.Type=binding.Type;type.IsLValue=!binding.Constant;type.IsReadOnly=!binding.Writable;return true;}
         // Use the canonical operand resolver for literals and qualified fields.
         AssemblyProgram probe;
         // Value resolution needs declarations, not a deep copy of every
         // instruction already emitted into the growing function.
         probe.Owner=_program.Owner;probe.ReceiverType=_program.ReceiverType;
-        probe.Slots=_program.Slots;probe.Parameters=_program.Parameters;
+        if(mappedStorage){probe.Slots=_program.Slots;for(auto& slot:probe.Slots)slot.SourceName.Clear();probe.Parameters=_program.Parameters;}
         probe.Fields=_program.Fields;probe.Callees=_program.Callees;probe.Callbacks=_program.Callbacks;
         probe.ExecOutputs=_program.ExecOutputs;probe.Constants=_program.Constants;
         Text statement(Immediate(normalized) ? "move r99," : "load r99,"); statement.Append(normalized.CStr()); statement.Append(";");
         I op; if (!op.TryParshe(statement)) return Fail("Invalid input expression: ",normalized);
-        probe.Code.Add(op); probe.Origins.Add({}); AssemblyValidator::Context context; context.Symbols=_symbols; context.Owner=_owner;
-        const auto result=AssemblyValidator::ResolveAndValidate(probe,context);
+        probe.Code.Add(op); probe.Origins.Add({}); AssemblyValidator::Context context; context.Symbols=_symbols; context.Owner=_owner;context.Scope=_sourceRoot;
+        auto result=AssemblyValidator::Resolve(probe,context);
+        if(result.Success){if(probe.Code[0].Paramiters[1].Operand==I::OperandKind::Value)probe.Code[0].Kind=I::Move;result=AssemblyValidator::Validate(probe,context);}
         if (!result.Success) { Text detail=normalized; detail.Append(" - "); detail.Append(result.Failure.Message.CStr()); return Fail("Cannot resolve high-level value: ",detail); }
         const auto& operand=probe.Code[0].Paramiters[1]; type.Type=operand.DefincionType;
         type.IsLValue=operand.Operand==I::OperandKind::Variable; type.IsReadOnly=operand.IsReadOnly;
-        if (type.IsLValue && !AddBinding(normalized,normalized,type.Type,!type.IsReadOnly)) return false;
+        if ((type.IsLValue || operand.Operand==I::OperandKind::Value) && !AddBinding(normalized,normalized,type.Type,type.IsLValue&&!type.IsReadOnly,operand.Operand==I::OperandKind::Value)) return false;
         value=normalized; return true;
     }
     bool SourceCall(const Text& expression,const Text& requestedName,bool wantValue,Text& value)
@@ -765,6 +868,7 @@ class NodeLowerer::Builder
         size_t open=0; Text name;
         while (open<tokens.Count() && !tokens[open].text.Equals(Text("("))) name.Append(tokens[open++].text.CStr());
         if (!name.Length() || open==tokens.Count()) return Fail("Expected a node call: ",expression);
+        if(!BlueprintPath(name))return false;
         FunctionLookup::Arguments types; VEUtils::Array<Text> arguments; Text argument; int depth=0; size_t close=open;
         for (size_t i=open+1;i<tokens.Count();++i)
         {
@@ -782,13 +886,35 @@ class NodeLowerer::Builder
             argument.Append(token.CStr());
         }
         if (close==open) return Fail("Unclosed node call: ",name);
-        Text member;
+        Text member, memberPath;
         if (close+1<tokens.Count())
         {
-            if (close+3!=tokens.Count() || !tokens[close+1].text.Equals(Text("."))) return Fail("Unsupported call suffix: ",expression);
-            member=tokens[close+2].text;
+            if (close+2>=tokens.Count() || !tokens[close+1].text.Equals(Text("."))) return Fail("Unsupported call suffix: ",expression);
+            member=tokens[close+2].text; for(size_t i=close+3;i<tokens.Count();++i)memberPath.Append(tokens[i].text);
         }
         Text receiver;
+        // A property accessor belongs to the property scope, while its receiver
+        // is the enclosing graph instance (v.XY.get(), not a graph named v.XY).
+        size_t accessorDot=name.Length();while(accessorDot&&name[accessorDot-1]!='.')--accessorDot;
+        const auto accessor=name.Substring(accessorDot);
+        if(accessorDot&&(accessor.Equals(Text("get"))||accessor.Equals(Text("set"))))
+        {
+            const auto path=name.Substring(0,accessorDot-1);size_t propertyDot=path.Length();while(propertyDot&&path[propertyDot-1]!='.')--propertyDot;
+            if(propertyDot)
+            {
+                const auto object=path.Substring(0,propertyDot-1),property=path.Substring(propertyDot);
+                for(const auto& binding:_bindings)if(binding.Name.Equals(object))
+                {
+                    const auto type=FunctionLookup(*_symbols,_sourceRoot).ResolveType(binding.Type);
+                    if(type.Type!=TypeInfo::Kind::Graph||!type.SymbolId)break;
+                    const auto* owner=reinterpret_cast<const IContainer*>(type.SymbolId);bool found=false;
+                    for(const auto& item:owner->Properties){const auto* declared=static_cast<const PropertyDeclaration*>(item.Get());if(declared->Name.Equals(property))found=true;}
+                    if(!found)break;
+                    if(!binding.Writable)return Fail("Graph property access requires a mutable receiver: ",object);
+                    receiver=binding.Operand;name=type.Name;name.Append(".");name.Append(property);name.Append(".");name.Append(accessor);break;
+                }
+            }
+        }
         size_t memberDot=name.Length();while(memberDot && name[memberDot-1]!='.')--memberDot;
         if(memberDot)
         {
@@ -810,7 +936,29 @@ class NodeLowerer::Builder
             }
         }
         FunctionLookup lookup(*_symbols,_sourceRoot); auto result=lookup.Resolve(name.CStr(),types);
-        if (result.State!=FunctionLookup::Status::Found) return Fail("No unique typed high-level overload: ",name);
+        if (result.State!=FunctionLookup::Status::Found)
+        {
+            Text detail=name;detail.Append("\nArguments: ");
+            for(size_t n=0;n<types.Count();++n)
+            {
+                if(n)detail.Append(", ");detail.Append(arguments[n]);detail.Append(" : ");detail.Append(types[n].Type.Name);detail.Append(types[n].Type.ArrayShape);
+                detail.Append(types[n].IsLValue?(types[n].IsReadOnly?" [read-only storage]":" [writable storage]"):" [value]");
+            }
+            for(const auto& candidate:result.Named)
+            {
+                detail.Append("\nCandidate: ");detail.Append(candidate.QualifiedName);detail.Append("(");
+                const auto* declaration=candidate.GetNode();bool comma=false;
+                for(size_t p=0;p<declaration->Pins.Count();++p)
+                {
+                    const auto* pin=declaration->GetPin(p);if(pin->DeclaredType.Name.Equals(Text("exec")))continue;
+                    if(comma)detail.Append(", ");comma=true;detail.Append(pin->Flow==VariableDeclaration::Direction::Out?"out ":"in ");
+                    if(pin->IsConst)detail.Append("const ");detail.Append(pin->DeclaredType.Name);detail.Append(pin->DeclaredType.ArrayShape);
+                    if(pin->IsReference)detail.Append("&");detail.Append(" ");detail.Append(pin->Name);
+                }
+                detail.Append(")");
+            }
+            return Fail("No unique typed high-level overload: ",detail);
+        }
         const auto* node=result.Match.GetNode();
         for(const auto& section:node->Attributes)for(const auto& attribute:section.Attributes)if(attribute.Name.Equals(Text("NativeCallback")))
         {
@@ -867,12 +1015,12 @@ class NodeLowerer::Builder
                 const auto binding=_bindings[b];if(!AddBinding(instance.Name,binding.Operand,binding.Type,storage))return false;break;
             }
         }
-        if (wantValue) { value=instance.Name; value.Append("."); value.Append(selected->Name.CStr()); }
+        if (wantValue) { value=instance.Name; value.Append("."); value.Append(selected->Name.CStr()); if(memberPath.Length()){value.Append(memberPath);Text resolved;FunctionLookup::Argument resolvedType;if(!SourceValue(value,resolved,resolvedType))return false;value=resolved;} }
         return true;
     }
     #include "FlowLowering.inc"
 public:
-    explicit Builder(const NodeDeclaration& node, const IContainer* owner = nullptr,const Specialization* specialization=nullptr,const Builder* parent=nullptr,const Source* symbols=nullptr,const NodeDeclaration* sourceRoot=nullptr) : _root(node), _sourceRoot(sourceRoot ? sourceRoot : &node), _symbols(symbols), _owner(owner),_specialization(specialization),_parent(parent) { _program.Name = node.Name; }
+    explicit Builder(const NodeDeclaration& node, const IContainer* owner = nullptr,const Specialization* specialization=nullptr,const Builder* parent=nullptr,const Source* symbols=nullptr,const NodeDeclaration* sourceRoot=nullptr) : _root(node), _sourceRoot(sourceRoot ? sourceRoot : &node), _symbols(symbols), _owner(owner),_specialization(specialization),_parent(parent) { _program.Name = node.Name; _cursorPosition={&node,1,1}; }
     bool Build(AssemblyProgram& output, Text& error)
     {
         if (_root.HasErrors()) Fail("Cannot lower a declaration with parse errors.");
@@ -940,6 +1088,8 @@ public:
             const auto initialize = [&](const VariableDeclaration& local) -> bool
             {
                 if (!local.HasDefault || !local.Default) return true;
+                const auto type=_symbols?FunctionLookup(*_symbols,_sourceRoot).ResolveType(local.DeclaredType):local.DeclaredType;
+                if((local.Default->IsArray||local.Default->IsGroup)&&(type.IsArray()||type.Format||type.Type==TypeInfo::Kind::Struct))return true; // Initialized by the typed composite slot, as in FlowLocals.
                 Text value; if (!Operand(Tokens(local.Default->Tokens), local, value)) return false;
                 for (const auto& binding : _bindings) if (binding.Name.Equals(local.Name)) CopyValue(value, binding.Operand, origin);
                 return !_error.Length();
@@ -1046,13 +1196,14 @@ NodeLowerer::Result NodeLowerer::Lower(const Source& source,const NodeDeclaratio
 { return LowerOwned(declaration,FindOwner(source,declaration),optimize,nullptr,&source); }
 NodeLowerer::Result NodeLowerer::Lower(const Source& source,const NodeDeclaration& declaration,const Specialization& specialization,bool optimize)
 { return LowerOwned(declaration,FindOwner(source,declaration),optimize,&specialization,&source); }
-NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,const IContainer* owner,bool optimize,const Specialization* specialization,const Source* source,bool retainRaw,bool deferValidation)
+NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,const IContainer* owner,bool optimize,const Specialization* specialization,const Source* source,bool retainRaw,bool deferValidation,const NodeDeclaration* sourceRoot)
 {
     #ifdef VOIDSCRIPT_COMPILE_PROFILE
     clock_t profileLast=clock();
     #endif
-    Result result; Builder builder(declaration,owner,specialization,nullptr,source);
-    if (!builder.Build(result.Raw, result.Error)) return result;
+    Result result; Builder builder(declaration,owner,specialization,nullptr,source,sourceRoot);
+    result.Position={&declaration,1,1};
+    if (!builder.Build(result.Raw, result.Error)) { result.Position=builder._failurePosition.Declaration ? builder._failurePosition : builder._cursorPosition; return result; }
     for(const auto& field:result.Raw.Fields)if(field.IsGlobal && field.Declaration && field.Owner.Equals(result.Raw.Owner))
     {
         const auto& root=field.Declaration->Name;bool shadowed=false;
@@ -1069,9 +1220,9 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,c
             }
     }
     VS_PHASE("build");
-    AssemblyValidator::Context context; context.Symbols=source; context.Owner=owner; context.Scope=&declaration;
+    AssemblyValidator::Context context; context.Symbols=source; context.Owner=owner; context.Scope=sourceRoot?sourceRoot:&declaration;
     const auto resolved=AssemblyValidator::ResolveAndValidate(result.Raw,context);
-    if (!resolved.Success) { result.Error=resolved.Failure.Message; return result; }
+    if (!resolved.Success) { result.Error=resolved.Failure.Message; result.Position=ValidationPosition(declaration,result.Raw,resolved.Failure); return result; }
     VS_PHASE("resolve");
     // Qualified references from another container bind to the same global
     // declaration and symbol as accesses inside the declaring library.
@@ -1084,7 +1235,7 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,c
             Text ownerName=DeclarationNames::Qualify(*container,prefix);
             if (container->GetKind()==IContainer::ContainerKind::Library)
                 for (size_t f=0;f<container->Fields.Count();++f)
-                { const auto* field=container->GetField(f); AssemblyProgram::Field global; global.Name=AssemblyProgram::GlobalName(ownerName,field->Name); global.Owner=ownerName; global.IsGlobal=true; global.Type=field->DeclaredType; global.IsReadOnly=field->IsConst; global.Declaration=field; globals.Add(global); }
+                { const auto* field=container->GetField(f); AssemblyProgram::Field global; global.Name=AssemblyProgram::GlobalName(ownerName,field->Name); global.Owner=ownerName; global.IsGlobal=true; global.Type=FunctionLookup(*source,container).ResolveType(field->DeclaredType); global.IsReadOnly=field->IsConst; global.Declaration=field; globals.Add(global); }
             for (const auto& child:container->Declarations) self(self,child,ownerName);
         };
         for (const auto& anchor:source->Anchors) collect(collect,anchor,Text());
@@ -1132,11 +1283,11 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,c
     if(retainRaw && optimize)
     {
         const auto rawValid=AssemblyValidator::ResolveAndValidate(result.Raw,context);
-        if (!rawValid.Success) { result.Error=rawValid.Failure.Message; return result; }
+        if (!rawValid.Success) { result.Error=rawValid.Failure.Message; result.Position=ValidationPosition(declaration,result.Raw,rawValid.Failure); return result; }
         BindOperands(result.Raw);
     }
     const auto finalValid=deferValidation ? AssemblyValidator::Resolve(result.Optimized,context) : AssemblyValidator::ResolveAndValidate(result.Optimized,context);
-    if (!finalValid.Success) { result.Error=finalValid.Failure.Message; return result; }
+    if (!finalValid.Success) { result.Error=finalValid.Failure.Message; result.Position=ValidationPosition(declaration,result.Optimized,finalValid.Failure); return result; }
     VS_PHASE("validate");
     BindOperands(result.Optimized);
     if(retainRaw && !optimize)result.Raw=result.Optimized;
@@ -1197,6 +1348,7 @@ bool NodeLowerer::AssignRegisters(AssemblyProgram& input,Text& error,bool elimin
         const auto& slot=program.Slots[s]; if (slot.IsInput || slot.IsOutput || slot.IsAddressTaken) continue;
         if (RegisterName(slot.Name)) { error=Text("Temporary storage name collides with a register: "); error.Append(slot.Name.CStr()); return false; }
         if (!usedSlots[s]) continue;
+        if (slot.Type.Type==TypeInfo::Kind::Graph || slot.Type.Type==TypeInfo::Kind::Interface) continue; // Runtime handles carry type/ownership state, not one register word.
         if (slot.Type.NativeSize && (slot.Type.NativeSymbol || slot.Type.Type==TypeInfo::Kind::Struct) && !slot.Type.IsArray()) continue; // Real native memory never occupies a scalar register.
         if (slot.Type.IsArray() || (!slot.Type.IsCoreValue() && !slot.Type.Name.Equals(Text("bool")) && slot.Type.Type!=TypeInfo::Kind::Graph && slot.Type.Type!=TypeInfo::Kind::Interface && slot.Type.Type!=TypeInfo::Kind::Enum && slot.Type.Type!=TypeInfo::Kind::MemoryAddress))
         { error=Text("Aggregate/unresolved temporary needs explicit memory lowering: "); error.Append(slot.SourceName.CStr()); return false; }
@@ -1496,12 +1648,40 @@ const IContainer* NodeLowerer::FindOwner(const Source& source,const NodeDeclarat
     for (const auto& anchor:source.Anchors) visit(visit,anchor,nullptr);
     return found;
 }
-NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,const CompilationScheduler* scheduler)
+NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,const CompilationScheduler* scheduler,bool executable)
 {
+    if(!source.HasErrors())
+    {
+        AttributeValidation::Issue attributeIssue;
+        if(!AttributeValidation::Validate(source,attributeIssue))
+        {
+            Module result;result.SourceOwners=source.Anchors;result.Error=attributeIssue.Message;
+            result.Position.Declaration=attributeIssue.Declaration;result.Position.Line=attributeIssue.Line;result.Position.Column=attributeIssue.Column;return result;
+        }
+        DeclarationValidation::Issue issue;
+        if(!DeclarationValidation::Validate(source,issue))
+        {
+            Module result;result.SourceOwners=source.Anchors;result.Error=issue.Message;result.Position.Declaration=issue.Declaration;
+            if(issue.Declaration)
+            {
+                // A qualified name spans several tokens (UI, '.', Component).
+                // Match that sequence so a dependency error keeps its real file.
+                decltype(Tokenizer::Tokenize(issue.Token)) wanted,actual;
+                for(const auto& token:Tokenizer::Tokenize(issue.Token))if(!token.IsTrivia()&&token.kind!=Tokenizer::Token::EndOfFile)wanted.Add(token);
+                for(const auto& token:Tokenizer::Tokenize(issue.Declaration->Generate()))if(!token.IsTrivia()&&token.kind!=Tokenizer::Token::EndOfFile)actual.Add(token);
+                for(size_t n=0;wanted.Count()&&n+wanted.Count()<=actual.Count();++n)
+                {
+                    bool matches=true;for(size_t k=0;k<wanted.Count();++k)if(!actual[n+k].text.Equals(wanted[k].text)){matches=false;break;}
+                    if(matches){result.Position.Line=actual[n].line+1;result.Position.Column=actual[n].col+1;break;}
+                }
+            }
+            return result;
+        }
+    }
     if(!source.TemplatesExpanded && TemplateExpander::Needed(source))
     {
         auto expanded=TemplateExpander::Expand(source);if(!expanded.Success){Module result;result.Error=expanded.Error;return result;}
-        auto result=LowerModule(*expanded.SourceFile,optimize,scheduler);result.ExpandedSource=expanded.SourceFile;return result;
+        auto result=LowerModule(*expanded.SourceFile,optimize,scheduler,executable);result.ExpandedSource=expanded.SourceFile;return result;
     }
     FunctionLookup::CompilationScope lookupScope(source);
     Builder::CacheScope bodyScope(source);
@@ -1515,15 +1695,35 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,
     };
     VEUtils::Array<PendingFunction> pending;
     if (source.HasErrors()) { result.Error=Text("Cannot lower a module with parse errors."); return result; }
-    if (!ProgramEntry::Find(source,result.ProgramEntryOwner,result.Error)) return result;
+    if(!executable)
+    {
+        const auto entries=ProgramEntry::Collect(source);
+        if(entries.Count())
+        {
+            result.Error=Text("[ProgramEnttry] is not allowed in library builds. Remove the attribute and call the library node explicitly from the host.");
+            result.Position.Declaration=entries[0].Declaration;
+            for(const auto& token:Tokenizer::Tokenize(entries[0].Declaration->Generate()))if(token.kind==Tokenizer::Token::Identifier&&token.text.Equals(Text("ProgramEnttry"))){result.Position.Line=token.line+1;result.Position.Column=token.col+1;break;}
+            return result;
+        }
+    }
+    const IContainer* invalidEntry=nullptr;
+    if (executable&&!ProgramEntry::Find(source,result.ProgramEntryOwner,result.Error,&invalidEntry))
+    {
+        result.Position.Declaration=invalidEntry;
+        if(invalidEntry)for(const auto& token:Tokenizer::Tokenize(invalidEntry->Generate()))
+            if(token.kind==Tokenizer::Token::Identifier&&token.text.Equals(Text("ProgramEnttry")))
+            {result.Position.Line=token.line+1;result.Position.Column=token.col+1;break;}
+        return result;
+    }
     const auto visit=[&](auto&& self,const Source::Anchor& anchor,const IContainer* parent,const Text& prefix,bool inheritedExport) -> bool
     {
         const auto* container=dynamic_cast<const IContainer*>(anchor.Get()); if (!container) return true;
+        if(container->GetKind()==IContainer::ContainerKind::Tag)return true; // Metadata has no executable body or runtime storage.
         if(container->TemplateParameters.Count() || container->GetKind()==IContainer::ContainerKind::Blueprint){result.Templates.Add(anchor);return true;}
         bool exported=inheritedExport;
         for(const auto& section:container->Attributes) for(const auto& attribute:section.Attributes)
             if(attribute.Name.Equals(Text("Export"))) exported=true;
-        if (container->IsCompilerDefault && container->GetKind()!=IContainer::ContainerKind::Struct && container->GetKind()!=IContainer::ContainerKind::Library) return true; // Keep value layouts and imported library storage; callable bodies remain demand-driven.
+        if (container->IsCompilerDefault && !container->NativeLayout.NativeSymbol && container->GetKind()!=IContainer::ContainerKind::Struct && container->GetKind()!=IContainer::ContainerKind::Library) return true; // Keep value layouts and imported library storage; callable bodies remain demand-driven.
         if (const auto* node=dynamic_cast<const NodeDeclaration*>(container))
         {
             // Macros have no independently callable runtime body. Retain the
@@ -1579,6 +1779,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,
         }
         if (const auto* structure=dynamic_cast<const StructDeclaration*>(container))
         {
+            if(structure->IsUnion){TypeInfo type;structure->TryGetTypeInfo(type);type.Name=qualified;MemoryLayout::Info layout;if(!MemoryLayout::Get(type,&source,structure,layout)){result.Error=Text("Union members require fixed, non-owning value storage: ");result.Error.Append(qualified);return false;}}
             data.Bases=structure->BaseTypes;
             for(auto& base:data.Bases) base=FunctionLookup(source,structure).ResolveType(base);
             if (structure->HasLiteralBase)
@@ -1589,7 +1790,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,
             }
         }
         for (size_t i=0;i<container->Fields.Count();++i)
-        { const auto* field=container->GetField(i); AssemblyProgram::Field copy; copy.IsGlobal=data.Kind==IContainer::ContainerKind::Library; copy.Name=copy.IsGlobal ? AssemblyProgram::GlobalName(qualified,field->Name) : field->Name; copy.Owner=qualified; copy.Type=field->DeclaredType; copy.IsReadOnly=field->IsConst; copy.Declaration=field; data.Fields.Add(copy); }
+        { const auto* field=container->GetField(i); AssemblyProgram::Field copy; copy.IsGlobal=data.Kind==IContainer::ContainerKind::Library; copy.Name=copy.IsGlobal ? AssemblyProgram::GlobalName(qualified,field->Name) : field->Name; copy.Owner=qualified; copy.Type=FunctionLookup(source,container).ResolveType(field->DeclaredType); copy.IsReadOnly=field->IsConst; copy.Declaration=field; data.Fields.Add(copy); }
         result.Containers.Add(static_cast<Data&&>(data));
         if (container->IsCompilerDefault)
         {
@@ -1634,7 +1835,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,
                 // No validation job may see unresolved operand/type metadata.
                 AssemblyValidator::Context context;context.Symbols=b.Symbols;context.Owner=task.Owner;context.Scope=task.Node;
                 auto valid=AssemblyValidator::Validate(function,context);
-                if(!valid.Success){lowered.Success=false;lowered.Error=valid.Failure.Message;}
+                if(!valid.Success){lowered.Success=false;lowered.Error=valid.Failure.Message;lowered.Position=ValidationPosition(*task.Node,function,valid.Failure);}
             }
             (*b.Results)[n]=static_cast<Result&&>(lowered);
         };
@@ -1657,9 +1858,40 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,bool optimize,
     {
         auto& output=compiled[n];const auto& task=pending[n];
         if(!output.Success)
-        {result.Error=task.Prefix;result.Error.Append(".");result.Error.Append(task.Node->Name.CStr());result.Error.Append(": ");result.Error.Append(output.Error.CStr());return result;}
+        {result.Error=task.Prefix;result.Error.Append(".");result.Error.Append(task.Node->Name.CStr());result.Error.Append(": ");result.Error.Append(output.Error.CStr());result.Position=output.Position;return result;}
         if(result.Functions[n].Name.Length())output.Optimized.Name=result.Functions[n].Name;
         result.Functions[n]=static_cast<AssemblyProgram&&>(output.Optimized);
+    }
+    // Captured-array callables retain their concrete signature and lexical context.
+    // Materialize their body instead of treating an unbuilt signature as a host event.
+    struct CapturedBody {const NodeDeclaration* Target=nullptr;const NodeDeclaration* Concrete=nullptr;Text Spelling;Text LiteralBase;};
+    VEUtils::Array<CapturedBody> capturedBodies;
+    for(size_t index=0;index<result.Functions.Count();++index)
+    {
+        const auto callees=result.Functions[index].Callees;
+        for(const auto& callee:callees)
+        {
+            if(!callee.Declaration||callee.Declaration==callee.TargetDeclaration||callee.Declaration->Type==NodeDeclaration::Event)continue;
+            bool known=false;for(const auto& function:result.Functions)if(function.Declaration==callee.Declaration)known=true;if(known)continue;
+            // Repeated count-specialized calls with the same lexical target and
+            // concrete source share one body. Otherwise C++ emits duplicate
+            // overloads and the VM needlessly compiles identical signatures.
+            const Text spelling=callee.Declaration->Generate();const NodeDeclaration* canonical=nullptr;
+            for(const auto& body:capturedBodies)if(body.Target==callee.TargetDeclaration&&body.Spelling.Equals(spelling)&&body.LiteralBase.Equals(callee.Declaration->LiteralBaseField)){canonical=body.Concrete;break;}
+            if(canonical)
+            {
+                for(auto& linked:result.Functions[index].Callees)if(linked.Declaration==callee.Declaration)linked.Declaration=canonical;
+                for(auto& instruction:result.Functions[index].Code)for(auto& operand:instruction.Paramiters)if(operand.CallableDeclaration==callee.Declaration)operand.CallableDeclaration=canonical;
+                continue;
+            }
+            const auto* owner=callee.TargetDeclaration?FindOwner(source,*callee.TargetDeclaration):nullptr;
+            auto lowered=LowerOwned(*callee.Declaration,owner,optimize,nullptr,&source,false,false,callee.TargetDeclaration);
+            if(!lowered.Success){result.Error=lowered.Error;result.Position=lowered.Position;return result;}
+            lowered.Optimized.SpecializationKey=TypeFormat::SyntheticName(callee.Declaration->Generate());
+            if(owner)lowered.Optimized.Owner=DeclarationNames::Qualified(&source,*owner);
+            CapturedBody body;body.Target=callee.TargetDeclaration;body.Concrete=callee.Declaration;body.Spelling=spelling;body.LiteralBase=callee.Declaration->LiteralBaseField;capturedBodies.Add(body);
+            result.Functions.Add(static_cast<AssemblyProgram&&>(lowered.Optimized));
+        }
     }
     // Flatten storage by declaration, retaining each field's original owner.
     VEUtils::Array<unsigned char> states;

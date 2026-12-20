@@ -1,0 +1,1 @@
+struct InvalidProperty { int Value { get { } } }

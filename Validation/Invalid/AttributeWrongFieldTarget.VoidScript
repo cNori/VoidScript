@@ -1,0 +1,2 @@
+#tag [graph] GraphOnly()
+graph Test { [GraphOnly] int Value; }

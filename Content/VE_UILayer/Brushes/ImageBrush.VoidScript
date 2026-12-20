@@ -1,0 +1,52 @@
+// Explicit nearest-neighbor RGBA8 pixel-buffer fallback; no invented texture binding.
+// Packed pixel format is 0xRRGGBBAA. Maximum 64x64 keeps this fallback bounded.
+namespace UI;
+graph ImageBrush : UI.IBrush
+{
+    Array<uint> Pixels;
+    int Width = 0;
+    int Height = 0;
+    float Alpha = 1.0f;
+public:
+    node Make(){Pixels.Make();}
+    node Copy(in const UI.ImageBrush& source)
+    {
+        Pixels.Copy(source.Pixels);int.Assign(Width,source.Width);int.Assign(Height,source.Height);float.Assign(Alpha,source.Alpha);
+    }
+    node Destroy(){Pixels.Destroy();}
+    node SetPixels(in const uint[count]& pixels,in int width,in int height,out bool success)
+    {
+        bool.Assign(success,false);
+        Branch(execute,bool.Or(bool.Or(int.Less(width,1),int.Greater(width,64)),bool.Or(int.Less(height,1),int.Greater(height,64)))){true:{return;}false:{}}
+        Branch(execute,int.NotEqual(count,int.Mul(width,height))){true:{return;}false:{}}
+        Pixels.Destroy();Pixels.Make(pixels);int.Assign(Width,width);int.Assign(Height,height);bool.Assign(success,true);
+    }
+    node GetDesiredSize(out FlaxEngine.Float2 size) pure
+    {float.Assign(size.X,float.Cast(Width));float.Assign(size.Y,float.Cast(Height));}
+    node Draw(in UI.PaintContext context,in FlaxEngine.Rectangle bounds)
+    {
+        Branch(execute,bool.Or(int.LessEqual(Width,0),int.LessEqual(Height,0))){true:{return;}false:{}}
+        Branch(execute,bool.Or(float.LessEqual(bounds.Size.X,0.0f),float.LessEqual(bounds.Size.Y,0.0f))){true:{return;}false:{}}
+        FlaxEngine.Render2D.PushClip(context.ClipBounds);FlaxEngine.Render2D.PushClip(bounds);
+        node entries = ForLoop(execute,0,int.Sub(int.Mul(Width,Height),1))
+        {
+            LoopBody:
+            {
+                node pixel = Pixels.Get(ulong.Cast(entries.Index));
+                node a = uint.And(pixel.value,255u);
+                Branch(execute,uint.NotEqual(a.value,0u))
+                {
+                    true:
+                    {
+                        node color = FlaxEngine.Color.Make(float.Div(float.Cast(uint.And(uint.ShiftRight(pixel.value,24u),255u)),255.0f),float.Div(float.Cast(uint.And(uint.ShiftRight(pixel.value,16u),255u)),255.0f),float.Div(float.Cast(uint.And(uint.ShiftRight(pixel.value,8u),255u)),255.0f),float.Mul(float.Div(float.Cast(a.value),255.0f),float.Mul(Alpha,context.Opacity)));
+                        node rect = FlaxEngine.Rectangle.Make(float.Add(bounds.Location.X,float.Mul(float.Div(bounds.Size.X,float.Cast(Width)),float.Cast(int.Mod(entries.Index,Width)))),float.Add(bounds.Location.Y,float.Mul(float.Div(bounds.Size.Y,float.Cast(Height)),float.Cast(int.Div(entries.Index,Width)))),float.Div(bounds.Size.X,float.Cast(Width)),float.Div(bounds.Size.Y,float.Cast(Height)));
+                        FlaxEngine.Render2D.FillRectangle(rect.value,color.value);
+                    }
+                    false: {}
+                }
+            }
+            Completed: {}
+        }
+        FlaxEngine.Render2D.PopClip();FlaxEngine.Render2D.PopClip();
+    }
+}

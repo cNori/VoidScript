@@ -1,0 +1,2 @@
+// Reject: interfaces describe contracts, not stored variables.
+interface BadInterface { int Value; }

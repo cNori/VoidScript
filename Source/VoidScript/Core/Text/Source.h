@@ -69,6 +69,7 @@ public:
     public:
         // Editor policy only: readonly source remains inspectable and debuggable.
         bool IsReadOnlySource = false;
+        bool IsImportedSource = false;
         IAnchor() = default;
         explicit IAnchor(const LineArray& lines) : Lines(lines) {}
         explicit IAnchor(LineArray&& lines) : Lines(static_cast<LineArray&&>(lines)) {}
@@ -104,6 +105,10 @@ public:
     bool (*BindGenerated)(void*,Source&,VEUtils::String&)=nullptr;
     void* GeneratedContext=nullptr;
     bool TemplatesExpanded=false; // Internal compilation view, never serialized.
+    struct Import { VEUtils::String Path; size_t Line=0,Column=0; };
+    VEUtils::Array<Import> Imports;
+    VEUtils::String FileNamespace; // Nonempty only for namespace Name;
+    VEUtils::Array<VEUtils::String> FileUsings;
     VEUtils::Array<Anchor> Anchors;
     VEUtils::Array<AttributeSection> GlobalAttributes;
     bool HasErrors() const noexcept { return _hasErrors; }
@@ -119,6 +124,8 @@ public:
 
     // Preserves malformed input as file text and reports errors through Diagnostic.
     VOID_SCRIPT_CORE_API void Parshe(VEUtils::String source);
+    // Reuse the source attribute grammar for metadata in call/expression bodies.
+    static VOID_SCRIPT_CORE_API bool ParsheAttributeSection(const VEUtils::String&,AttributeSection&,VEUtils::String& error);
 
 private:
     friend class IContainer;

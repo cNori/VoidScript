@@ -111,23 +111,23 @@ class TypeFormatParser
                 {argument.IsType=false;argument.Value=_tree.SourceTokens[_at].text;Next();name.Append(argument.Value);}
                 else
                 {
-                    size_t child=0;if(!Type(child,depth+1))return false;argument.Type=_tree.SubType(child);name.Append(_tree.Spelling(child));
+                    size_t child=0;if(!Type(child,depth+1))return false;_tree.Rebuild();argument.Type=_tree.SubType(child);name.Append(_tree.Spelling(child));
                 }
                 specialization->Arguments.Add(static_cast<TemplateUse::Argument&&>(argument));
                 if(Is(">")){Next();name.Append(">");break;}
                 if(!Is(","))return Fail("Expected ',' or '>' after a template argument.");Next();name.Append(",");
             }
         }
-        if(Is("{") && hasName && (name.Equals(Text("Wildcard")) || name.Equals(Text("wildcard"))))
+        if(Is("{") && (!hasName || name.Equals(Text("Wildcard")) || name.Equals(Text("wildcard"))))
         {if(!Group(result,first,readOnly,depth))return false;}
         else
         {
             if(!hasName)return Fail("Expected a type format.");
-            TypeFormat::Node node;node.SourceName=name;node.Type=TypeInfo::FromName(name.CStr());node.Type.Template=specialization;node.FirstToken=first;node.EndToken=_at;node.ReadOnly=readOnly;
+            TypeFormat::Node node;node.SourceName=name;node.Type=TypeInfo::FromName(name.CStr());node.Type.Template=specialization;node.FirstToken=first;node.EndToken=_at;node.ReadOnly=readOnly||node.Type.IsLiteralType;
             result=_tree.Nodes.Count();_tree.Nodes.Add(static_cast<TypeFormat::Node&&>(node));
         }
         VEUtils::Array<size_t> arrays;
-        while(Is("[") || Is("{"))
+        while(Is("["))
         {
             if(Is("{"))return Fail("A group format must use the Wildcard inference marker.");
             TypeFormat::Node node;node.Form=TypeFormat::Kind::Array;node.FirstToken=first;node.Element=result;node.ReadOnly=readOnly;Next();
@@ -197,6 +197,14 @@ class TypeFormatParser
     }
     TypeFormatParser(TypeFormat& tree,Text& error):_tree(tree),_error(error){}
 public:
+    static bool Prefix(const Tokens& tokens,size_t first,TypeInfo& output,size_t& end,Text& error)
+    {
+        TypeFormat tree;for(size_t n=first;n<tokens.Count();++n)tree.SourceTokens.Add(tokens[n]);
+        TypeFormatParser parser(tree,error);parser._at=parser.Skip(0);
+        if(!parser.Type(tree.Root,0))return false;
+        end=first+parser._at;tree.Rebuild();output=tree.Nodes[tree.Root].Type;
+        output.Format=VEUtils::SharedObject<TypeFormat>(new TypeFormat(static_cast<TypeFormat&&>(tree)));return true;
+    }
     static bool Parse(const Tokens& tokens,TypeInfo& output,Text& error,bool forceArrayDescriptor=false)
     {
         error=Text();TypeFormat tree;

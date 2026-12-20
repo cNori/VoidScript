@@ -1,0 +1,18 @@
+// Inline parent/child attachment state.
+
+namespace UI;
+
+blueprint SlotState
+{
+    ulong Parent = 0ul;
+    ulong Child = 0ul;
+    bool Attached = false;
+
+public:
+    node Attach(in ulong parent, in ulong child)
+    {
+        ulong.Assign(Parent,parent);ulong.Assign(Child,child);bool.Assign(Attached,ulong.NotEqual(child,0ul));
+    }
+    node Detach(){ulong.Assign(Parent,0ul);ulong.Assign(Child,0ul);bool.Assign(Attached,false);}
+}
+

@@ -18,12 +18,19 @@ namespace VoidScript.Editor
             VoidScriptProject.Load(Globals.ProjectFolder, Editor.GameProject.Name);
             _proxy = new VoidScriptProxy();
             Editor.ContentDatabase.AddProxy(_proxy, true);
+            NativeContentHost.Initialize(Editor);
+            UIAssetHost.Initialize(Editor);
             EditorDockHost.Initialize();
             UIWindowRunner.Initialize(Editor);
+            TextEditorHost.Initialize(Editor);
+            UILiveSmoke.RunIfRequested();
             EditorDockSmoke.RunIfRequested();
             NativeWindowSmoke.RunIfRequested();
+            TemplateRuntimeSmoke.RunIfRequested();
             NativeRuntimeSmoke.RunIfRequested();
             HLTetrisBenchmark.RunIfRequested();
+            ContentProxySmoke.RunIfRequested();
+            UIAssetOpenSmoke.RunIfRequested();
         }
 
         /// <inheritdoc />
@@ -35,6 +42,10 @@ namespace VoidScript.Editor
                 _proxy.Dispose();
                 _proxy = null;
             }
+            UILiveSmoke.Dispose();
+            UIAssetHost.Dispose();
+            NativeContentHost.Dispose();
+            TextEditorHost.Dispose();
             UIWindowRunner.Dispose();
             EditorDockHost.Dispose();
             VoidScriptProject.Unload();
@@ -71,9 +82,7 @@ namespace VoidScript.Editor
         /// <inheritdoc />
         public override EditorWindow Open(FlaxEditor.Editor editor, ContentItem item)
         {
-            // Use the configured source editor until the native editor supports opening a file.
-            editor.CodeEditing.OpenFile(item.Path);
-            return null;
+            return VoidScriptCodeWindow.Open(item.Path);
         }
     }
 

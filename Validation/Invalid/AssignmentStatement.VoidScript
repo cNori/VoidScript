@@ -1,0 +1,2 @@
+// Reject: '=' only initializes declarations; use an Assign node to write.
+library BadAssignment { int Value; node Run() { Value = 1; } }

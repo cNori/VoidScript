@@ -1,0 +1,13 @@
+// Pointer event kinds.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+enum PointerAction : byte
+{
+    Move,
+    Down,
+    Up,
+    Wheel,
+    Enter,
+    Leave,
+}

@@ -23,7 +23,7 @@
     Text ReflectionView(const Text& name,size_t count)const
     {if(!count)return Text("{}");Text result("{");result.Append(name);result.Append(",");result.Append(Number(count));result.Append("}");return result;}
     Text ReflectionKey(const TypeInfo& type)const
-    {Text key=Number(size_t(type.Type));key.Append(":");if(type.Format)key.Append(type.Format->Nodes[type.Format->Root].Key);else{key.Append(type.Name);key.Append(type.ArrayShape);}return key;}
+    {Text key=Number(size_t(type.Type));key.Append(type.IsLiteralType&&!type.Format?":literal:":":");if(type.Format)key.Append(type.Format->Nodes[type.Format->Root].Key);else{key.Append(type.Name);key.Append(type.ArrayShape);}return key;}
     size_t ReflectType(const TypeInfo& input,const IContainer* scope=nullptr)
     {
         auto type=FunctionLookup(Symbols,scope).ResolveType(input);
@@ -92,18 +92,29 @@
         for(size_t n=0;n<Programs.Count();++n)if(Keep[n] && !Container(Programs[n].Owner)){TypeInfo scope;scope.Type=K::Library;scope.Name=Programs[n].Owner;ReflectType(scope);}
         for(const auto& event:Module.Events)if(!Container(event.Owner)){TypeInfo scope;scope.Type=K::Library;scope.Name=event.Owner;ReflectType(scope);}
         Text definitions;
+        for(size_t n=0;n<Programs.Count();++n)
+        {
+            const auto& f=Programs[n];if(!Keep[n]||f.CompilerValueOperation!=unsigned(IContainer::ValueOperation::Reflection))continue;
+            const auto name=ValueName(f),type=Type(f.CompilerValueType);const auto descriptor=ReflectionPointer(ReflectType(f.CompilerValueType,f.Declaration));
+            FactoryDeclarations.Append("static void ");FactoryDeclarations.Append(name);FactoryDeclarations.Append("(");FactoryDeclarations.Append(type);FactoryDeclarations.Append(" const&,void*&,void*&);\n");
+            definitions.Append("static void ");definitions.Append(name);definitions.Append("(");definitions.Append(type);definitions.Append(" const& value,void*& type,void*& data){type=const_cast<VE_TypeInfo*>(");definitions.Append(descriptor);definitions.Append(");");
+            if(f.CompilerValueType.Type==K::Graph&&!f.CompilerValueType.IsArray()&&!f.CompilerValueType.Format)
+                definitions.Append("auto* control=VoidScriptRuntime::SharedGraphControl::FromSlot(reinterpret_cast<void**>(value.__Object.__Data.__Sharded));data=control&&VoidScriptRuntime::SharedGraphControl::Valid(control)?control->Payload:nullptr;");
+            else definitions.Append("data=const_cast<void*>(static_cast<const void*>(&value));");
+            definitions.Append("}\n");
+        }
         for(size_t index=0;index<ReflectionTypes.Count();++index)
         {
             const auto type=ReflectionTypes[index];const NodeLowerer::Data* data=nullptr;
-            if(!type.Format&&!type.IsArray())for(const auto& candidate:Module.Containers)
+            if(!type.Format&&!type.IsArray()&&!type.IsLiteralType)for(const auto& candidate:Module.Containers)
                 if(candidate.Name.Equals(type.Name) && ((type.Type==K::Library)==(candidate.Kind==IContainer::ContainerKind::Library))){data=&candidate;break;}
             const auto* container=data?data->Declaration:nullptr;const TypeFormat::Node* format=type.Format?&type.Format->Nodes[type.Format->Root]:nullptr;
             K kind=format?(format->Form==TypeFormat::Kind::Array?K::Array:format->Form==TypeFormat::Kind::Group?K::Group:type.Type):type.IsArray()?K::Array:type.Name.Equals(Text("exec"))?K::Exec:type.Type;
-            Text display=type.Format?type.Format->Spelling(type.Format->Root):type.Name;if(!type.Format)display.Append(type.ArrayShape);
+            Text display=type.Format?type.Format->Spelling(type.Format->Root):type.Name;if(!type.Format){if(type.IsLiteralType){Text literal("const_");literal.Append(display);display=literal;}display.Append(type.ArrayShape);}
             if(container&&!container->SpecializationName.IsEmpty())display=container->SpecializationName;
             Text attributes=container?ReflectAttributes(container->Attributes):format?ReflectAttributes(format->Attributes):Text("{}");
             Text fields;size_t fieldCount=0;Text cppType,size("0"),alignment("0"),payloadSize("0"),payloadAlign("0");unsigned flags=0;
-            bool concrete=true;if(format && format->Form==TypeFormat::Kind::Array)for(const auto& dim:format->Dimensions)if(dim.IsParameter)concrete=false;
+            bool concrete=true;if(type.Format){for(const auto& node:type.Format->Nodes)for(const auto& dim:node.Dimensions)if(dim.IsParameter)concrete=false;}else for(const auto& token:Tokenizer::Tokenize(type.ArrayShape))if(token.kind==Tokenizer::Token::Identifier)concrete=false;
             const bool nativeRecord=container && !NativeName(container).IsEmpty();
             if(nativeRecord)
             {if(type.NativeSize && type.NativeAlignment){size=Number(type.NativeSize);alignment=Number(type.NativeAlignment);flags|=1;}}
@@ -113,6 +124,7 @@
                 MemoryLayout::Info layout;if(MemoryLayout::Get(type,&Symbols,container,layout)&&layout.Managed)flags|=4;
             }
             if(data && data->IsExported)flags|=8;
+            if(data&&data->Declaration)if(const auto* structure=dynamic_cast<const StructDeclaration*>(data->Declaration))if(structure->IsUnion)flags|=16;
             bool record=false;if(data&&(data->Kind==IContainer::ContainerKind::Graph||data->Kind==IContainer::ContainerKind::Struct)&&!nativeRecord&&!type.IsBuiltin())for(const auto& emitted:DefinedRecords)if(emitted.Equals(data->Name))record=true;
             Text payload=cppType;if(record&&data->Kind==IContainer::ContainerKind::Graph){payload=RecordName(data->Name);payload.Append("::Data");payloadSize=Text("sizeof(");payloadSize.Append(payload);payloadSize.Append(")");payloadAlign=Text("alignof(");payloadAlign.Append(payload);payloadAlign.Append(")");flags|=2;}
             if(record){Text alias("vs_payload_");alias.Append(Number(index));ReflectionStorage.Append("using ");ReflectionStorage.Append(alias);ReflectionStorage.Append("=");ReflectionStorage.Append(payload);ReflectionStorage.Append(";\n");payload=alias;}

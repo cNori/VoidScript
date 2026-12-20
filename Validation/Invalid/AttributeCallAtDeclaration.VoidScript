@@ -1,0 +1,2 @@
+#tag [node_usage] CallOnly()
+library Test { [CallOnly] node Run() {} }

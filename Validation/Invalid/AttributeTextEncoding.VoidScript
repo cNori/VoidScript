@@ -1,0 +1,2 @@
+#tag [graph] Label(const char8[] Text)
+[Label(u"wide")] graph Test {}

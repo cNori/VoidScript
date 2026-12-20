@@ -1,0 +1,12 @@
+// Uniform-grid placement data.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct UniformGridSlotData
+{
+    UI.Margin Padding;
+    UI.HorizontalAlignment HorizontalAlignment;
+    UI.VerticalAlignment VerticalAlignment;
+    int Row = 0;
+    int Column = 0;
+}

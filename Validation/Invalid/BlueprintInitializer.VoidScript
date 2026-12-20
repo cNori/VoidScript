@@ -1,0 +1,3 @@
+// Reject: a named blueprint is an expansion, not a runtime value.
+blueprint BadBlueprint<T Element> { Element Value; }
+graph BadOwner { BadBlueprint<int> Expansion = 0; }

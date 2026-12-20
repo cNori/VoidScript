@@ -2,6 +2,7 @@
 #include "Engine/Core/Memory/Memory.h"
 #include "Engine/Scripting/ScriptingObject.h"
 #include "VE_Reflect.h"
+#include "Engine/Platform/Base/WindowBase.h"
 namespace VoidScriptHost
 {
 template<class T,bool IsObject=__is_base_of(Object,T),bool IsScript=__is_base_of(ScriptingObject,T)>
@@ -16,8 +17,13 @@ struct NativeLifetime
     static void* Observe(T*,void*,VE_Reflect::DeletedFn){return nullptr;}
     static void Unobserve(void*){}
 };
+// Window close releases GPU backbuffers before the Object deletion protocol.
+template<class T,bool IsWindow=__is_base_of(WindowBase,T)>struct NativeObjectCleanup
+{static void Run(T*){}};
+template<class T>struct NativeObjectCleanup<T,true>
+{static void Run(T* object){object->Close(ClosingReason::EngineExit);}};
 template<class T> struct NativeLifetime<T,true,false> : NativeLifetime<T,false,false>
-{static void Destroy(T* object){if(object)object->DeleteObjectNow();}};
+{static void Destroy(T* object){if(object){NativeObjectCleanup<T>::Run(object);object->DeleteObjectNow();}}};
 template<class T> struct NativeLifetime<T,true,true> : NativeLifetime<T,true,false>
 {
     struct Watch

@@ -1,0 +1,11 @@
+// Data-only UI record. Child ID zero is unset; runtime ownership and routing are not implemented.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct PaintContext
+{
+    FlaxEngine.Rectangle ClipBounds;
+    float Opacity = 1.0f;
+    float Scale = 1.0f;
+    int Layer = 0;
+}

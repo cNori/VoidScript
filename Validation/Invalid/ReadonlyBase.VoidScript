@@ -1,0 +1,4 @@
+// Reject: a literal extension remains readonly.
+graph BadBase<T Element> : const Element[count]
+{ asm Make(in const Element[count]& values) { move r0,9; store r0,base[0]; ret; } }
+library BadConstruction { BadBase<int> Value = [1]; }

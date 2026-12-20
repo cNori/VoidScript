@@ -1,0 +1,2 @@
+#tag [graph] GraphOnly()
+library Test { Wildcard{[GraphOnly] int X} Value; }

@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)../../Cache/VoidScript/EditorSyntaxTests/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../../Cache/VoidScript/EditorSyntaxTests/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

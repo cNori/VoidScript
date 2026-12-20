@@ -1,0 +1,25 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint Slider : UI.WidgetBinding
+{
+    node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,18);Attach(element.id);}
+    node SetValue(in UI.WidgetTree& tree,in float value){
+        local
+        {
+            UI.WidgetRecord __uiSnapshot2;
+        }
+        node entry=tree.Read(Handle);
+
+        UI.WidgetRecord.Copy(__uiSnapshot2,entry.value);float.Assign(__uiSnapshot2.Value,float.Max(0.0f,float.Min(value,1.0f)));tree.Write(Handle,__uiSnapshot2);}
+    node GetValue(in UI.WidgetTree& tree,out float value){
+        local
+        {
+            UI.WidgetRecord __uiSnapshot1;
+        }
+        node entry=tree.Read(Handle);
+
+        UI.WidgetRecord.Copy(__uiSnapshot1,entry.value);float.Assign(value,__uiSnapshot1.Value);}
+}
+
+
+

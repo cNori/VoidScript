@@ -1,6 +1,14 @@
 // Named blueprint declarations are compile-time insertion sites, never types.
-    struct BlueprintAlias {Text Scope,Name,Prefix,Suffix;};
+    struct BlueprintAlias {Text Scope,Name,Prefix,Suffix,Bases;};
     VEUtils::Array<BlueprintAlias> _blueprintAliases;
+    struct LiteralBinding {Text Owner,Node,Field;};
+    VEUtils::Array<LiteralBinding> _literalBindings;
+    void BindLiteralMembers(IContainer& owner)
+    {
+        const auto qualified=DeclarationNames::Qualified(&_source,owner);
+        for(const auto& child:owner.Declarations)if(auto* node=dynamic_cast<IContainer*>(child.Get()))
+            for(const auto& binding:_literalBindings)if(binding.Owner.Equals(qualified)&&binding.Node.Equals(node->Name))node->LiteralBaseField=binding.Field;
+    }
     static Text BlueprintIdentifier(const Text& value)
     {Text out;for(size_t n=0;n<value.Length();++n){const char c=value[n];if(VEUtils::IsLetterOrDigit(c)||c=='_')out.Append(&c,1);else out.Append("_");}return out;}
     struct BlueprintEntry {Text Name;const IContainer* Declaration=nullptr;};
@@ -51,7 +59,26 @@
     {
         if(++_depth>64){--_depth;return Fail("Blueprint expansion exceeds 64 levels.");}
         struct DepthExit {size_t& Value;~DepthExit(){--Value;}} exit{_depth};
-        VEUtils::Array<Text> values,nativeValues,replacements,nativeReplacements;
+        // Flatten blueprint bases before applying the named instance prefix.
+        // Otherwise inherited fields/methods are omitted from the insertion site.
+        bool blueprintBase=false;
+        for(const auto& base:DeclarationNames::BaseNames(definition))if(FindBlueprint(base,&definition))blueprintBase=true;
+        if(blueprintBase)
+        {
+            Text text;bool kind=false;
+            for(const auto& token:Tokenizer::Tokenize(definition.Generate()))
+            {
+                if(token.kind==Tokenizer::Token::EndOfFile)continue;
+                if(!kind && Is(token,"blueprint")){text.Append("graph");kind=true;}else text.Append(token.text);
+            }
+            Source flattened;flattened.Parshe(text);
+            if(flattened.HasErrors()||flattened.Anchors.Count()!=1)return Fail("Cannot prepare inherited blueprint members.");
+            auto* owner=dynamic_cast<IContainer*>(flattened.Anchors[0].Get());if(!owner)return Fail("Invalid inherited blueprint container.");
+            ContainerMetadata(definition,*owner);
+            if(!ExpandBlueprintBases(*owner))return false;
+            return GenerateNamedBlueprint(use,scope,*owner,instance,output,alias,inherited);
+        }
+        FunctionLookup::RestrictionBindings captures;VEUtils::Array<Text> values,nativeValues,replacements,nativeReplacements;
         const size_t count=definition.TemplateParameters.Count();
         const bool pack=count && definition.TemplateParameters[count-1].IsPack;
         const size_t fixed=pack?count-1:count;
@@ -80,9 +107,10 @@
             if(argument.IsType)
             {
                 auto type=argument.Type;if(!Concrete(type,scope))return false;
+                if(formal.Type.IsArray()&&!type.IsArray()){Text array=Spelling(type);array.Append("[]");Text error;if(!TypeFormatParser::Parse(Tokenizer::Tokenize(array),type,error,true)){_error=error;return false;}}
                 TypeInfo resolved;Text error;if(!FunctionLookup(_source,scope).TryResolveType(type,resolved,error)){_error=error;return false;}
-                if(formal.Type.IsGenericCategory()&&!formal.Type.AcceptsCategory(resolved))return Fail("Blueprint argument does not satisfy its type-category constraint.");
-                value=Spelling(resolved);native=nativeType(resolved);
+                auto restriction=formal.Type;if((!restriction.IsArray()&&!Concrete(restriction,&definition))||!FunctionLookup(_source,&definition).AcceptsRestriction(restriction,resolved,_error,nullptr,&captures))return false;
+                value=Spelling(resolved);if(formal.IsConst&&formal.Type.IsArray()&&(value.Length()<6||!value.Substring(0,6).Equals(Text("const ")))){Text text("const ");text.Append(value);value=text;}native=nativeType(resolved);
             }
             else
             {
@@ -133,12 +161,14 @@
         alias.Suffix=Text("_");alias.Suffix.Append(instance);
         if(inherited){alias.Prefix.Clear();alias.Suffix.Clear();}
         VEUtils::Array<Text> members;
+        if(definition.CompilerLiteralExtension.IsArray())members.Add(Text("base"));
         for(const auto& field:definition.Fields)members.Add(static_cast<const VariableDeclaration*>(field.Get())->Name);
+        for(const auto& property:definition.Properties)members.Add(static_cast<const PropertyDeclaration*>(property.Get())->Name);
         for(const auto& child:definition.Declarations)if(const auto* c=dynamic_cast<const IContainer*>(child.Get())){bool known=false;for(const auto& name:members)if(name.Equals(c->Name))known=true;if(!known)members.Add(c->Name);}
         for(const auto& member:members)
         {
             Text generated=alias.Prefix;generated.Append(member);generated.Append(alias.Suffix);
-            for(const auto& field:scope->Fields)if(static_cast<const VariableDeclaration*>(field.Get())->Name.Equals(generated))return Fail("Blueprint generated member collides with an existing field.");
+            for(const auto& field:scope->Fields)if(static_cast<const VariableDeclaration*>(field.Get())->Name.Equals(generated)){Fail("Blueprint generated member collides with an existing field: ");_error.Append(generated);_error.Append(" in ");_error.Append(scope->Name);return false;}
         }
         const auto replace=[&](const Text& text,const VEUtils::Array<Text>& shadowed)->Text
         {
@@ -162,12 +192,14 @@
                         }
                         result.Append(replacements[n]);at=end-1;done=true;break;
                     }
+                    if(!done)for(const auto& capture:captures)if(token.text.Equals(capture.Name)){result.Append(capture.Value);done=true;break;}
                     if(!done)
                     {
                         size_t previous=at;while(previous&&tokens[previous-1].IsTrivia())--previous;
                         const bool memberAccess=previous&&Is(tokens[previous-1],".");size_t receiver=previous?previous-1:0;while(receiver&&tokens[receiver-1].IsTrivia())--receiver;
                         const bool own=memberAccess&&receiver&&Is(tokens[receiver-1],"this");bool shadow=false;for(const auto& name:shadowed)if(name.Equals(token.text))shadow=true;
-                        if((!memberAccess&&!shadow)||own)for(const auto& member:members)if(member.Equals(token.text)){result.Append(alias.Prefix);result.Append(member);result.Append(alias.Suffix);done=true;break;}
+                        if((!memberAccess&&!shadow)||own)for(const auto& member:members)if(member.Equals(token.text)){if(member.Equals(Text("base"))&&!memberAccess&&scope->GetKind()==IContainer::ContainerKind::Graph)result.Append("this.");result.Append(alias.Prefix);result.Append(member);result.Append(alias.Suffix);done=true;break;}
+                        if(!done&&!memberAccess&&!shadow){const auto type=FunctionLookup(_source,&definition).ResolveType(TypeInfo::FromName(token.text.CStr()));if(type.SymbolId&&!type.Name.Equals(token.text)){result.Append(type.Name);done=true;}}
                     }
                 }
                 if(!done)result.Append(token.text);if(Is(token,"]")&&brackets&&!--brackets)nativeAttribute=false;
@@ -175,10 +207,37 @@
             return result;
         };
         const auto access=[](VariableDeclaration::Access a)->Text{switch(a){case VariableDeclaration::Access::Private:return Text("private:\n");case VariableDeclaration::Access::Protected:return Text("protected:\n");case VariableDeclaration::Access::Internal:return Text("internal:\n");default:return Text("public:\n");}};
+        if(definition.CompilerLiteralExtension.IsArray())
+        {
+            VEUtils::Array<Text> shadowed;Text spelling=replace(Spelling(definition.CompilerLiteralExtension),shadowed);TypeInfo extension;Text error;
+            if(!TypeFormatParser::Parse(Tokenizer::Tokenize(spelling),extension,error,true)){_error=error;return false;}
+            auto tree=VEUtils::SharedObject<TypeFormat>(new TypeFormat(*extension.Format));for(size_t at=tree->Root;;){tree->Nodes[at].ReadOnly=false;if(tree->Nodes[at].Form!=TypeFormat::Kind::Array)break;at=tree->Nodes[at].Element;}
+            for(auto& node:tree->Nodes)if(node.Form==TypeFormat::Kind::Array){bool capture=false;for(const auto& dim:node.Dimensions)capture=capture||dim.IsParameter;if(capture)node.Dimensions.Clear();}tree->Rebuild();
+            Text field=alias.Prefix;field.Append("base");field.Append(alias.Suffix);output.Append("private:\nconst ");output.Append(tree->Spelling(tree->Root));output.Append(" ");output.Append(field);output.Append(";\n");
+            for(const auto& child:definition.Declarations)if(const auto* node=dynamic_cast<const NodeDeclaration*>(child.Get()))if(node->Name.Equals(Text("Make"))&&node->Pins.Count()&&node->GetPin(0)->DeclaredType.IsArray())
+            {Text callable=alias.Prefix;callable.Append("Make");callable.Append(alias.Suffix);_literalBindings.Add(LiteralBinding{DeclarationNames::Qualified(&_source,*scope),callable,field});}
+        }
+        // Propagate the base list of this already-flattened definition. Reading
+        // the original blueprint again would reinsert inherited members twice.
+        alias.Bases.Clear();
+        if(!definition.CompilerLiteralExtension.IsArray())
+        {
+            bool bases=false;int brackets=0,angles=0;
+            for(const auto& token:Tokenizer::Tokenize(definition.Generate()))
+            {
+                if(Is(token,"["))++brackets;else if(Is(token,"]"))--brackets;if(brackets)continue;
+                if(Is(token,"<"))++angles;else if(Is(token,">"))--angles;
+                if(!angles&&Is(token,"{"))break;
+                if(!angles&&Is(token,":")){bases=true;continue;}
+                if(bases&&token.kind!=Tokenizer::Token::EndOfFile)alias.Bases.Append(token.text);
+            }
+            VEUtils::Array<Text> none;alias.Bases=replace(alias.Bases,none);
+        }
         for(const auto& member:definition.Members)
         {
             VEUtils::Array<Text> shadowed;VariableDeclaration::Access visibility=VariableDeclaration::Access::Default;
             if(const auto* field=dynamic_cast<const VariableDeclaration*>(member.Get()))visibility=field->Accessibility;
+            if(dynamic_cast<const PropertyDeclaration*>(member.Get()))shadowed.Add(Text("value"));
             if(const auto* c=dynamic_cast<const IContainer*>(member.Get()))
             {
                 visibility=c->Accessibility;
@@ -192,8 +251,8 @@
     {
         if(owner.Generate().Equals(text))return true;
         Source parsed;parsed.Parshe(text);IContainer* next=nullptr;for(const auto& a:parsed.Anchors)if(auto* c=dynamic_cast<IContainer*>(a.Get())){if(next)return Fail("Blueprint produced multiple receiving containers.");next=c;}
-        if(parsed.HasErrors()||!next)return Fail("Cannot parse declarations generated by a named blueprint.");
-        ContainerMetadata(owner,*next);owner.SetLines(next->GetLines());owner.Parshe();if(owner.HasErrors())return Fail("Cannot rebuild the receiving blueprint scope.");ContainerMetadata(*next,owner);ReindexBlueprints();return true;
+        if(parsed.HasErrors()||!next){_error=Text("Cannot parse declarations generated by a named blueprint.");if(Diagnostic::Count()){_error.Append(" ");_error.Append(Diagnostic::Get(Diagnostic::Count()-1));}return false;}
+        ContainerMetadata(owner,*next);owner.SetLines(next->GetLines());owner.Parshe();if(owner.HasErrors())return Fail("Cannot rebuild the receiving blueprint scope.");ContainerMetadata(*next,owner);BindLiteralMembers(owner);ReindexBlueprints();return true;
     }
     bool ExpandBlueprintMembers(IContainer& owner)
     {
@@ -222,6 +281,7 @@
                 if(!replaced){if(line.Type==Source::Line::TypeKind::AnchorReference)line.Reference->AppendTo(text);else{Source::FileSegment segment;segment.GetLines().Add(line);segment.AppendTo(text);}}
             }
             text=RewriteBlueprintAliases(text,aliases,false);if(_error.Length()||!ReparseBlueprintContainer(owner,text))return false;
+            for(const auto& alias:aliases){IContainer::BlueprintMember member;member.Name=alias.Name;member.Prefix=alias.Prefix;member.Suffix=alias.Suffix;owner.BlueprintMembers.Add(member);}
             if(round==63)return Fail("Recursive blueprint expansion exceeds 64 levels.");
         }
         for(const auto& child:owner.Declarations)if(auto* c=dynamic_cast<IContainer*>(child.Get()))if(!ExpandBlueprintMembers(*c))return false;

@@ -1,0 +1,10 @@
+// Metadata declarations use node parameter grammar with stricter policies.
+namespace ValidationTags
+{
+    #tag [struct,graph] Asset(const bool IsBinary, const wildcard metadata_header)
+    #tag [field] Savable()
+    #tag [node,node_usage,parameter,argument,expression,base_type] EditorHint(
+        const char16[2][3] Labels,
+        const Wildcard[{int Key,float Value}] Entries
+    );
+}

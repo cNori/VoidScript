@@ -1,0 +1,10 @@
+// UE5 enum counterpart: EHorizontalAlignment. Names omit engine prefixes.
+namespace UI;
+
+enum HorizontalAlignment : byte
+{
+    Fill,
+    Left,
+    Center,
+    Right,
+}

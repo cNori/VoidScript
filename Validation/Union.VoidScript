@@ -1,0 +1,91 @@
+// Unions are anonymous field storage blocks, never global type declarations.
+struct ValidationWord
+{
+    union
+    {
+        uint Bits;
+        int Signed;
+        float Number;
+    }
+}
+struct ValidationUnionPair
+{
+    int X = 7;
+    int Y = 11;
+}
+struct ValidationWide
+{
+    union
+    {
+        ValidationUnionPair Pair;
+        ulong Bits;
+    }
+}
+struct ValidationMixedUnion
+{
+    byte Prefix = 3sb;
+    union { uint Bits; float Number; }
+    short Suffix = 5s;
+}
+struct ValidationTwoUnions
+{
+    union { int A; float B; }
+    int Middle = 7;
+    union { long C; double D; }
+}
+[Export]
+library UnionCases
+{
+    ValidationWord Word;
+    ValidationWord Copy;
+    ValidationWord Initial;
+    ValidationWide Wide;
+    ValidationMixedUnion Mixed;
+    ValidationTwoUnions Two;
+
+    node Overlap(out int result)
+    {
+        uint.Assign(Word.Bits,1065353216u);
+        int.Assign(result,0);
+        Branch(execute,float.Equal(Word.Number,1.0f))
+        {
+            true: { int.Assign(result,1); }
+            false: { }
+        }
+    }
+    node CopyBits(out int result)
+    {
+        uint.Assign(Word.Bits,1065353216u);
+        ValidationWord.Copy(Copy,Word);
+        uint.Assign(Word.Bits,0u);
+        int.Assign(result,0);
+        Branch(execute,float.Equal(Copy.Number,1.0f))
+        {
+            true: { int.Assign(result,1); }
+            false: { }
+        }
+    }
+    node DefaultZero(out int result)
+    {
+        int.Assign(result,0);
+        Branch(execute,float.Equal(Initial.Number,0.0f))
+        {
+            true: { int.Assign(result,1); }
+            false: { }
+        }
+    }
+    node NestedDefaults(out int result)
+    {
+        int.Assign(result,int.Add(Wide.Pair.X,Wide.Pair.Y));
+    }
+    node MixedFieldDefaults(out int result)
+    {
+        uint.Assign(Mixed.Bits,1065353216u);
+        int.Assign(result,0);
+        Branch(execute,bool.And(float.Equal(Mixed.Number,1.0f),bool.And(byte.Equal(Mixed.Prefix,3sb),short.Equal(Mixed.Suffix,5s))))
+        {
+            true: { int.Assign(result,1); }
+            false: { }
+        }
+    }
+}

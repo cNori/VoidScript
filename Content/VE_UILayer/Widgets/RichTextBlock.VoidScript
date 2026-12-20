@@ -1,0 +1,24 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint RichTextBlock : UI.WidgetBinding
+{
+    public:
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        node element=tree.Add(parent,12);Attach(element.id);
+    }
+    asm ReadGlyph(in const char8[count]& text,in int index,out char8 value) pure
+    {load r0,text[index];store r0,value;ret;}
+    node PaintTextWithBrush(in const char8[count]& text,in float x,in float y,in UI.TextBrush& brush)
+    {
+        node letters=ForLoop(execute,0,int.Sub(count,1))
+        {
+            LoopBody:{node code=ReadGlyph(text,letters.Index);brush.DrawGlyph(int.Cast(code.value),float.Add(x,float.Mul(float.Cast(letters.Index),12.0f)),y,2.0f);}
+            Completed:{}
+        }
+    }
+}
+
+
+
+

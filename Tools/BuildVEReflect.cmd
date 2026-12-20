@@ -5,8 +5,8 @@ if errorlevel 1 (
     for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
 )
 if not exist "%~dp0../Binaries/Tools" mkdir "%~dp0../Binaries/Tools"
-if not exist "%~dp0../Cache/NativeReflect" mkdir "%~dp0../Cache/NativeReflect"
-pushd "%~dp0../Cache/NativeReflect"
+if not exist "%~dp0../Cache/VE_Reflect/Tool" mkdir "%~dp0../Cache/VE_Reflect/Tool"
+pushd "%~dp0../Cache/VE_Reflect/Tool"
 cl "%~dp0VEReflect/Main.cpp" "%~dp0../Source/VoidScript/Core/Text/Source.cpp" "%~dp0../Source/VoidScript/Core/Text/SourceModel.cpp" "%~dp0../Source/VoidScript/Core/Project/Settings.cpp" "%~dp0../Source/VoidScript/Core/Graph/NodeInstance.cpp" "%~dp0../Source/VoidScript/Diagnostic.cpp" /I"%~dp0../Source/VE_Reflect" /nologo /std:c++14 /EHsc /utf-8 /O2 /W4 /D_CRT_SECURE_NO_WARNINGS /Fe:"%~dp0../Binaries/Tools/VE_Reflect.exe"
 set result=%errorlevel%
 popd

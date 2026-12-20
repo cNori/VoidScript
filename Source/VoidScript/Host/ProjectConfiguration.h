@@ -1,6 +1,7 @@
 #pragma once
 #include "Engine/Core/Types/String.h"
 #include "Engine/Core/Collections/Array.h"
+class Source;
 namespace VoidScriptHost
 {
 class VOIDSCRIPT_API ProjectConfiguration
@@ -21,6 +22,7 @@ public:
     static bool IsEnabled();
     static bool UsesJit();
     static uint64 Revision();
+    static bool LoadSource(const Snapshot&,const String& source,const String& path,Source& result,Array<String>& files,String& error);
     static bool CollectSources(const Snapshot&,Array<String>& files,String& error);
     static String Resolve(const Snapshot&,const String& path);
     static String UnitName(const String& sourcePath);

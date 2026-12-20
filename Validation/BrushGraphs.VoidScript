@@ -1,0 +1,58 @@
+#include "../Content/VE_UILayer/Interfaces/IBrush.VoidScript"
+#include "../Content/VE_UILayer/Data/PaintContext.VoidScript"
+#include "../Content/VE_UILayer/Brushes/ColorBrush.VoidScript"
+#include "../Content/VE_UILayer/Brushes/TextBrush.VoidScript"
+#include "../Content/VE_UILayer/Brushes/ImageBrush.VoidScript"
+
+library BrushValidation
+{
+    UI.ColorBrush Color;
+    UI.ColorBrush ColorCopy;
+    UI.TextBrush Text;
+    UI.TextBrush TextCopy;
+    UI.ImageBrush Image;
+    UI.ImageBrush ImageCopy;
+    const uint[count] SamplePixels = [4278190335u,16711935u,65535u,4294967040u];
+    const uint[count] InvalidPixels = [1u];
+    node main(out int errorcode)
+    {
+        int.Assign(errorcode,1);
+        Color.Make();Color.SetTint(0.1f,0.7f,0.3f,1.0f);
+        ColorCopy.Copy(Color);ColorCopy.SetBorderThickness(4.0f);
+        Text.Make(u8"BRUSH TEST 123");TextCopy.Copy(Text);
+        Image.Make();
+        node image = Image.SetPixels(SamplePixels,2,2);
+        Branch(execute,bool.Not(image.success)){true:{return;}false:{}}
+        ImageCopy.Copy(Image);
+        int.Assign(errorcode,2);
+        Branch(execute,int.NotEqual(Text.Length,14)){true:{return;}false:{}}
+        Text.SetText(u8"CHANGED");
+        Branch(execute,int.NotEqual(TextCopy.Length,14)){true:{return;}false:{}}
+        Branch(execute,int.NotEqual(Image.Width,2)){true:{return;}false:{}}
+        int.Assign(errorcode,0);
+    }
+    node SetClip(in UI.PaintContext& context,in float x,in float y,in float w,in float h){float.Assign(context.ClipBounds.Location.X,x);float.Assign(context.ClipBounds.Location.Y,y);float.Assign(context.ClipBounds.Size.X,w);float.Assign(context.ClipBounds.Size.Y,h);}
+    node Draw()
+    {
+        local { UI.PaintContext context; }
+        float.Assign(context.Opacity,1.0f);
+SetClip(context,0.0f,0.0f,800.0f,600.0f);
+        node rect2 = FlaxEngine.Rectangle.Make(30.0f,50.0f,180.0f,90.0f);Color.Draw(context,rect2.value);
+        node rect3 = FlaxEngine.Rectangle.Make(240.0f,50.0f,180.0f,90.0f);ColorCopy.Draw(context,rect3.value);
+        node rect4 = FlaxEngine.Rectangle.Make(30.0f,180.0f,300.0f,30.0f);TextCopy.Draw(context,rect4.value);
+        node rect5 = FlaxEngine.Rectangle.Make(30.0f,250.0f,160.0f,160.0f);ImageCopy.Draw(context,rect5.value);
+        float.Assign(context.Opacity,0.5f);
+SetClip(context,240.0f,250.0f,120.0f,120.0f);
+        node rect7 = FlaxEngine.Rectangle.Make(240.0f,250.0f,160.0f,160.0f);Image.Draw(context,rect7.value);
+    }
+    node Release(){Color.Destroy();ColorCopy.Destroy();Text.Destroy();TextCopy.Destroy();Image.Destroy();ImageCopy.Destroy();}
+}
+
+
+
+
+
+
+
+
+

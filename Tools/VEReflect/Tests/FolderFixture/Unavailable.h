@@ -1,0 +1,1 @@
+#error Deliberately unavailable for the selected target

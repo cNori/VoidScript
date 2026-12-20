@@ -1,0 +1,10 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint Image : UI.WidgetBinding
+{
+    node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,15);Attach(element.id);}
+    node SetBrush(in UI.WidgetTree& tree,in const UI.ImageBrush& brush){tree.SetImage(Handle,brush);}
+}
+
+
+

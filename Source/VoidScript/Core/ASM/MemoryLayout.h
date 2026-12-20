@@ -10,11 +10,12 @@
 struct MemoryLayout
 {
     using Text=AssemblyProgram::Text;
-    struct Info { size_t Size=0,Alignment=1;TypeInfo Primitive;bool Managed=false; };
+    struct Info { size_t Size=0,Alignment=1;TypeInfo Primitive;bool Managed=false;bool Trivial=true; };
     static const IContainer* Find(const Source* source,const Text& name)
     {
         if(!source)return nullptr;
         const IContainer* found=nullptr;
+        if(FunctionLookup::CachedTypeDeclaration(*source,name,found))return found&&(found->GetKind()==IContainer::ContainerKind::Struct||found->GetKind()==IContainer::ContainerKind::Enum)?found:nullptr;
         const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void
         {
             const auto* container=dynamic_cast<const IContainer*>(anchor.Get());if(!container)return;
@@ -36,17 +37,18 @@ struct MemoryLayout
     {
         if(depth>64)return false;
         const TypeInfo type=source ? FunctionLookup(*source,scope).ResolveType(input) : input;
+        info.Trivial=info.Trivial&&!type.NativeRequiresLifetime;
         if(type.Format)
         {
             Text error;if(!type.Format->ValidateNaming(error))return false;
             const auto& tree=*type.Format;const auto& node=tree.Nodes[tree.Root];
-            if(node.Form==TypeFormat::Kind::Array){info.Managed=true;info.Size=sizeof(VoidScriptRuntime::FormatArrayData);info.Alignment=alignof(VoidScriptRuntime::FormatArrayData);return true;}
+            if(node.Form==TypeFormat::Kind::Array){info.Managed=true;info.Trivial=false;info.Size=sizeof(VoidScriptRuntime::FormatArrayData);info.Alignment=alignof(VoidScriptRuntime::FormatArrayData);return true;}
             if(node.Form==TypeFormat::Kind::Group)
             {
                 size_t size=0,alignment=1;
                 for(const auto& member:node.Members)
                 {
-                    Info item;if(!Get(tree.SubType(member.Type),source,scope,item,depth+1))return false;info.Managed=info.Managed||item.Managed;
+                    Info item;if(!Get(tree.SubType(member.Type),source,scope,item,depth+1))return false;info.Managed=info.Managed||item.Managed;info.Trivial=info.Trivial&&item.Trivial;
                     const size_t padding=(item.Alignment-size%item.Alignment)%item.Alignment;
                     if(size>SIZE_MAX-padding || size+padding>SIZE_MAX-item.Size)return false;size+=padding+item.Size;if(alignment<item.Alignment)alignment=item.Alignment;
                 }
@@ -54,19 +56,20 @@ struct MemoryLayout
                 if(size>SIZE_MAX-padding)return false;info.Size=size+padding;info.Alignment=alignment;return true;
             }
         }
-        if(!type.IsArray() && type.IsWildcard()){info.Managed=true;info.Size=sizeof(VoidScriptRuntime::WildcardValue);info.Alignment=alignof(VoidScriptRuntime::WildcardValue);return true;}
-        if(!type.IsArray() && type.Type==TypeInfo::Kind::Graph){info.Managed=true;info.Size=sizeof(VoidScriptRuntime::GraphLifetime::Reference);info.Alignment=alignof(VoidScriptRuntime::GraphLifetime::Reference);return true;}
+        if(!type.IsArray() && type.IsWildcard()){info.Managed=true;info.Trivial=false;info.Size=sizeof(VoidScriptRuntime::WildcardValue);info.Alignment=alignof(VoidScriptRuntime::WildcardValue);return true;}
+        if(!type.IsArray() && type.Type==TypeInfo::Kind::Graph){info.Managed=true;info.Trivial=false;info.Size=sizeof(VoidScriptRuntime::GraphLifetime::Reference);info.Alignment=alignof(VoidScriptRuntime::GraphLifetime::Reference);return true;}
         if(type.IsArray())
         {
             MemoryRange range;Text text=type.Name;text.Append(type.ArrayShape.CStr());
             if(!MemoryRange::Parse(text,range)||range.ExplicitStart||range.End.IsRegister)return false;
             TypeInfo element=type;element.ArrayShape.Clear();Info item;
             if(!Get(element,source,scope,item,depth+1)||range.End.Value>SIZE_MAX/item.Size)return false;
-            info.Size=item.Size*static_cast<size_t>(range.End.Value);info.Alignment=item.Alignment;info.Managed=item.Managed;return true;
+            info.Size=item.Size*static_cast<size_t>(range.End.Value);info.Alignment=item.Alignment;info.Managed=item.Managed;info.Trivial=info.Trivial&&item.Trivial;return true;
         }
         if(type.Type==TypeInfo::Kind::MemoryAddress || type.Type==TypeInfo::Kind::Event) { info.Size=sizeof(void*);info.Alignment=alignof(void*);info.Primitive=type;return true; }
         if(type.IsNumeric()||type.IsCharacter()||type.Type==TypeInfo::Kind::Boolean)
         { info.Size=type.BitWidth()/8;info.Alignment=info.Size;info.Primitive=type;return info.Size!=0; }
+        if(type.Type==TypeInfo::Kind::Enum)if(const auto* enumeration=dynamic_cast<const EnumDeclaration*>(Find(source,type.Name)))return Get(enumeration->UnderlyingType,source,enumeration,info,depth+1);
         if(type.NativeSize && type.NativeAlignment && (type.NativeSymbol || !source || !Find(source,type.Name)))
         { info.Size=type.NativeSize;info.Alignment=type.NativeAlignment;return true; }
         const auto* declaration=Find(source,type.Name);
@@ -77,18 +80,25 @@ struct MemoryLayout
         {
             if(level>64)return false;
             if(record.HasLiteralBase)
-            { Info item;if(!Get(record.LiteralBase,source,&record,item,level+1))return false;if(size>SIZE_MAX-item.Size)return false;size+=item.Size;if(alignment<item.Alignment)alignment=item.Alignment; }
+            { Info item;if(!Get(record.LiteralBase,source,&record,item,level+1))return false;if(size>SIZE_MAX-item.Size)return false;size+=item.Size;info.Trivial=info.Trivial&&item.Trivial;if(alignment<item.Alignment)alignment=item.Alignment; }
             for(const auto& anchor:record.Fields)
             {
                 const auto* field=static_cast<const VariableDeclaration*>(anchor.Get());Info item;
-                if(field->IsReference || !Get(field->DeclaredType,source,&record,item,level+1))return false;info.Managed=info.Managed||item.Managed;
+                if(field->IsReference || !Get(field->DeclaredType,source,&record,item,level+1))return false;info.Managed=info.Managed||item.Managed;info.Trivial=info.Trivial&&item.Trivial;
+                if(record.IsUnion&&(item.Managed||field->DeclaredType.NativeRequiresLifetime))return false;
+                if(field->UnionGroup)
+                {
+                    bool first=true;for(const auto& earlier:record.Fields){const auto* other=static_cast<const VariableDeclaration*>(earlier.Get());if(other==field)break;if(other->UnionGroup==field->UnionGroup)first=false;}if(!first)continue;
+                    for(const auto& grouped:record.Fields){const auto* other=static_cast<const VariableDeclaration*>(grouped.Get());if(other->UnionGroup!=field->UnionGroup)continue;Info member;if(!Get(other->DeclaredType,source,&record,member,level+1)||member.Managed||other->IsReference||other->DeclaredType.NativeRequiresLifetime||other->DeclaredType.IsArray()||other->DeclaredType.Format)return false;info.Trivial=info.Trivial&&member.Trivial;if(item.Size<member.Size)item.Size=member.Size;if(item.Alignment<member.Alignment)item.Alignment=member.Alignment;}
+                    item.Size+=(item.Alignment-item.Size%item.Alignment)%item.Alignment;
+                }
                 const size_t padding=(item.Alignment-size%item.Alignment)%item.Alignment;
                 if(size>SIZE_MAX-padding || size+padding>SIZE_MAX-item.Size)return false;
                 size+=padding+item.Size;if(alignment<item.Alignment)alignment=item.Alignment;
             }
             for(const auto& base:record.BaseTypes)
             {
-                const auto resolved=FunctionLookup(*source,&record).ResolveType(base);
+                const auto resolved=FunctionLookup(*source,&record).ResolveType(base);info.Trivial=info.Trivial&&!resolved.NativeRequiresLifetime;
                 const auto* parent=dynamic_cast<const StructDeclaration*>(Find(source,resolved.Name));
                 if(!parent||!self(self,*parent,level+1))return false;
             }
@@ -144,9 +154,16 @@ struct MemoryLayout
             {
                 const auto* field=static_cast<const VariableDeclaration*>(anchor.Get());Info layout;
                 if(!Get(field->DeclaredType,source,&owner,layout))return false;
+                if(field->UnionGroup)
+                {
+                    bool first=true;for(const auto& earlier:owner.Fields){const auto* other=static_cast<const VariableDeclaration*>(earlier.Get());if(other==field)break;if(other->UnionGroup==field->UnionGroup)first=false;}if(!first)continue;
+                    for(const auto& grouped:owner.Fields){const auto* other=static_cast<const VariableDeclaration*>(grouped.Get());if(other->UnionGroup!=field->UnionGroup)continue;Info member;if(!Get(other->DeclaredType,source,&owner,member))return false;if(layout.Size<member.Size)layout.Size=member.Size;if(layout.Alignment<member.Alignment)layout.Alignment=member.Alignment;}
+                    layout.Size+=(layout.Alignment-layout.Size%layout.Alignment)%layout.Alignment;
+                }
                 const size_t padding=(layout.Alignment-cursor%layout.Alignment)%layout.Alignment;
                 if(cursor>SIZE_MAX-padding || cursor+padding>SIZE_MAX-layout.Size)return false;cursor+=padding;
-                if(field->Name.Equals(name)){type=FunctionLookup(*source,&owner).ResolveType(field->DeclaredType);offset=cursor;return true;}
+                if(!field->UnionGroup){if(field->Name.Equals(name)){type=FunctionLookup(*source,&owner).ResolveType(field->DeclaredType);offset=cursor;return true;}}
+                else for(const auto& grouped:owner.Fields){const auto* other=static_cast<const VariableDeclaration*>(grouped.Get());if(other->UnionGroup==field->UnionGroup&&other->Name.Equals(name)){type=FunctionLookup(*source,&owner).ResolveType(other->DeclaredType);offset=cursor;return true;}}
                 cursor+=layout.Size;
             }
             for(const auto& base:owner.BaseTypes)

@@ -1,0 +1,2 @@
+struct Base { int Value; }
+struct InvalidUnion : Base { union { int A; float B; } }

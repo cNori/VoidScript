@@ -1,0 +1,11 @@
+// Reject structural/duck typing: matching an event name does not implement a contract.
+interface Contract { event Run(); }
+graph Pretender
+{
+    event Run();
+    node Make() { }
+    node Copy(in const Pretender& source) { }
+    node Destroy() { }
+}
+graph Restricted<Contract T> { }
+library BadRestriction { Restricted<Pretender> Value; }

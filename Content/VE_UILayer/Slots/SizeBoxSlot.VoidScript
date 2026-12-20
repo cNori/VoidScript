@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint SizeBoxSlot
+{
+    UI.PanelSlot<UI.SizeBoxSlotData> Slot;
+
+public:
+    node SetSettings(in UI.SizeBoxSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

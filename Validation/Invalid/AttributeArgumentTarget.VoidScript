@@ -1,0 +1,2 @@
+#tag [node] Decl()
+library Test { int value; node Run() { int.Assign(value,[Decl] 1); } }

@@ -1,0 +1,21 @@
+#include "../Content/VE_UILayer/Layout.VoidScript"
+#include "../Content/Standard/ScriptableAsset.VoidScript"
+#include "../Content/Editor/UI/Document.VoidScript"
+#include "../Content/Editor/UI/DocumentAccess.VoidScript"
+#include "../Content/Editor/UI/DesignerModel.VoidScript"
+graph UIAssetOwner
+{
+    UIEditor.DesignerModel Model;
+    node Make(){Model.Reset();}
+    node Destroy(){}
+    node Roundtrip(out int result)
+    {
+        int.Assign(result,1);node blank=Model.Load(u8"Content/Editor/UI/Templates/UI.VoidAsset");Branch(execute,bool.Or(bool.Not(blank.success),int.NotEqual(Model.Document.Count,0))){true:{int.Assign(result,3);return;}false:{}}
+        node saved=Model.Save(u8"Cache/UIRuntime/UIBlank.VoidAsset");Branch(execute,bool.Not(saved.success)){true:{return;}false:{}}
+        Model.Add(3);Model.Add(1);node changed=Model.Save(u8"Cache/UIRuntime/UIRoundtrip.VoidAsset");Branch(execute,bool.Not(changed.success)){true:{int.Assign(result,2);return;}false:{}}
+        Model.Reset();node loaded=Model.Load(u8"Cache/UIRuntime/UIRoundtrip.VoidAsset");
+        Branch(execute,bool.And(loaded.success,int.Equal(Model.Document.Count,2))){true:{node child=UIEditor.DocumentAccess.Read(Model.Document,1);Branch(execute,int.Equal(child.value.ParentId,1)){true:{int.Assign(result,0);}false:{}}}false:{}}
+    }
+}
+[Export] library UIAssetCases
+{UIAssetOwner Owner;node Roundtrip(out int result){Owner.Make();node checked=Owner.Roundtrip();int.Assign(result,checked.result);Owner.Destroy();}}

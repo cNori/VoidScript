@@ -19,12 +19,16 @@ class VEUtils
 {
     friend struct VEReflectTool;
     friend struct VoidProjectSettings;
+    friend struct ProgramEntry;
     friend struct SourceModel;
     friend struct AssemblyInstruction;
     friend struct AssemblyVariable;
     friend class  Diagnostic;
     friend class IContainer;
     friend class NodeDeclaration;
+    friend class TagDeclaration;
+    friend class AttributeValidation;
+    friend struct InitializerValidation;
     friend struct NodeInstance;
     friend struct PinInstance;
     friend class VariableDeclaration;
@@ -50,6 +54,7 @@ class VEUtils
     friend struct TypeFormat;
     friend struct TemplateUse;
     friend class TemplateExpander;
+    friend class SourceMetadata;
     friend class TypeFormatParser;
     friend class CompositeInitializer;
     friend class VoidScriptRuntime::CompositeValue;

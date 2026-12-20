@@ -1,0 +1,65 @@
+#include "WidgetBinding.VoidScript"
+namespace UI;
+// A logical item index is separate from its pooled row handle. Populate reused
+// rows through GetEntry after changing the visible range; model ownership stays outside UI.
+blueprint CollectionView : UI.WidgetBinding
+{
+    int ItemCount=0;int FirstVisible=0;int EntryCapacity=16;int Columns=1;
+    float EntryWidth=160.0f;float EntryHeight=24.0f;
+    node MakeVirtual(in UI.WidgetTree& tree,in int parent,in int columns,in int capacity)
+    {
+        local { UI.WidgetRecord record; }
+        node root=tree.Add(parent,0);Attach(root.id);int.Assign(Columns,int.Max(1,columns));int.Assign(EntryCapacity,int.Max(1,int.Min(capacity,64)));
+        int.Assign(ItemCount,0);int.Assign(FirstVisible,0);tree.SetRect(Handle,0.0f,0.0f,float.Mul(EntryWidth,float.Cast(Columns)),192.0f);
+        node owner=tree.Read(Handle);UI.WidgetRecord.Copy(record,owner.value);int.Assign(record.ActiveIndex,-1);tree.Write(Handle,record);
+        node rows=ForLoop(execute,0,int.Sub(EntryCapacity,1))
+        {
+            LoopBody:{node row=tree.Add(Handle,28);tree.SetStyle(row.id,0.12f,0.14f,0.18f,1.0f);node entry=tree.Read(row.id);UI.WidgetRecord.Copy(record,entry.value);int.Assign(record.Controller,4);int.Assign(record.Link,Handle);int.Assign(record.ModelIndex,-1);bool.Assign(record.Numeric,true);int.Assign(record.Visibility,1);tree.Write(row.id,record);}
+            Completed:{}
+        }
+    }
+    node SetItemCount(in UI.WidgetTree& tree,in int count){int.Assign(ItemCount,int.Max(0,count));int.Assign(FirstVisible,int.Min(FirstVisible,int.Max(0,int.Sub(ItemCount,1))));Refresh(tree);}
+    node SetFirstVisible(in UI.WidgetTree& tree,in int index){int.Assign(FirstVisible,int.Max(0,int.Min(index,int.Max(0,int.Sub(ItemCount,1)))));Refresh(tree);}
+    node SetEntrySize(in UI.WidgetTree& tree,in float width,in float height){float.Assign(EntryWidth,float.Max(1.0f,width));float.Assign(EntryHeight,float.Max(1.0f,height));Refresh(tree);}
+    node GetEntry(in UI.WidgetTree& tree,in int poolIndex,out int id,out int itemIndex)
+    {
+        local { int child; }
+        int.Assign(id,-1);int.Assign(itemIndex,-1);Branch(execute,bool.Or(int.Less(poolIndex,0),int.GreaterEqual(poolIndex,EntryCapacity))){true:{return;}false:{}}
+        node root=tree.Read(Handle);int.Assign(child,root.value.FirstChild);
+        node rows=ForLoop(execute,0,poolIndex){LoopBody:{Branch(execute,int.GreaterEqual(child,0)){true:{Branch(execute,int.Equal(rows.Index,poolIndex)){true:{int.Assign(id,child);}false:{node next=tree.Read(child);int.Assign(child,next.value.NextSibling);}}}false:{}}}Completed:{}}
+        Branch(execute,int.GreaterEqual(id,0)){true:{node entry=tree.Read(id);int.Assign(itemIndex,entry.value.ModelIndex);}false:{}}
+    }
+    node Refresh(in UI.WidgetTree& tree)
+    {
+        local { UI.WidgetRecord record;int child;int item; }
+        node root=tree.Read(Handle);int.Assign(child,root.value.FirstChild);
+        node rows=ForLoop(execute,0,int.Sub(EntryCapacity,1))
+        {
+            LoopBody:
+            {
+                Branch(execute,int.GreaterEqual(child,0))
+                {
+                    true:
+                    {
+                        node entry=tree.Read(child);UI.WidgetRecord.Copy(record,entry.value);int.Assign(item,int.Add(FirstVisible,rows.Index));
+                        int.Assign(record.ModelIndex,item);int.Assign(record.Number,item);bool.Assign(record.Numeric,true);int.Assign(record.TextCount,0);int.Assign(record.TextColumns,0);int.Assign(record.Visibility,0);
+                        Branch(execute,int.GreaterEqual(item,ItemCount)){true:{int.Assign(record.Visibility,1);int.Assign(record.ModelIndex,-1);}false:{}}
+                        tree.Write(child,record);
+                        tree.SetRect(child,float.Mul(float.Cast(int.Mod(rows.Index,Columns)),EntryWidth),float.Mul(float.Cast(int.Div(rows.Index,Columns)),EntryHeight),EntryWidth,EntryHeight);
+                        int.Assign(child,record.NextSibling);
+                    }
+                    false:{}
+                }
+            }
+            Completed:{}
+        }
+    }
+    node SelectIndex(in UI.WidgetTree& tree,in int index)
+    {
+        local { UI.WidgetRecord record; }
+        node root=tree.Read(Handle);UI.WidgetRecord.Copy(record,root.value);int.Assign(record.ActiveIndex,-1);
+        Branch(execute,bool.And(int.GreaterEqual(index,0),int.Less(index,ItemCount))){true:{int.Assign(record.ActiveIndex,index);}false:{}}
+        tree.Write(Handle,record);tree.Emit(Handle,2);
+    }
+    node GetSelectedIndex(in UI.WidgetTree& tree,out int index){node root=tree.Read(Handle);int.Assign(index,root.value.ActiveIndex);}
+}

@@ -1,0 +1,18 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint ExpandableArea : UI.WidgetBinding
+{
+    int Header=-1;int Body=-1;
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        local { UI.WidgetRecord record; }
+        node root=tree.Add(parent,2);Attach(root.id);
+        node header=tree.Add(Handle,13);int.Assign(Header,header.id);tree.SetText(Header,u8"EXPAND");
+        node body=tree.Add(Handle,2);int.Assign(Body,body.id);tree.SetVisibility(Body,1);
+        node entry=tree.Read(Header);UI.WidgetRecord.Copy(record,entry.value);int.Assign(record.Controller,1);int.Assign(record.Link,Body);int.Assign(record.Target,Handle);tree.Write(Header,record);
+    }
+    node SetExpanded(in UI.WidgetTree& tree,in bool expanded){Branch(execute,expanded){true:{tree.SetVisibility(Body,0);}false:{tree.SetVisibility(Body,1);}}}
+    node IsExpanded(in UI.WidgetTree& tree,out bool expanded){node body=tree.Read(Body);bool.Assign(expanded,int.Equal(body.value.Visibility,0));}
+    node SetHeaderText(in UI.WidgetTree& tree,in const char8[count]& text){tree.SetText(Header,text);}
+    node GetContent(in UI.WidgetTree& tree,out int id){int.Assign(id,Body);}
+}

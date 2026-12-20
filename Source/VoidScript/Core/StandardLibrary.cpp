@@ -39,6 +39,13 @@ Source StandardLibrary::Compose(const Source& source,const Text& librarySource,b
     Source defaults; defaults.Parshe(librarySource);
     // A parse error here is an implementation failure, never a partial library.
     if (defaults.HasErrors()) return defaults;
+    return Compose(source,defaults,compilerDefaults);
+}
+Source StandardLibrary::Compose(const Source& source,const Source& defaults,bool compilerDefaults)
+{
+    Source combined=source;
+    if(source.HasErrors())return combined;
+    if(defaults.HasErrors())return defaults;
     for (const auto& anchor:defaults.Anchors)
     {
         auto* container=dynamic_cast<IContainer*>(anchor.Get()); if (!container) continue;
@@ -51,6 +58,7 @@ Source StandardLibrary::Compose(const Source& source,const Text& librarySource,b
             Source flow; flow.Parshe(container->Generate());
             auto* library=dynamic_cast<LibraryDeclaration*>(flow.Anchors[0].Get());
             if (!library) continue;
+            library->HasLexicalNamespace=container->HasLexicalNamespace;library->LexicalNamespace=container->LexicalNamespace;library->LexicalUsings=container->LexicalUsings;
             library->IsCompilerDefault=compilerDefaults;
             LockCore(flow.Anchors[0]);
             for (size_t n=library->Declarations.Count();n>0;--n)

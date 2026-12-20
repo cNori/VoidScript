@@ -50,9 +50,16 @@ template<class T,size_t M> struct FormatElement<T[M]>
 template<class T,size_t N=0> struct FormatArray
 {
     T* Data=nullptr;size_t Count=0;
+private:
+    template<class> friend struct BorrowedFormatArray;
+    struct BorrowedTag {};
+    FormatArray(BorrowedTag,T* data,size_t count):Data(data),Count(count){if(N&&N!=count)abort();}
+public:
     FormatArray(){if(N && !Resize(N))abort();}
     ~FormatArray(){Clear();}
     FormatArray(const FormatArray& other){if(!Assign(other))abort();}
+    template<size_t M> FormatArray(const FormatArray<T,M>& other){if(!Initialize(other.Count,other.Data,other.Count))abort();}
+    template<size_t M> FormatArray& operator=(const FormatArray<T,M>& other){if(!Initialize(other.Count,other.Data,other.Count))abort();return *this;}
     FormatArray(FormatArray&& other) noexcept:Data(other.Data),Count(other.Count){other.Data=nullptr;other.Count=0;}
     FormatArray& operator=(const FormatArray& other){if(this!=&other){FormatArray next(other);Swap(next);}return *this;}
     FormatArray& operator=(FormatArray&& other) noexcept {if(this!=&other){Clear();Data=other.Data;Count=other.Count;other.Data=nullptr;other.Count=0;}return *this;}
@@ -70,8 +77,24 @@ template<class T,size_t N=0> struct FormatArray
     bool Resize(size_t count){return Initialize(count);}
     bool Assign(const FormatArray& other){return Initialize(other.Count,other.Data,other.Count);}
     template<class... A> static FormatArray Values(const A&... values)
-    {FormatArray result;const size_t count=sizeof...(A);if((N && count>N)||!result.Resize(N?N:count))abort();size_t at=0;int assigned[]={0,(FormatElement<T>::Assign(result.Data[at++],values),0)...};(void)assigned;return result;}
+    {
+        FormatArray result;const size_t supplied=sizeof...(A),count=N?N:supplied;
+        if(supplied>count||count>SIZE_MAX/sizeof(T))abort();result.Clear();
+        result.Data=static_cast<T*>(FormatAllocate(count*sizeof(T),alignof(T)));if(count&&!result.Data)abort();
+        try{int made[]={0,(FormatElement<T>::Copy(result.Data+result.Count,values),++result.Count,0)...};(void)made;while(result.Count<count){FormatElement<T>::Default(result.Data+result.Count);++result.Count;}}
+        catch(...){result.Clear();throw;}return result;
+    }
     T& operator[](size_t index){if(index>=Count)abort();return Data[index];}
     const T& operator[](size_t index)const{if(index>=Count)abort();return Data[index];}
+};
+// Call-scoped readonly descriptor over an existing fixed C array. No element
+// copies, graph Copy calls or frees of the caller's storage are performed.
+template<class Array> struct BorrowedFormatArray : Array
+{
+    template<class T,size_t M> explicit BorrowedFormatArray(const T (&values)[M])
+        :Array(typename Array::BorrowedTag{},const_cast<T*>(values),M){}
+    BorrowedFormatArray(const BorrowedFormatArray&)=delete;
+    BorrowedFormatArray& operator=(const BorrowedFormatArray&)=delete;
+    ~BorrowedFormatArray(){this->Data=nullptr;this->Count=0;}
 };
 }

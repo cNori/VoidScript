@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint ScrollBoxSlot
+{
+    UI.PanelSlot<UI.ScrollBoxSlotData> Slot;
+
+public:
+    node SetSettings(in UI.ScrollBoxSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

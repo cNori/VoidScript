@@ -30,6 +30,8 @@ public:
     API_FUNCTION() Array<String> GetContainerNames() const;
     /// Gets the declaration kind at a dotted source path.
     API_FUNCTION() String GetContainerKind(const String& container) const;
+    /// Gets the target spellings allowed by a #tag declaration.
+    API_FUNCTION() Array<String> GetTagTargets(const String& declaration) const;
     /// Lists fields or node parameters.
     API_FUNCTION() Array<String> GetFieldNames(const String& container) const;
     /// Lists child declarations.
@@ -58,6 +60,8 @@ public:
     API_FUNCTION() bool AddDeclaration(const String& declaration);
     /// Parses and adds a field, node, event or property.
     API_FUNCTION() bool AddMember(const String& container,const String& declaration);
+    /// Formats an array field: 0 preserves layout, 1 selects by element count, 2 forces one element per line.
+    API_FUNCTION() bool FormatFieldArray(const String& container,const String& field,int32 layout=1,int32 elementsPerLine=4);
     /// Replaces only a field initializer after parsing it.
     API_FUNCTION() bool SetFieldInitializer(const String& container,const String& field,const String& initializer);
 };

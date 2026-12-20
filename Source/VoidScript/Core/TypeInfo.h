@@ -35,6 +35,7 @@ struct TypeInfo
     // These are binding metadata, never syntax or guessed struct packing.
     uint64_t NativeSymbol = 0;
     size_t NativeSize = 0, NativeAlignment = 0;
+    bool IsLiteralType = false; // const_int etc. name the compiler literal, distinct from readonly storage.
     bool NativeRequiresLifetime = false; // Native object cannot be constructed/copied as raw VM bytes.
 
     static const char* BuiltinName(Kind kind) noexcept
@@ -82,6 +83,8 @@ struct TypeInfo
     {
         if (!name) return false;
         if(!strcmp(name,"Event")){output.Type=Kind::Event;output.Name.Assign(name);return true;}
+        if(!strncmp(name,"const_",6)){TypeInfo literal;if(!TryBuiltin(name+6,literal)||(!literal.IsCoreValue()&&literal.Type!=Kind::Boolean))return false;literal.IsLiteralType=true;output=static_cast<TypeInfo&&>(literal);return true;}
+        if(!strcmp(name,"char8"))name="char";
         if (!strcmp(name,"wildcard")) name="Wildcard";
         for (size_t i = static_cast<size_t>(Kind::Double); i <= static_cast<size_t>(Kind::Wildcard); ++i)
         {
@@ -249,9 +252,9 @@ struct TypeFormat
             if(node.ReadOnly)key.Append("const:");
             if(node.Form==Kind::Named)
             {
-                key.Append("type:");key.Append(node.Type.Name);
+                key.Append(node.Type.IsLiteralType?"literal:":"type:");key.Append(node.Type.Name);
                 if(node.Type.Type==TypeInfo::Kind::Unresolved && !node.Type.Name.Equals(Text("exec")))TypesResolved=false;
-                if(!node.Type.IsBuiltin()&&!node.Type.IsGenericCategory()&&!node.Type.Name.Equals(Text("exec")))ContextIndependent=false;
+                if(!node.Type.IsBuiltin()&&!node.Type.IsGenericCategory()&&!node.Type.Name.Equals(Text("exec"))&&!node.Type.SymbolId)ContextIndependent=false;
                 if(node.Type.IsWildcard())HasRuntimeWildcard=true;
             }
             else if(node.Form==Kind::Group)
@@ -291,11 +294,11 @@ struct TypeFormat
     Text Spelling(size_t index,bool suppressConst=false) const
     {
         const auto& node=Nodes[index];Text result;
-        if(node.ReadOnly && !suppressConst)result.Append("const ");
+        if(node.ReadOnly && !suppressConst && !(node.Form==Kind::Named&&node.Type.IsLiteralType))result.Append("const ");
         if(node.Form==Kind::Named){result.Append(node.SourceName.IsEmpty()?node.Type.Name:node.SourceName);return result;}
         if(node.Form==Kind::Group)
         {
-            result.Append("Wildcard{");
+            result.Append("{");
             for(size_t n=0;n<node.Members.Count();++n)
             {
                 if(n)result.Append(",");const auto& member=node.Members[n];

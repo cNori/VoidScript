@@ -1,0 +1,162 @@
+//VoidAssembly Validator
+
+//preprocessors
+
+#error "err"
+#warning "warn"
+#info "info"
+
+#if(Windows)
+#warning "Windows"
+#else
+#warning "No Windows"
+#end
+
+#define Count 10
+
+#for(Count, i)
+#coppy const pointer	_pointer#i	= false;
+#end
+
+
+//build in
+
+//types
+const pointer	_pointer	= false;
+const double 	_double		= false;
+const float  	_float		= false;
+const half   	_half		= false;
+const long   	_long		= false;
+const int    	_int		= false;
+const short  	_short		= false;
+const byte   	_byte		= false;
+const ulong  	_ulong		= false;
+const uint   	_uint		= false;
+const ushort 	_ushort		= false;
+const ubyte  	_ubyte		= false;
+const char   	_char		= false;
+const char16 	_char16		= false;
+const bool   	_bool		= false;
+
+//array
+const pointer[] _pointer	= false;
+const double [] _arrdouble	= false;
+const float	 [] _arrfloat	= false;
+const half	 [] _arrhalf	= false;
+const long	 [] _arrlong	= false;
+const int	 [] _arrint		= false;
+const short	 [] _arrshort	= false;
+const byte	 [] _arrbyte	= false;
+const ulong	 [] _arrulong	= false;
+const uint	 [] _arruint	= false;
+const ushort [] _arrushort	= false;
+const ubyte	 [] _arrubyte	= false;
+const char	 [] _arrchar	= false;
+const char16 [] _arrchar16	= false;
+const bool	 [] _arrbool	= false;
+
+//array2d
+const pointer[,] _arr2Dpointer	= false;
+const double [,] _arr2Ddouble 	= false;
+const float	 [,] _arr2Dfloat	= false;
+const half	 [,] _arr2Dhalf	 	= false;
+const long	 [,] _arr2Dlong	 	= false;
+const int	 [,] _arr2Dint	 	= false;
+const short	 [,] _arr2Dshort	= false;
+const byte	 [,] _arr2Dbyte	 	= false;
+const ulong	 [,] _arr2Dulong	= false;
+const uint	 [,] _arr2Duint	 	= false;
+const ushort [,] _arr2Dushort 	= false;
+const ubyte	 [,] _arr2Dubyte	= false;
+const char	 [,] _arr2Dchar	 	= false;
+const char16 [,] _arr2Dchar16 	= false;
+const bool	 [,] _arr2Dbool	 	= false;
+
+//array3d
+const pointer[,,] _arr2Dpointer	= false;
+const double [,,] _arr2Ddouble 	= false;
+const float	 [,,] _arr2Dfloat	= false;
+const half	 [,,] _arr2Dhalf	= false;
+const long	 [,,] _arr2Dlong	= false;
+const int	 [,,] _arr2Dint		= false;
+const short	 [,,] _arr2Dshort	= false;
+const byte	 [,,] _arr2Dbyte	= false;
+const ulong	 [,,] _arr2Dulong	= false;
+const uint	 [,,] _arr2Duint	= false;
+const ushort [,,] _arr2Dushort	= false;
+const ubyte	 [,,] _arr2Dubyte	= false;
+const char	 [,,] _arr2Dchar	= false;
+const char16 [,,] _arr2Dchar16	= false;
+const bool	 [,,] _arr2Dbool	= false;
+
+//array of arrays
+const pointer[][] _arrOfarrpointer	= false;
+const double [][] _arrOfarrdouble	= false;
+const float	 [][] _arrOfarrfloat	= false;
+const half	 [][] _arrOfarrhalf		= false;
+const long	 [][] _arrOfarrlong		= false;
+const int	 [][] _arrOfarrint		= false;
+const short	 [][] _arrOfarrshort	= false;
+const byte	 [][] _arrOfarrbyte		= false;
+const ulong	 [][] _arrOfarrulong	= false;
+const uint	 [][] _arrOfarruint		= false;
+const ushort [][] _arrOfarrushort	= false;
+const ubyte	 [][] _arrOfarrubyte	= false;
+const char	 [][] _arrOfarrchar		= false;
+const char16 [][] _arrOfarrchar16	= false;
+const bool	 [][] _arrOfarrbool		= false;
+
+//set
+{const pointer	v} _SetOfpointer	= false;
+{const double	v} _SetOfdouble		= false;
+{const float	v} _SetOffloat		= false;
+{const half		v} _SetOfhalf		= false;
+{const long		v} _SetOflong		= false;
+{const int		v} _SetOfint		= false;
+{const short	v} _SetOfshort		= false;
+{const byte		v} _SetOfbyte		= false;
+{const ulong	v} _SetOfulong		= false;
+{const uint		v} _SetOfuint		= false;
+{const ushort	v} _SetOfushort		= false;
+{const ubyte	v} _SetOfubyte		= false;
+{const char		v} _SetOfchar		= false;
+{const char16	v} _SetOfchar16		= false;
+{const bool		v} _SetOfbool		= false;
+
+
+event CppClass(pointer actor);
+
+
+asm Node()
+{
+	
+}
+
+asm _main(out int errorcode)
+{
+	call callTest;
+	store 0, errorcode;
+	ret;
+}
+
+asm AddSelf(in int& value)
+{
+	load r0 , value;
+	add r0,r0,r0;
+	store r0, value;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

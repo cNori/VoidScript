@@ -1,0 +1,51 @@
+namespace UI;
+
+// Element contains only POD fields. Fixed capacity keeps handles stable and makes
+// relocation unnecessary; this storage owns its allocation and never graph pointers.
+graph ElementStorage
+{
+    MemoryAddress Data;
+    ulong Size=0ul;
+public:
+    asm Make()
+    {
+        move r1,1024ul;new r0,UI.WidgetRecord[r1];fill r0,UI.WidgetRecord[r1],0b;
+        store r0,this.Data;move r0,0ul;store r0,this.Size;ret;
+    }
+    asm Destroy(){load r0,this.Data;free r0;move r0,null;store r0,this.Data;move r0,0ul;store r0,this.Size;ret;}
+    asm Clear(){move r0,0ul;store r0,this.Size;ret;}
+    asm Length(out ulong value) pure {load r0,this.Size;store r0,value;ret;}
+    asm Copy(in const UI.ElementStorage& source)
+    {
+        load r1,source.Size;load r2,source.Data;load r5,this.Data;
+        move r3,1024ul;new r0,UI.WidgetRecord[r3];
+        copy r2,UI.WidgetRecord[r1],r0,UI.WidgetRecord[r1];
+        store r0,this.Data;store r1,this.Size;free r5;ret;
+    }
+    asm AddItem(in const UI.WidgetRecord& item,out ulong index)
+    {
+        load r1,this.Size;gtequal r2,r1,1024ul;jump r2,full;
+        load r0,this.Data;load r3,item.Data;add r4,r1,1ul;
+        copy r3,UI.WidgetRecord[1],r0,UI.WidgetRecord[r1..r4];store r1,index;store r4,this.Size;ret;
+    full:
+        trap;
+    }
+    asm Get(in ulong index,out UI.WidgetRecord value) pure
+    {
+        load r1,index;load r2,this.Size;gtequal r3,r1,r2;jump r3,invalid;
+        load r0,this.Data;load r3,value.Data;add r4,r1,1ul;
+        copy r0,UI.WidgetRecord[r1..r4],r3,UI.WidgetRecord[1];ret;
+    invalid:
+        trap;
+    }
+    asm SetArrayElem(in ulong index,in const UI.WidgetRecord& value)
+    {
+        load r1,index;load r2,this.Size;gtequal r3,r1,r2;jump r3,invalid;
+        load r0,this.Data;load r3,value.Data;add r4,r1,1ul;
+        copy r3,UI.WidgetRecord[1],r0,UI.WidgetRecord[r1..r4];ret;
+    invalid:
+        trap;
+    }
+}
+
+

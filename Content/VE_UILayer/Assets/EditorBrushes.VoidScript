@@ -1,0 +1,22 @@
+// Brush asset save file. Edit values here or through VESourceDocument fields.
+// This library has no executable startup, widget state or native resource handles.
+namespace UI.Assets;
+
+library EditorBrushes
+{
+    const UI.BrushSettings Panel =
+    {
+        0, {16.0f,16.0f}, 0.08f,0.08f,0.08f,1.0f,
+        {0.0f,0.0f,0.0f,0.0f}, 4.0f, 0.0f, u""
+    };
+    const UI.BrushSettings ButtonNormal =
+    {
+        0, {96.0f,28.0f}, 0.18f,0.18f,0.18f,1.0f,
+        {0.0f,0.0f,0.0f,0.0f}, 3.0f, 1.0f, u""
+    };
+    const UI.BrushSettings ButtonHovered =
+    {
+        0, {96.0f,28.0f}, 0.28f,0.28f,0.28f,1.0f,
+        {0.0f,0.0f,0.0f,0.0f}, 3.0f, 1.0f, u""
+    };
+}

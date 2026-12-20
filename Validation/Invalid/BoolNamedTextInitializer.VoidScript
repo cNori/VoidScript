@@ -1,0 +1,1 @@
+library BadInitializer { const char[] Text = "false"; bool Value = Text; }

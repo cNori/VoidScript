@@ -82,17 +82,18 @@ bool Scalar(const TypeInfo& script,const VE_Reflect::TypeRef& native,size_t laye
     if(kind==K::Signed) return script.IsSignedInteger() && script.BitWidth()==native.Size*8;
     if(kind==K::Unsigned) return (script.IsUnsignedInteger() || script.IsCharacter()) && script.BitWidth()==native.Size*8;
     if(kind==K::Float) return script.IsFloatingPoint() && script.BitWidth()==native.Size*8;
-    if(kind==K::Record && script.NativeSymbol && script.NativeSize==static_cast<size_t>(native.Size))
+    if((kind==K::Record || (kind==K::Enum && script.Type==TypeInfo::Kind::Enum)) && script.NativeSymbol && script.NativeSize==static_cast<size_t>(native.Size) && script.NativeAlignment==static_cast<size_t>(native.Alignment))
     {
         Text name(native.Canonical);
         while(name.Length() && (name[name.Length()-1]==' ' || name[name.Length()-1]=='&')) name=name.Substring(0,name.Length()-1);
         if(name.Length()>6 && name.Substring(0,6).Equals(Text("const "))) name=name.Substring(6);
+        if(name.Length()>5 && name.Substring(0,5).Equals(Text("enum "))) name=name.Substring(5);
         if(name.Length()>7 && name.Substring(0,7).Equals(Text("struct "))) name=name.Substring(7);
         if(name.Length()>6 && name.Substring(0,6).Equals(Text("class "))) name=name.Substring(6);
         return script.NativeSymbol==VE_Reflect::Hash("type:",name.CStr());
     }
     // Do not guess ABI compatibility of pointers, independently declared records,
-    // enums, Wildcards or tracked graph handles from matching names/byte counts.
+    // Wildcards or tracked graph handles from matching names/byte counts.
     return false;
 }
 bool Parameter(const VariableDeclaration& script,const VE_Reflect::TypeRef& native,bool result)
@@ -205,6 +206,18 @@ bool NativeBindings::Project(Source& source,Text& error) const
                     { if(found && found!=&type) { error=Text("Ambiguous native type projection: "); error.Append(name.CStr()); return; } found=&type; }
                     if(!found || found->Size<=0 || found->Alignment<=0)
                     { error=Text("Missing compiler native layout: "); error.Append(name.CStr()); return; }
+                    if((container->GetKind()==IContainer::ContainerKind::Enum)!=(found->Category==K::Enum))
+                    {error=Text("Native type category does not match declaration: ");error.Append(name.CStr());return;}
+                    if(found->Category==K::Enum)
+                    {
+                        const auto* enumeration=dynamic_cast<const EnumDeclaration*>(container);
+                        if(!enumeration || !Scalar(enumeration->UnderlyingType,found->Underlying,0))
+                        {error=Text("Native enum underlying type does not match: ");error.Append(name.CStr());return;}
+                        container->NativeDescriptor=found;
+                        container->NativeLayout.NativeSymbol=found->Symbol;
+                        container->NativeLayout.NativeSize=static_cast<size_t>(found->Size);
+                        container->NativeLayout.NativeAlignment=static_cast<size_t>(found->Alignment);
+                    }
                     if(found->Category==K::Record)
                     {
                         container->NativeDescriptor=found;

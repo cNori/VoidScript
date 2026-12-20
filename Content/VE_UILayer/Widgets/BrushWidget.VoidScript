@@ -1,0 +1,16 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint BrushWidget : UI.WidgetBinding
+{
+    public:
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        node element=tree.Add(parent,11);Attach(element.id);
+    }
+    node PaintWithBrush(in UI.PaintContext context,in FlaxEngine.Rectangle bounds,in UI.ColorBrush& brush){brush.Draw(context,bounds);}
+}
+
+
+
+
+

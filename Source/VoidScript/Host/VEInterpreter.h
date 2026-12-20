@@ -1,6 +1,7 @@
 #pragma once
 #include "Engine/Scripting/Script.h"
 #include "Engine/Platform/CriticalSection.h"
+#include "Engine/Core/Collections/Array.h"
 
 /// Hosts a marked VoidScript program entry, graph callbacks or a library module.
 API_CLASS(Namespace="VoidScript",Attributes="FlaxEngine.Category(\"VoidScript\")")
@@ -9,6 +10,12 @@ class VOIDSCRIPT_API VEInterpreter : public Script
     API_AUTO_SERIALIZATION();
     DECLARE_SCRIPTING_TYPE(VEInterpreter);
 private:
+    struct SourceUnit
+    {
+        String Path; StringAnsi Text;
+        bool operator==(const SourceUnit& other) const { return Path==other.Path && Text==other.Text; }
+    };
+    using SourceUnits=Array<SourceUnit>;
     struct Runtime;
     struct LiveUpdate;
     LiveUpdate* _live=nullptr;
@@ -22,7 +29,7 @@ private:
     void StopCompiler();
     void UpdateNativeCompilation();
     void LibraryState(String& key,int64& stamp,uint64& size) const;
-    bool ReadLibraries(StringAnsi& text,StringAnsi& application,String& error) const;
+    bool ReadLibraries(StringAnsi& text,SourceUnits& application,String& error) const;
     bool Install(Runtime* replacement,bool preserveState);
 protected:
     CriticalSection _mutex;
@@ -36,7 +43,7 @@ public:
     ~VEInterpreter() override;
     /// Optional entry file relative to the project; empty compiles the configured source folders.
     API_FIELD() String SourcePath;
-    /// Optional extra library override; project SourceFolders supply dependencies by default.
+    /// Optional extra standard library override; file dependencies use #include and SourceFolders as search roots.
     API_FIELD() String StandardLibraryPath;
     /// Optional application library composed alongside the standard library. Watched for saved edits.
     API_FIELD() String ApplicationLibraryPath;
@@ -70,6 +77,8 @@ public:
     API_FUNCTION() bool Compile();
     /// Generate native C++ without running it. Full mode removes functions outside runtime-root reachability.
     API_FUNCTION() bool CompileCpp(bool fullyOptimized=false);
+    /// Build and select the preferred native backend before the first explicit invocation; preserve existing state or keep the interpreter on failure.
+    API_FUNCTION() bool PrepareNative();
     /// Generated C++ snapshot for the requested optimization mode.
     API_FUNCTION() String GetCppSource(bool fullyOptimized=false) const;
     /// Original source buffer, or the current source file when no buffer is queued.
@@ -78,10 +87,14 @@ public:
     API_FUNCTION() String GetCompiledSource() const;
     /// Reload and restart; a failed replacement leaves the prior instance intact.
     API_FUNCTION() bool Reload();
-    /// Invoke a named parameterless graph node on this instance.
+    /// Parameterless library nodes/ASM functions available for explicit host calls.
+    API_FUNCTION() Array<String> GetExecutableFunctions() const;
+    /// Invoke a qualified parameterless library node/ASM function, or a graph node on this instance.
     API_FUNCTION() bool Execute(const String& name);
     /// Invoke a named graph node with one input float.
     API_FUNCTION() bool ExecuteFloat(const String& name,float value);
+    /// Invoke a node taking one input MemoryAddress containing a borrowed ReflectionServices text handle. Copy it to retain it.
+    API_FUNCTION() bool ExecuteText(const String& name,const String& value);
     void OnEnable() override;
     void OnDisable() override;
     void OnDestroy() override;

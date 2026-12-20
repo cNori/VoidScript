@@ -1,0 +1,2 @@
+// Reject: named rectangular dimensions require equal row lengths.
+library BadRectangle { const const_int[x,y] Values = [[1,2],[3]]; }

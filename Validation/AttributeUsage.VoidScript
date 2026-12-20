@@ -1,0 +1,37 @@
+// Declared metadata is validated even when it does not change runtime behavior.
+namespace AttributeSpecs
+{
+    #tag [graph,struct] Asset(const bool IsBinary,const wildcard Header)
+    #tag [field] Saved()
+    #tag [node] Definition(const int Revision)
+    #tag [node_usage] Call(const int Order)
+    #tag [parameter] Param(const bool Readonly)
+    #tag [argument] Arg(const float Weight)
+    #tag [expression] Value(const bool Enabled)
+    #tag [graph] Numbers(const int[2] Values)
+    #tag [graph] TextLabel(const char8[] Text)
+    #tag [graph] StructMetadata(const Header Value)
+    struct Header { int Version; bool Enabled; }
+    library Constants { const bool Enabled=true; const int Revision=2; }
+    [Asset(false,u8"brush"),Numbers([1,2]),TextLabel(u8"hello"),StructMetadata({1,true})]
+    graph Marked
+    {
+        [Saved] int Count;
+        node Make() {}
+        node Copy(in const Marked& source) {}
+        node Destroy() {}
+        [Definition(Constants.Revision)] node Set([Param(Constants.Enabled)] in int value)
+        {
+            [Call(1)] int.Assign(Count,value);
+        }
+    }
+}
+[Export]
+library AttributeUsageCases
+{
+    [AttributeSpecs.Definition(2)]
+    node Valid(out int result)
+    {
+        [AttributeSpecs.Call(1)] int.Assign(result,7);
+    }
+}

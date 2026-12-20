@@ -1,0 +1,23 @@
+// Inline UI state and API skeleton.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+blueprint ContentWidget<struct Settings> : UI.Widget
+{
+    UI.SlotEntry<Settings> Content;
+    bool HasContent = false;
+
+public:
+    node SetContent(in ulong child, in Settings layout)
+    {
+        // TODO: implement this operation.
+    }
+    node ClearContent()
+    {
+        // TODO: implement this operation.
+    }
+    node GetContent(out ulong child)
+    {
+        // TODO: implement this operation.
+    }
+}

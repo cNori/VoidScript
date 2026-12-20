@@ -1,0 +1,2 @@
+// Reject: a field must resolve an actual type, even if never read.
+struct BadType { Missing.Type Value; }

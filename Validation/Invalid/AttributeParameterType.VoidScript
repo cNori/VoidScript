@@ -1,0 +1,2 @@
+#tag [parameter] Param(const bool Enabled)
+library Test { node Run([Param(2)] in int Input) {} }

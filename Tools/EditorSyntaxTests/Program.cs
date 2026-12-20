@@ -1,0 +1,244 @@
+using VoidScript.Editor;
+static void Need(bool condition,string message){if(!condition)throw new Exception(message);}
+var doc=new CodeDocument();
+doc.SetText("[attrib]\n[[attrib()]]\n[Namespace.Editor(\"text\", true, 12)]\ngraph Attr {}\nint[Count] array = [1,2]; array[index];");
+Need(doc.Lines[0].Runs.Any(r=>r.Ink==CodeInk.Attribute),"bare attribute");
+Need(doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&!doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Function),"nested/callable attribute");
+Need(doc.Lines[2].Runs.Count(r=>r.Ink==CodeInk.Attribute)==2&&doc.Lines[2].Runs.Any(r=>r.Ink==CodeInk.String)&&doc.Lines[2].Runs.Any(r=>r.Ink==CodeInk.Number),"attribute arguments");
+Need(!doc.Lines[3].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&!doc.Lines[4].Runs.Any(r=>r.Ink==CodeInk.Attribute),"array/declaration leakage");
+doc.SetText("[\n attrib(\n typeof(Widget), \"x\"\n ),\n second\n]\ngraph Attr {}");
+Need(doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&doc.Lines[4].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&!doc.Lines[2].Runs.Any(r=>r.Ink==CodeInk.Attribute),"multiline attributes");
+doc.SetText("plain\n attrib(\n typeof(Widget), \"x\"\n ),\n second\n]\ngraph Attr {}");
+Need(!doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&!doc.Lines[4].Runs.Any(r=>r.Ink==CodeInk.Attribute),"incremental opener removal");
+doc.SetText("// [Fake()]\nconst char[] text = \"[NotAnAttribute]\";\n[Real]\nnode Foo() {}");
+Need(!doc.Lines[0].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&!doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Attribute)&&doc.Lines[2].Runs.Any(r=>r.Ink==CodeInk.Attribute),"comment/string handling");
+var errors=CodeDiagnostic.ParseAll(new[]{"a(2,3): error VS0401: failure\nb(4,5): info VS0401: related"},"default");
+Need(errors.Count==2&&errors[1].Severity=="info"&&errors[1].Line==4,"related diagnostic navigation");
+Console.WriteLine("EDITOR_SYNTAX_PASS attribute names, arguments, multiline/incremental state, arrays/comments/strings and related diagnostics");
+foreach (string declaration in new[] {"graph", "struct", "enum", "interface", "library", "blueprint", "node", "asm", "macro", "event"})
+{
+    foreach (string name in new[] {"", "b", "Fresh"})
+    {
+        string source = "[Custom] " + declaration + " /* name */ " + name;
+        var snapshot = new CodeAnalysis { Source = source, Symbols = Array.Empty<VECodeSymbol>(), Diagnostics = Array.Empty<string>(), Tokens = CodeLanguage.Tokenize(source) };
+        Need(CodeLanguage.Complete(snapshot, "test", source.Length, out _).Count == 0, "completion on declaration name: " + source);
+    }
+}
+Console.WriteLine("DECLARATION_COMPLETION_PASS no suggestions while introducing container/function names");
+foreach (string type in new[] {"int", "const int", "in float", "out exec", "MemoryAddress", "const int[10]&", "Wildcard[{int X, float Y}]", "Array<int>", "UI.Widget&", "T"})
+{
+    string source = type + " Fresh";
+    var snapshot = new CodeAnalysis { Source = source, Symbols = new[] {new VECodeSymbol {Name="Array",Kind="graph"}, new VECodeSymbol {Name="Widget",Kind="interface"}, new VECodeSymbol {Name="T",Kind="template"}}, Tokens = CodeLanguage.Tokenize(source) };
+    Need(CodeLanguage.Complete(snapshot,"test",source.Length,out _).Count==0,"completion on typed declaration: "+source);
+}
+foreach (string source in new[] {"graph Name : Wi", "int.Assign(v, va", "int value = va", "in flo", "const by", "node n = bo", "value.fi"})
+{
+    int start = source.Length; while(start>0&&CodeLanguage.IsIdentifier(source[start-1]))start--;
+    var snapshot = new CodeAnalysis {Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
+    Need(!CodeLanguage.IsDeclarationName(snapshot,start),"suppressed reference/type position: "+source);
+}
+Console.WriteLine("TYPED_DECLARATION_COMPLETION_PASS field/local/parameter/array/template/ref names; references and type positions unaffected");
+foreach (string kind in new[] {"graph", "struct", "enum", "interface", "library", "blueprint"})
+{
+    string source = "\t" + kind + " Fresh";
+    Need(DeclarationCompletion.TryBuild(source,source.Length,out var edit),"missing container completion: "+kind);
+    string result=source.Substring(0,edit.Start)+edit.Text;
+    Need(result==source+"\n\t{\n\t\t\n\t}"&&result[edit.Caret-1]=='\t'&&result[edit.Caret]=='\n',"container body/caret: "+kind);
+}
+foreach(string kind in new[]{"node","asm","macro","event"})
+{
+    string source="\t"+kind+" Run";
+    Need(DeclarationCompletion.TryBuild(source,source.Length,out var edit),"function completion: "+kind);
+    string result=source.Substring(0,edit.Start)+edit.Text;
+    Need(result[edit.Caret-1]=='('&&result[edit.Caret]==')',"signature caret: "+kind);
+    Need(kind=="event"?result.EndsWith("();")&&!result.Contains('{'):result.Contains("()\n\t{\n\t\t\n\t}"),"function/event body: "+kind);
+}
+foreach(string source in new[]{"graph ","node N = SomeCall()","graph G {}","node F() {}","event E();","node F(in int a","graph G :"})
+    Need(!DeclarationCompletion.TryBuild(source,source.Length,out _),"scaffolded incomplete/existing declaration: "+source);
+Need(!DeclarationCompletion.TryBuild("graph G\n{}",7,out _),"duplicated existing body");
+Need(DeclarationCompletion.TryBuild("node F(in int a) pure","node F(in int a) pure".Length,out _),"existing signature body");
+Console.WriteLine("DECLARATION_BODY_PASS containers, functions, events, signature carets, existing-body protection");
+foreach (string source in new[] {"interface Known {}\nin", "graph Known {}\nin", "enum Known : int {}\nin", "struct Known : const int {}\nin"})
+{
+    var snapshot=new CodeAnalysis {Source=source,Symbols=new[]{new VECodeSymbol{Name="Known",Kind="interface"}},Tokens=CodeLanguage.Tokenize(source)};
+    Need(!CodeLanguage.IsDeclarationName(snapshot,source.LastIndexOf("in",StringComparison.Ordinal)),"suppressed interface keyword after closed declaration: "+source);
+}
+Console.WriteLine("FOLLOWING_DECLARATION_PASS interface prefix remains eligible after container bodies");
+foreach(var test in new[]{("interface Known {}\nin",false),("library L { asm A(){ mo",true),("library L { asm A(){} node B(){ in",false),("graph G { node B(){ in",false)})
+{
+    var snapshot=new CodeAnalysis{Source=test.Item1,Symbols=new[]{new VECodeSymbol{QualifiedName="OldAsm",Kind="asm",StartLine=0,EndLine=100}},Tokens=CodeLanguage.Tokenize(test.Item1)};
+    Need(CodeLanguage.IsAssemblyContext(snapshot,test.Item1.Length)==test.Item2,"stale assembly completion context: "+test.Item1);
+}
+Console.WriteLine("COMPLETION_SCOPE_PASS live text decides ASM/high-level context, independent of stale symbols");
+foreach(string source in new[]{"b","graph Previous {}\nb","[Namespace(\"UI\")] b","// comment\nb"})
+{
+    var snapshot=new CodeAnalysis{Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
+    var items=CodeLanguage.Complete(snapshot,"root",source.Length,out _);
+    Need(items.Count==1&&items[0].Text=="blueprint","file scope suggested non-container symbols: "+source);
+}
+foreach(string source in new[]{"graph Fresh : Wi","graph G { b","graph G { node F(){ b","[Custom(b"})
+{
+    int start=source.Length;while(start>0&&CodeLanguage.IsIdentifier(source[start-1]))start--;
+    var snapshot=new CodeAnalysis{Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
+    Need(!CodeLanguage.IsFileDeclarationPosition(snapshot,start),"restricted non-file-declaration context: "+source);
+}
+Console.WriteLine("FILE_SCOPE_COMPLETION_PASS only container declarations at file level; body/base/attribute scopes unaffected");
+foreach(var test in new[]{("graph G { b","graph"),("graph G<Wildcard T> { b","graph"),("interface I { ev","interface"),("struct S { b","struct"),("library L { b","library"),("graph G { node F() {} b","graph"),("graph G { int field = bo",(string)null),("graph G { node F(){ b",(string)null)})
+{
+    int start=test.Item1.Length;while(start>0&&CodeLanguage.IsIdentifier(test.Item1[start-1]))start--;
+    var snapshot=new CodeAnalysis{Source=test.Item1,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(test.Item1)};
+    Need(CodeLanguage.MemberDeclarationContainer(snapshot,start)==test.Item2,"member declaration context: "+test.Item1);
+}
+Console.WriteLine("MEMBER_SCOPE_PASS field/property declaration scopes separated from initializers and function bodies");
+var legacy=CodeDiagnostic.Parse("error VS0301: line 3, column 2: Expected a field declaration ending in ';'.","UIComponent.voidscript");
+Need(legacy.File=="UIComponent.voidscript"&&legacy.Line==3&&legacy.Column==2&&legacy.Message=="Expected a field declaration ending in ';'."&&!legacy.Display.Contains("error VS0301: error"),"legacy error was double-wrapped");
+var importedLegacy=CodeDiagnostic.Parse("Dependency.VoidScript: error VS0301: line 3, column 2: Invalid field declaration.","Standard.VoidScript");
+Need(importedLegacy.File=="Dependency.VoidScript"&&importedLegacy.Line==3&&importedLegacy.Message=="Invalid field declaration.","imported legacy diagnostic used the selected file");
+Console.WriteLine("DIAGNOSTIC_FORMAT_PASS one error header; file identity preserved; legacy location text normalized");
+foreach(string source in new[]{"namespace UI;\nb","namespace UI {\n b","namespace UI { namespace Layout { b","using UI;\n b"})
+{
+ var snapshot=new CodeAnalysis {Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
+ Need(CodeLanguage.IsFileDeclarationPosition(snapshot,source.Length-1),"namespace brace treated as a graph body: "+source);
+ Need(CodeLanguage.Complete(snapshot,"root",source.Length,out _).Any(s=>s.Text=="blueprint"),"container completion missing inside namespace: "+source);
+}
+doc.SetText("using UI.Layout;\nnamespace UI.Components;\ngraph G {}");
+Need(doc.Lines[0].Runs.Any(r=>r.Ink==CodeInk.Keyword)&&doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Keyword),"namespace/using highlighting missing");
+Console.WriteLine("NAMESPACE_EDITOR_PASS namespace/using highlighting and declaration completion in file/block/nested scopes");
+doc.SetText("graph G { const const_int[n] values=[1,2]; const_bool flag=true; }");
+Need(doc.Lines[0].Runs.Count(r=>r.Ink==CodeInk.Keyword)>=4,"literal primitive keywords missing");
+var literalDoc=new CodeAnalysis{Source="graph G { const_i",Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize("graph G { const_i")};
+Need(CodeLanguage.Keywords.Contains("const_int")&&CodeLanguage.Keywords.Contains("const_char8"),"literal type keywords missing");
+Console.WriteLine("LITERAL_TYPE_EDITOR_PASS distinct const_int/const_bool syntax and type completion");
+static CodeInk InkAt(CodeDocument model, string marker, int inside = 0)
+{
+    int offset=model.Source.IndexOf(marker,StringComparison.Ordinal)+inside;
+    Need(offset>=inside,"missing highlight marker: "+marker);
+    var line=model.Lines[model.LineAt(offset)];int column=offset-line.Start;
+    return line.Runs.First(r=>r.Start<=column&&r.End>column).Ink;
+}
+var scoped=new CodeDocument();scoped.SetTypes(new[]{"ISlot"});
+const string scopedSource="namespace UI;\ninterface ISlot { event Set(in int x, out int result); }\ngraph Component<UI.ISlot T>\n{\n T Slot;\n int value;\n node Make(in float x, out float result)\n {\n  local { float temporary = 0.0f; float value = 1.0f; }\n  float.Assign(temporary, x);\n  float.Assign(result, temporary);\n  float.Assign(value, x);\n  int.Assign(this.value, 1);\n  node sum = int.Add(1,2);\n  int.Assign(this.value, sum.value);\n }\n node Other(in int result, out int x) { int.Assign(x, result); }\n}\ngraph Separate { int T; node Read(in int value) { int.Assign(T,value); } }\n// result temporary T\nconst char[] text = \"result temporary T\";";
+scoped.SetText(scopedSource);
+Need(InkAt(scoped,"ISlot T>",6)==CodeInk.Local&&InkAt(scoped,"T Slot")==CodeInk.Local,"template alias is container-local at declaration and uses");
+Need(InkAt(scoped,"UI.ISlot",3)==CodeInk.Type&&InkAt(scoped,"Slot;")==CodeInk.Field,"qualified restriction remains a type; Slot is a field");
+Need(InkAt(scoped,"float x",6)==CodeInk.Input&&InkAt(scoped,"temporary, x",11)==CodeInk.Input,"input declaration/reference gray role");
+Need(InkAt(scoped,"float result",6)==CodeInk.Output&&InkAt(scoped,"Assign(result",7)==CodeInk.Output,"output declaration/reference red role");
+Need(InkAt(scoped,"temporary =")==CodeInk.Local&&InkAt(scoped,"temporary, x")==CodeInk.Local,"local variable survives its local field block");
+Need(InkAt(scoped,"Assign(value",7)==CodeInk.Local&&InkAt(scoped,"this.value",5)==CodeInk.Field,"local shadows field; this bypasses shadowing");
+Need(InkAt(scoped,"sum =")==CodeInk.Local&&InkAt(scoped,"sum.value",4)==CodeInk.Output,"named placement and its output distinguish local and return");
+Need(InkAt(scoped,"Other(in int result",13)==CodeInk.Input&&InkAt(scoped,"out int x",8)==CodeInk.Output,"same names have independent parameter directions in another function");
+Need(InkAt(scoped,"int T",4)==CodeInk.Field&&InkAt(scoped,"Assign(T,value)",7)==CodeInk.Field,"template color does not leak to sibling container");
+Need(InkAt(scoped,"// result",3)==CodeInk.Comment&&InkAt(scoped,"\"result temporary T\"",1)==CodeInk.String,"semantic colors do not override strings/comments");
+var referenceLine=scoped.Lines[9];var beforePaint=referenceLine.Slice(0,referenceLine.Text.Length);
+scoped.SetText(scopedSource.Replace("in float x","out float x"));
+Need(ReferenceEquals(referenceLine,scoped.Lines[9])&&scoped.LexedLines==1,"parameter role edit retains unchanged lexical lines");
+Need(InkAt(scoped,"temporary, x",11)==CodeInk.Output,"parameter role edit updates unchanged references");
+Need(!ReferenceEquals(beforePaint,referenceLine.Slice(0,referenceLine.Text.Length)),"scope recolor invalidates cached paint slices");
+scoped.SetText("graph A<T Element> { T X; Element Y; } graph B { int T; }");
+Need(InkAt(scoped,"T Element")==CodeInk.Local&&InkAt(scoped,"Element>")==CodeInk.Local&&InkAt(scoped,"Element Y")==CodeInk.Local,"synthetic restriction and alias are local type names");
+scoped.SetText("node N(in int x) { Branch(execute,true) { true: { local { int x=1; } int.Assign(x,2); } false: { int.Assign(x,3); } } }");
+Need(InkAt(scoped,"Assign(x,2)",7)==CodeInk.Local&&InkAt(scoped,"Assign(x,3)",7)==CodeInk.Input,"callback-local shadowing does not leak into siblings");
+scoped.SetText("graph A<UI.ISlot T> { node Make(in float x, out float result");
+Need(InkAt(scoped,"float x",6)==CodeInk.Input&&InkAt(scoped,"float result",6)==CodeInk.Output,"incomplete signatures keep directional colors");
+scoped.Syntax=CodeSyntax.Cpp;scoped.SetText(scopedSource);
+Need(!scoped.Lines.Any(l=>l.Runs.Any(r=>r.Ink==CodeInk.Local||r.Ink==CodeInk.Input||r.Ink==CodeInk.Output||r.Ink==CodeInk.Field)),"VoidScript semantic colors do not affect C++ previews");
+Console.WriteLine("SCOPED_HIGHLIGHT_PASS template/local/field distinctions, input/output roles, shadowing, partial signatures and incremental paint cache invalidation");
+scoped.Syntax=CodeSyntax.VoidScript;
+scoped.SetText("node N(in int index) { local { {int X,int Y} point={1,2}; int[4] values=[0,1,2,3]; } int.Assign(point.X,values[index]); }");
+Need(InkAt(scoped,"point={")==CodeInk.Local&&InkAt(scoped,"point.X")==CodeInk.Local&&InkAt(scoped,"point.X",6)==CodeInk.Field&&InkAt(scoped,"values[index]")==CodeInk.Local&&InkAt(scoped,"values[index]",7)==CodeInk.Input,"synthetic record and array locals preserve field/input distinctions");
+
+var restrictionSource="namespace UI;\ngraph Component<ISlot T>\n{\n T Slot;\n node Make()\n {\n Slot.\n }\n}";
+var restrictionSymbols=new[]{
+ new VECodeSymbol{Name="Component",QualifiedName="UI.Component",Owner="UI",Kind="graph",StartLine=1,EndLine=8},
+ new VECodeSymbol{Name="T",QualifiedName="UI.Component.T",Owner="UI.Component",Kind="template",Type="ISlot",Bases="ISlot",StartLine=1,EndLine=8},
+ // This is the provisional capture emitted by the isolated parser before dependencies resolve.
+ new VECodeSymbol{Name="ISlot",QualifiedName="UI.Component.ISlot",Owner="UI.Component",Kind="template",Type="Wildcard",StartLine=1,EndLine=8},
+ new VECodeSymbol{Name="Slot",QualifiedName="UI.Component.Slot",Owner="UI.Component",Kind="field",Type="T",StartLine=1,EndLine=8},
+ new VECodeSymbol{Name="Make",QualifiedName="UI.Component.Make",Owner="UI.Component",Kind="node",StartLine=4,EndLine=7},
+ new VECodeSymbol{Name="ISlot",QualifiedName="UI.ISlot",Owner="UI",Kind="interface",StartLine=100,EndLine=110},
+ new VECodeSymbol{Name="SetBounds",QualifiedName="UI.ISlot.SetBounds",Owner="UI.ISlot",Kind="event",Signature="event SetBounds(in float x)",StartLine=101,EndLine=101},
+ new VECodeSymbol{Name="GetBounds",QualifiedName="UI.ISlot.GetBounds",Owner="UI.ISlot",Kind="event",Signature="event GetBounds(out float x)",StartLine=102,EndLine=102},
+ new VECodeSymbol{Name="Bounds",QualifiedName="UI.ISlot.Bounds",Owner="UI.ISlot",Kind="property",Type="UI.Rectangle",StartLine=103,EndLine=103},
+ new VECodeSymbol{Name="Rectangle",QualifiedName="UI.Rectangle",Owner="UI",Kind="struct",StartLine=120,EndLine=124},
+ new VECodeSymbol{Name="Width",QualifiedName="UI.Rectangle.Width",Owner="UI.Rectangle",Kind="field",Type="float",StartLine=121,EndLine=121},
+ new VECodeSymbol{Name="T",QualifiedName="UI.Other.T",Owner="UI.Other",Kind="template",Type="UI.Unrelated",StartLine=130,EndLine=140},
+ new VECodeSymbol{Name="Unrelated",QualifiedName="UI.Unrelated",Owner="UI",Kind="interface",StartLine=150,EndLine=155},
+ new VECodeSymbol{Name="WrongMember",QualifiedName="UI.Unrelated.WrongMember",Owner="UI.Unrelated",Kind="event",StartLine=151,EndLine=151}
+};
+static List<CodeSuggestion> RestrictedComplete(string text,VECodeSymbol[] symbols,string marker)
+{
+ var analysis=new CodeAnalysis{Source=text,Symbols=symbols,Tokens=CodeLanguage.Tokenize(text)};
+ return CodeLanguage.Complete(analysis,"component",text.IndexOf(marker,StringComparison.Ordinal)+marker.Length,out _,Array.Empty<CodeLanguage.Entry>());
+}
+var restrictionItems=RestrictedComplete(restrictionSource,restrictionSymbols,"Slot.");
+Need(restrictionItems.Any(i=>i.Text=="SetBounds")&&restrictionItems.Any(i=>i.Text=="GetBounds")&&!restrictionItems.Any(i=>i.Text=="WrongMember"),"unqualified template restriction resolves real namespace interface rather than provisional capture or other T");
+var chainedItems=RestrictedComplete(restrictionSource.Replace("Slot.","Slot.Bounds."),restrictionSymbols,"Slot.Bounds.");
+Need(chainedItems.Any(i=>i.Text=="Width")&&!chainedItems.Any(i=>i.Text=="SetBounds"),"chained member completion follows a restricted property type");
+restrictionSymbols[1].Type="UI.ISlot";restrictionSymbols[1].Bases="UI.ISlot";
+restrictionItems=RestrictedComplete(restrictionSource.Replace("ISlot T","UI.ISlot T"),restrictionSymbols,"Slot.");
+Need(restrictionItems.Any(i=>i.Text=="SetBounds")&&restrictionItems.Any(i=>i.Text=="GetBounds"),"qualified interface restriction completion");
+restrictionSymbols[1].Type="Wildcard";restrictionSymbols[1].Bases="";
+restrictionItems=RestrictedComplete(restrictionSource.Replace("ISlot T","Wildcard T"),restrictionSymbols,"Slot.");
+Need(!restrictionItems.Any(i=>i.Text=="SetBounds"||i.Text=="GetBounds"),"unrestricted Wildcard must not invent ISlot members");
+Console.WriteLine("RESTRICTION_COMPLETION_PASS qualified/unqualified interfaces, provisional captures, chained properties and template-scope isolation");
+restrictionSymbols[1].Type="UI.ISlot";restrictionSymbols[1].Bases="UI.ISlot";
+var shadowSymbols=restrictionSymbols.Concat(new[]{new VECodeSymbol{Name="Slot",QualifiedName="UI.Component.Make.Slot",Owner="UI.Component.Make",Kind="parameter",Direction="in",Type="UI.Unrelated",StartLine=4,EndLine=7}}).ToArray();
+restrictionItems=RestrictedComplete(restrictionSource.Replace("Make()","Make(in UI.Unrelated Slot)"),shadowSymbols,"Slot.");
+Need(restrictionItems.Any(i=>i.Text=="WrongMember")&&!restrictionItems.Any(i=>i.Text=="SetBounds"),"function parameter shadowing wins over an outer restricted field");
+
+static List<CodeParameterHint> CallHints(string source,int caret,VECodeSymbol[] symbols)
+{
+ var analysis=new CodeAnalysis{Source=source,Symbols=symbols,Tokens=CodeLanguage.Tokenize(source)};
+ return CodeLanguage.ParameterHints(analysis,"component",caret,Array.Empty<CodeLanguage.Entry>());
+}
+restrictionSymbols[Array.FindIndex(restrictionSymbols,s=>s.QualifiedName=="UI.ISlot.SetBounds")].Signature="event UI.ISlot.SetBounds(in float x, in float y, in float width, in float height)";
+string hintSource=restrictionSource.Replace("Slot.","Slot.SetBounds(1.0f, 2.0f, 3.0f, 4.0f);");
+var hints=CallHints(hintSource,hintSource.IndexOf("2.0f",StringComparison.Ordinal)+2,restrictionSymbols);
+Need(hints.Select(h=>h.Text).SequenceEqual(new[]{"x: ","y: ","width: ","height: "})&&hints.Single(h=>h.Active).Text=="y: ","restriction-aware call parameter names and active argument");
+Need(hints[1].Offset==hintSource.IndexOf("2.0f",StringComparison.Ordinal)&&!hintSource.Contains("y: "),"hint labels have source offsets but are not inserted source");
+string incompleteHint=restrictionSource.Substring(0,restrictionSource.IndexOf("Slot.",StringComparison.Ordinal))+"Slot.SetBounds(1.0f, ";
+hints=CallHints(incompleteHint,incompleteHint.Length,restrictionSymbols);
+Need(hints.Count==2&&hints[1].Active&&hints[1].Text=="y: "&&hints[1].Offset==incompleteHint.Length,"trailing comma starts the next parameter hint immediately");
+var hintSymbols=restrictionSymbols.Concat(new[]{
+ new VECodeSymbol{Name="Add",QualifiedName="Math.Add",Owner="Math",Kind="asm",Signature="asm Math.Add(in int left, in int right, out int result) pure"},
+ new VECodeSymbol{Name="Send",QualifiedName="Format.Send",Owner="Format",Kind="event",Signature="event Format.Send(in const char[] text, in int[Count]& values, out bool accepted)"},
+ new VECodeSymbol{Name="Choose",QualifiedName="Pick.Choose",Owner="Pick",Kind="node",Signature="node Pick.Choose(in int first)"},
+ new VECodeSymbol{Name="Choose",QualifiedName="Pick.Choose",Owner="Pick",Kind="node",Signature="node Pick.Choose(in float value)"}
+}).ToArray();
+string nestedHint=restrictionSource.Replace("Slot.","Slot.SetBounds(Math.Add(1, 2), 3.0f, 4.0f, 5.0f);");
+hints=CallHints(nestedHint,nestedHint.IndexOf("1, 2",StringComparison.Ordinal)+4,hintSymbols);
+Need(hints.Count==2&&hints[0].Text=="left: "&&hints[1].Text=="right: "&&hints[1].Active,"innermost call owns the active hints");
+string literalHint="Format.Send(\"a,b\", [1,2])";
+hints=CallHints(literalHint,literalHint.IndexOf("b\"",StringComparison.Ordinal),hintSymbols);
+Need(hints.Count==2&&hints[0].Active&&hints[0].Text=="text: "&&hints[1].Text=="values: ","string/array commas do not change argument index and output pins are not call arguments");
+Need(CallHints("Pick.Choose(1)",13,hintSymbols).Count==0,"ambiguous overload names must not be guessed");
+Need(CallHints("node Declare(in int value",25,hintSymbols).Count==0,"declarations do not display call hints");
+Need(CallHints("Math.Add(1,2)",13,hintSymbols).Count==0,"hints close when leaving the call");
+var hintDoc=new CodeDocument();const string rawCall="Fn(a,\tb)";hintDoc.SetText(rawCall);int plainWidth=hintDoc.MaxColumns;
+var layoutHints=new[]{new CodeParameterHint{Offset=3,Text="value: ",Active=true},new CodeParameterHint{Offset=6,Text="count: "}};
+Need(hintDoc.SetParameterHints(layoutHints)&&hintDoc.Source==rawCall&&hintDoc.Lines[0].Columns.Length==rawCall.Length+1,"inlay layout preserves exact source and index count");
+var hintLine=hintDoc.Lines[0];Need(hintLine.Columns[3]==10&&hintLine.Width>plainWidth,"inlay width participates in caret/scroll layout");
+foreach(var label in hintLine.Hints)Need(hintLine.CharacterAt(label.Column+2)==label.Offset&&hintLine.FloorAt(label.Column+2)==label.Offset&&hintLine.CeilAt(label.Column+2)==label.Offset,"clicking a noneditable label maps to its argument");
+var painted=hintLine.Slice(0,rawCall.Length);Need(painted.Count(p=>p.Hint)==2&&painted.Any(p=>p.Text=="b"&&p.Column==hintLine.Columns[6]),"paint runs split at inlays and tabs preserve argument positions");
+Need(!hintDoc.SetParameterHints(layoutHints)&&ReferenceEquals(painted,hintLine.Slice(0,rawCall.Length)),"unchanged hints retain cached paint slices");
+hintDoc.SetParameterHints(Array.Empty<CodeParameterHint>());Need(hintDoc.MaxColumns==plainWidth&&hintDoc.Source==rawCall&&hintLine.Hints.Count==0,"clearing hints restores plain layout");
+hintDoc.SetParameterHints(layoutHints);hintDoc.SetTypes(new[]{"Fn"});Need(hintDoc.Source==rawCall,"type metadata refresh with active hints is safe");
+hintDoc.SetParameterHints(layoutHints);hintDoc.SetText("Fn(newValue)");Need(hintDoc.Lines[0].Hints.Count==0&&hintDoc.Source=="Fn(newValue)","source edits discard stale inlay offsets");
+Console.WriteLine("PARAMETER_HINT_PASS scoped call names, active/nested arguments, strings/arrays, overload ambiguity, virtual layout/hit testing and unchanged source");
+var typeShadowSymbols=hintSymbols.Concat(new[]{new VECodeSymbol{Name="Slot",QualifiedName="Slot",Kind="graph",StartLine=100,EndLine=101},new VECodeSymbol{Name="SetBounds",QualifiedName="Slot.SetBounds",Owner="Slot",Kind="node",Signature="node Slot.SetBounds(in int wrong)"}}).ToArray();
+hints=CallHints(hintSource,hintSource.IndexOf("2.0f",StringComparison.Ordinal)+2,typeShadowSymbols);
+Need(hints.Count==4&&hints[1].Text=="y: ","value receiver wins over a same-named global type for parameter hints");
+Need(RestrictedComplete(restrictionSource,typeShadowSymbols,"Slot.").Any(s=>s.Text=="GetBounds"),"value receiver wins over a same-named global type for member completion");
+var unionDoc=new CodeDocument();unionDoc.SetText("struct Word\n{\n union\n {\n uint Bits;\n float Number;\n }\n}");
+Need(InkAt(unionDoc,"union")==CodeInk.Keyword,"anonymous union keyword");
+Need(InkAt(unionDoc,"Bits;")==CodeInk.Field&&InkAt(unionDoc,"Number;")==CodeInk.Field,"anonymous union fields belong to containing struct scope");
+Console.WriteLine("ANONYMOUS_UNION_EDITOR_PASS keyword and promoted field colors");
+var propertyDoc=new CodeDocument();propertyDoc.SetText("graph V\n{\n float X;\n float XX\n {\n get { float.Assign(value,X); }\n set { float.Assign(X,value); }\n }\n}");
+Need(InkAt(propertyDoc,"get")==CodeInk.Keyword&&InkAt(propertyDoc,"Assign(value",7)==CodeInk.Output,"getter value is an output");
+Need(InkAt(propertyDoc,"set")==CodeInk.Keyword&&InkAt(propertyDoc,"Assign(X,value",9)==CodeInk.Input,"setter value is an input");
+Console.WriteLine("PROPERTY_EDITOR_PASS accessor keywords and value pin colors");
+
+var tagDoc=new CodeDocument();tagDoc.SetText("#tag [struct,graph] Asset(const bool IsBinary,const wildcard metadata_header)\n#tag [field] Savable()\n");
+Need(InkAt(tagDoc,"tag")==CodeInk.Preprocessor,"tag declaration keyword");
+Need(InkAt(tagDoc,"const")==CodeInk.Keyword,"tag shares parameter qualifier highlighting");
+Console.WriteLine("TAG_EDITOR_PASS metadata declaration keyword and parameter qualifiers");

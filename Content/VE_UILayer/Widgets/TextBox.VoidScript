@@ -1,0 +1,6 @@
+#include "EditableText.VoidScript"
+namespace UI;
+blueprint TextBox : UI.EditableText
+{
+    node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,17);Attach(element.id);tree.SetRect(Handle,0.0f,0.0f,180.0f,28.0f);tree.SetStyle(Handle,0.1f,0.1f,0.1f,1.0f);}
+}

@@ -22,6 +22,22 @@ struct Scanner
         Text result;for(size_t n=names.Count();n>0;--n){if(!result.IsEmpty())result.Append("::");result.Append(names[n-1]);}return result;
     }
     Text Namespace(CXCursor c){Array<Text> names;for(size_t n=0;c.kind&&n<256;++n){Text kind=C.Kind(c);if(Eq(kind,"TranslationUnit"))break;if(Eq(kind,"Namespace")&&!C.Name(c).IsEmpty())names.Add(C.Name(c));CXCursor parent=C.getCursorSemanticParent(c);if(!memcmp(&c,&parent,sizeof(c)))break;c=parent;}Text result;for(size_t n=names.Count();n>0;--n){if(!result.IsEmpty())result.Append("::");result.Append(names[n-1]);}return result;}
+    // Include enum signature dependencies even when their headers are outside the scan roots.
+    void ReferencedEnum(CXCursor declaration)
+    {
+        if(!Eq(C.Kind(declaration),"EnumDecl"))return;
+        CXCursor definition=C.isCursorDefinition(declaration)?declaration:C.getCursorDefinition(declaration);
+        if(!C.isCursorDefinition(definition)||!Accessible(definition)||C.Name(definition).IsEmpty())return;
+        Text name=Qualified(definition);if(Find(Types,"name",name)!=SIZE_MAX)return;
+        CXType type=C.getCursorType(definition);
+        Json item=EmptyType(name,Text("EnumDecl"),Text("Enum"),C.At(definition));
+        item["cpp_namespace"]=Json::Str(Namespace(definition));item["flags"]=Json::Int(C.EnumDecl_isScoped(definition)?V::ScopedEnum:0);
+        item["size"]=Json::Int(C.Type_getSizeOf(type));item["alignment"]=Json::Int(C.Type_getAlignOf(type));
+        item["underlying"]=Ref(C.getEnumDeclIntegerType(definition));
+        for(CXCursor member:C.Children(definition))if(Eq(C.Kind(member),"EnumConstantDecl"))
+        {Json value=Json::Obj();value["name"]=Json::Str(C.Name(member));value["bits"]=Json::UInt(C.getEnumConstantDeclUnsignedValue(member));value["source"]=C.At(member);item["values"].Add(value);}
+        PutType(item);
+    }
     Json Ref(CXType type)
     {
         CXType canonical=C.getCanonicalType(type),current=canonical;Json layers=Json::Arr();
@@ -32,7 +48,7 @@ struct Scanner
             Json layer=Json::Obj();layer["kind"]=Json::Str(category);layer["qualifiers"]=Json::Int((C.isConstQualifiedType(current)?1:0)|(C.isVolatileQualifiedType(current)?2:0)|(C.isRestrictQualifiedType(current)?4:0));layer["count"]=Json::Int(Eq(category,"Array")?C.getArraySize(current):-1);layers.Add(layer);
             if(One(category,"Pointer|LValueReference|RValueReference"))current=C.getCanonicalType(C.getPointeeType(current));else if(Eq(category,"Array"))current=C.getCanonicalType(C.getArrayElementType(current));else break;
         }
-        Json out=Json::Obj();out["spelling"]=Json::Str(C.Spelling(type));out["canonical"]=Json::Str(C.Spelling(canonical));bool isVoid=layers.Items.Count()&&Eq(layers.Items[0].S("kind"),"Void");out["size"]=Json::Int(isVoid?0:C.Type_getSizeOf(canonical));out["alignment"]=Json::Int(isVoid?1:C.Type_getAlignOf(canonical));out["layers"]=layers;out["pod"]=Json::Bool(C.isPODType(canonical)!=0);CXCursor declaration=C.getTypeDeclaration(current);out["accessible"]=Json::Bool(!declaration.kind||Accessible(declaration));return out;
+        Json out=Json::Obj();out["spelling"]=Json::Str(C.Spelling(type));out["canonical"]=Json::Str(C.Spelling(canonical));bool isVoid=layers.Items.Count()&&Eq(layers.Items[0].S("kind"),"Void");out["size"]=Json::Int(isVoid?0:C.Type_getSizeOf(canonical));out["alignment"]=Json::Int(isVoid?1:C.Type_getAlignOf(canonical));out["layers"]=layers;out["pod"]=Json::Bool(C.isPODType(canonical)!=0);CXCursor declaration=C.getTypeDeclaration(current);ReferencedEnum(declaration);out["accessible"]=Json::Bool(!declaration.kind||Accessible(declaration));return out;
     }
     Json Variable(CXCursor cursor,bool isStatic=false)
     {

@@ -1,0 +1,14 @@
+// Data-only UI record. Child ID zero is unset; runtime ownership and routing are not implemented.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+struct KeyEvent
+{
+    UI.KeyAction Action;
+    int Key = 0;
+    int TextCodePoint = 0;
+    bool Repeat = false;
+    bool Shift = false;
+    bool Control = false;
+    bool Alt = false;
+}

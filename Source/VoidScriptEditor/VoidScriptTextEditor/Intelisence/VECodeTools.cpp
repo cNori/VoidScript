@@ -1,0 +1,360 @@
+#include "VECodeTools.h"
+#include "Core/Text/SourceDiagnostics.h"
+#include "Core/Text/TypeFormatParser.h"
+#include "Core/Graph/Names.h"
+#include "Host/ProjectConfiguration.h"
+#include "Host/EngineBindings.h"
+#include "Host/CompilationScheduler.h"
+#include "Diagnostic.h"
+#include "Engine/Utilities/StringConverter.h"
+namespace
+{
+using Text=decltype(TypeInfo().Name);
+String LocatedParseError(const Text& text,const String& path,const Text& source);
+String Host(const Text& value){String result;result.SetUTF8(value.CStr(),static_cast<int>(value.Length()));return result;}
+const char* Kind(IContainer::ContainerKind kind)
+{
+    switch(kind){case IContainer::ContainerKind::Node:return "node";case IContainer::ContainerKind::Assembly:return "asm";case IContainer::ContainerKind::Macro:return "macro";case IContainer::ContainerKind::Event:return "event";case IContainer::ContainerKind::Graph:return "graph";case IContainer::ContainerKind::Interface:return "interface";case IContainer::ContainerKind::Struct:return "struct";case IContainer::ContainerKind::Enum:return "enum";case IContainer::ContainerKind::Library:return "library";case IContainer::ContainerKind::Blueprint:return "blueprint";case IContainer::ContainerKind::Tag:return "tag";}return "";
+}
+void Bounds(const Source::IAnchor& anchor,int& first,int& last)
+{
+    for(const auto& line:anchor.GetLines())
+    {
+        if(line.Type==Source::Line::TypeKind::AnchorReference){if(line.Reference)Bounds(*line.Reference.Get(),first,last);}
+        else{const int n=static_cast<int>(line.SourceLine);if(n<first)first=n;if(n>last)last=n;}
+    }
+}
+Text Type(const VariableDeclaration& field)
+{
+    if(field.DeclaredType.Format)return field.DeclaredType.Format->Spelling(field.DeclaredType.Format->Root);
+    Text type(field.DeclaredType.IsLiteralType?"const_":"");type.Append(field.DeclaredType.Name);type.Append(field.DeclaredType.ArrayShape);return type;
+}TypeInfo FormatType(TypeInfo type)
+{
+    if(type.IsArray()&&!type.Format){Text spelling(type.IsLiteralType?"const_":"");spelling.Append(type.Name);spelling.Append(type.ArrayShape);TypeInfo parsed;Text error;if(TypeFormatParser::Parse(Tokenizer::Tokenize(spelling),parsed,error,true))return parsed;}return type;
+}
+Text SymbolType(const TypeInfo& input)
+{const auto type=FormatType(input);if(type.Format)return TypeFormat::SyntheticName(type.Format->Nodes[type.Format->Root].Key);Text name(type.IsLiteralType?"const_":"");name.Append(type.Name);return name;}
+void FormatSymbols(const TypeInfo& input,Array<VECodeSymbol>& output)
+{
+    const auto type=FormatType(input);if(!type.Format)return;const auto& tree=*type.Format;
+    for(size_t n=0;n<tree.Nodes.Count();++n)
+    {
+        const auto& node=tree.Nodes[n];if(node.Form==TypeFormat::Kind::Named)continue;
+        Text identity=TypeFormat::SyntheticName(node.Key);bool found=false;for(const auto& old:output)if(old.Kind==TEXT("format")&&old.QualifiedName==Host(identity))found=true;if(found)continue;
+        VECodeSymbol record;record.Name=record.QualifiedName=Host(identity);record.Kind=TEXT("format");record.Signature=Host(tree.Spelling(n));output.Add(record);
+        if(node.Form==TypeFormat::Kind::Group)for(const auto& member:node.Members)
+        {VECodeSymbol field;field.Owner=record.QualifiedName;field.Name=Host(member.Name);field.QualifiedName=Host(DeclarationNames::Join(identity,member.Name));field.Kind=TEXT("field");field.Type=Host(SymbolType(tree.SubType(member.Type)));field.Signature=Host(tree.Spelling(member.Type))+TEXT(" ")+field.Name;output.Add(field);}
+        else
+        {
+            VECodeSymbol element;element.Owner=record.QualifiedName;element.Name=TEXT("[]");element.Kind=TEXT("arrayelement");element.Type=Host(SymbolType(tree.SubType(node.Element)));output.Add(element);
+            for(const auto* name:{"Data","Count"}){VECodeSymbol field;field.Owner=record.QualifiedName;field.Name=String(name);field.QualifiedName=Host(DeclarationNames::Join(identity,Text(name)));field.Kind=TEXT("field");field.Type=String(!strcmp(name,"Data")?"MemoryAddress":"ulong");field.Signature=TEXT("readonly ")+field.Type+TEXT(" ")+field.Name;output.Add(field);}
+        }
+    }
+}
+void Visit(const IContainer& container,const Text& enclosing,bool global,Array<VECodeSymbol>& output)
+{
+    const auto name=DeclarationNames::Qualify(container,enclosing);
+    VECodeSymbol symbol;symbol.Name=Host(container.Name);symbol.QualifiedName=Host(name);Text scope=enclosing;DeclarationNames::Namespace(container,scope);symbol.Owner=Host(scope);symbol.Kind=String(Kind(container.GetKind()));symbol.Global=global;
+    if(const auto* structure=dynamic_cast<const StructDeclaration*>(&container))if(structure->IsUnion)symbol.NativeInfo=TEXT("Anonymous union field storage; no active-member tag.");
+    int first=0x7fffffff,last=0;Bounds(container,first,last);symbol.StartLine=first==0x7fffffff?0:first;symbol.EndLine=last;
+    const auto* tag=dynamic_cast<const TagDeclaration*>(&container);
+    Text signature(Kind(container.GetKind()));
+    if(tag){signature=Text("#tag [");for(size_t n=0;n<tag->AllowedTargets.Count();++n){if(n)signature.Append(",");signature.Append(tag->AllowedTargets[n]);}signature.Append("]");}
+    signature.Append(" ");signature.Append(name);
+    auto* node=dynamic_cast<const NodeDeclaration*>(&container);
+    if(node||tag)
+    {
+        signature.Append("(");
+    for(size_t n=0;n<container.Fields.Count();++n)
+        {
+            const auto* field=container.GetField(n);if(field->Type!=VariableDeclaration::Kind::Parameter)continue;
+            if(signature[signature.Length()-1]!='(')signature.Append(", ");
+            if(field->Flow!=VariableDeclaration::Direction::None)signature.Append(field->Flow==VariableDeclaration::Direction::Out?"out ":"in ");
+            if(field->IsConst)signature.Append("const ");signature.Append(Type(*field));if(field->IsReference)signature.Append("&");signature.Append(" ");signature.Append(field->Name);if(field->HasDefault&&field->Default){signature.Append(" = ");for(const auto& token:field->Default->Tokens)signature.Append(token.text);}
+        }
+        signature.Append(")");if(node&&node->IsPure)signature.Append(" pure");
+    }
+        symbol.Signature=Host(signature);
+    if(container.NativeLayout.NativeSymbol)symbol.NativeInfo=String::Format(TEXT("VE_Reflect: size {0} bytes, alignment {1} bytes"),static_cast<uint64>(container.NativeLayout.NativeSize),static_cast<uint64>(container.NativeLayout.NativeAlignment));
+    for(const auto& section:container.Attributes)for(const auto& attribute:section.Attributes)
+        if(attribute.Name.Equals(Text("NativeCppType"))||attribute.Name.Equals(Text("NativeCppHeader"))||attribute.Name.Equals(Text("External")))
+        {
+            Text detail=attribute.Name;detail.Append("(");for(const auto& token:attribute.Arguments)detail.Append(token.text);detail.Append(")");
+            if(!symbol.NativeInfo.IsEmpty())symbol.NativeInfo+=TEXT("\n");symbol.NativeInfo+=Host(detail);
+        }
+    if(!node && container.GetKind()!=IContainer::ContainerKind::Library)
+    {
+        bool bases=false;int square=0,round=0,angle=0;Text base;
+        for(const auto& token:Tokenizer::Tokenize(container.Generate()))
+        {
+            if(token.IsTrivia())continue;
+            if(token.text.Equals(Text("{"))&&!square&&!round)break;
+            if(token.text.Equals(Text("[")))++square;
+            if(token.text.Equals(Text("]"))){--square;continue;}
+            if(square)continue;
+            if(token.text.Equals(Text("(")))++round;
+            if(token.text.Equals(Text(")")))--round;
+            if(round)continue;
+            if(token.text.Equals(Text(":"))){bases=true;continue;}
+            if(!bases)continue;
+            if(token.text.Equals(Text("<")))++angle;
+            if(token.text.Equals(Text(">")))--angle;
+            if(token.text.Equals(Text(","))&&!angle){if(base.Length())symbol.Bases+=Host(base)+TEXT("\n");base.Clear();}
+            else base.Append(token.text);
+        }
+        if(base.Length())symbol.Bases+=Host(base)+TEXT("\n");
+    }
+    for(const auto& section:container.Attributes)for(const auto& attribute:section.Attributes)
+        if(attribute.Name.Equals(Text("Using"))){Text imported;if(DeclarationNames::Read(attribute,imported))symbol.Imports+=Host(imported)+TEXT("\n");}
+    output.Add(symbol);
+    if(container.CompilerLiteralExtension.IsArray())
+    {
+        FormatSymbols(container.CompilerLiteralExtension,output);VECodeSymbol base;
+        base.Name=TEXT("base");base.Owner=Host(name);base.QualifiedName=Host(DeclarationNames::Join(name,Text("base")));base.Type=Host(SymbolType(container.CompilerLiteralExtension));base.Kind=TEXT("field");base.Signature=TEXT("readonly literal base");base.StartLine=symbol.StartLine;base.EndLine=symbol.EndLine;output.Add(base);
+    }
+
+    for(const auto& parameter:container.TemplateParameters)
+    {
+        VECodeSymbol value;value.Name=Host(parameter.Name);value.Owner=Host(name);value.QualifiedName=Host(DeclarationNames::Join(name,parameter.Name));value.Kind=parameter.IsType?TEXT("template"):TEXT("templatevalue");auto restriction=parameter.Type.Format?parameter.Type.Format->Spelling(parameter.Type.Format->Root):parameter.Type.Name;if(!parameter.Type.Format)restriction.Append(parameter.Type.ArrayShape);value.Type=Host(restriction);if(parameter.IsType&&!parameter.Type.IsArray()&&!parameter.Type.IsWildcard()&&!parameter.Type.IsGenericCategory())value.Bases=Host(parameter.Type.Name);value.Signature=TEXT("template ")+value.Type+TEXT(" ")+value.Name;value.StartLine=symbol.StartLine;value.EndLine=symbol.EndLine;output.Add(value);
+        if(parameter.Type.IsArray()||(parameter.IsType&&!parameter.Type.Template&&!parameter.Type.Format&&parameter.Type.Type==TypeInfo::Kind::Unresolved&&strchr(parameter.Type.Name.CStr(),'.')==nullptr))
+        {
+            auto capture=value;capture.Type=TEXT("Wildcard");capture.Bases=String::Empty;
+            if(!parameter.Type.Name.Equals(parameter.Name)&&parameter.Type.Type==TypeInfo::Kind::Unresolved){capture.Name=Host(parameter.Type.Name);capture.QualifiedName=Host(DeclarationNames::Join(name,parameter.Type.Name));capture.Signature=TEXT("captured element type ")+capture.Name;output.Add(capture);}
+            for(const auto& token:Tokenizer::Tokenize(parameter.Type.ArrayShape))if(token.kind==Tokenizer::Token::Identifier){capture.Name=Host(token.text);capture.QualifiedName=Host(DeclarationNames::Join(name,token.text));capture.Kind=TEXT("templatevalue");capture.Type=TEXT("ulong");capture.Signature=TEXT("captured array extent ")+capture.Name;output.Add(capture);}
+        }
+    }
+    for(size_t n=0;n<container.Fields.Count();++n)
+    {
+        const auto* field=container.GetField(n);VECodeSymbol value;value.Name=Host(field->Name);value.Owner=Host(name);value.QualifiedName=Host(DeclarationNames::Join(name,field->Name));value.Kind=field->Type==VariableDeclaration::Kind::Parameter?TEXT("parameter"):TEXT("field");value.Type=Host(SymbolType(field->DeclaredType));FormatSymbols(field->DeclaredType,output);value.Direction=field->Flow==VariableDeclaration::Direction::Out?TEXT("out"):field->Flow==VariableDeclaration::Direction::In?TEXT("in"):String::Empty;value.Signature=Host(field->Generate());if(field->HasNativeField)value.NativeInfo=String::Format(TEXT("VE_Reflect: native field offset {0} bits"),field->NativeFieldOffsetBits);value.StartLine=symbol.StartLine;value.EndLine=symbol.EndLine;output.Add(value);
+    }
+    for(const auto& child:container.Properties)
+    {
+        auto* field=dynamic_cast<const VariableDeclaration*>(child.Get());if(!field)continue;
+        VECodeSymbol value;value.Name=Host(field->Name);value.Owner=Host(name);value.QualifiedName=Host(DeclarationNames::Join(name,field->Name));value.Kind=TEXT("property");value.Type=Host(Type(*field));value.Signature=value.Type+TEXT(" ")+value.Name;output.Add(value);
+    }
+    const auto* library=dynamic_cast<const LibraryDeclaration*>(&container);
+    for(const auto& child:container.Declarations)if(auto* declaration=dynamic_cast<const IContainer*>(child.Get()))Visit(*declaration,name,library&&library->IsGlobal,output);
+}
+}
+Array<VECodeSymbol> VECodeTools::ParseSymbols(const String& source)
+{
+    Diagnostic::Clear();Source parsed;StringAsUTF8<> utf8(source.Get(),source.Length());parsed.Parshe(Text(utf8.Get()));Array<VECodeSymbol> output;
+    for(const auto& anchor:parsed.Anchors)if(auto* container=dynamic_cast<const IContainer*>(anchor.Get()))Visit(*container,Text(),false,output);
+    Diagnostic::Clear();return output;
+}
+Array<String> VECodeTools::ParseDiagnostics(const String& source)
+{
+    Diagnostic::Clear();Source parsed;StringAsUTF8<> utf8(source.Get(),source.Length());parsed.Parshe(Text(utf8.Get()));Array<String> output;
+    for(size_t n=0;n<Diagnostic::Count();++n)output.Add(LocatedParseError(Diagnostic::Get(n),String::Empty,Text(utf8.Get())));
+    if(parsed.HasErrors()&&output.IsEmpty())output.Add(TEXT("Source is incomplete or contains a parse error."));Diagnostic::Clear();return output;
+}
+Array<String> VECodeTools::GetProjectSourceFiles(){Array<String> files;String error;VoidScriptHost::ProjectConfiguration::CollectSources(VoidScriptHost::ProjectConfiguration::Get(),files,error);return files;}
+String VECodeTools::GetNativeSource(){return String(VoidScriptHost::EngineBindings::Source());}
+
+
+Array<VECodeSymbol> VECodeTools::GetNativeSymbols()
+{
+    Diagnostic::Clear();Source parsed;parsed.Parshe(Text(VoidScriptHost::EngineBindings::Source()));Text error;
+    const bool projected=VoidScriptHost::EngineBindings::Project(parsed,error);Array<VECodeSymbol> output;
+    for(const auto& anchor:parsed.Anchors)if(auto* container=dynamic_cast<const IContainer*>(anchor.Get()))Visit(*container,Text(),false,output);
+    if(!projected){VECodeSymbol failure;failure.Name=TEXT("VE_Reflect");failure.Kind=TEXT("diagnostic");failure.Signature=Host(error);output.Add(failure);}
+    Diagnostic::Clear();return output;
+}
+
+
+
+Array<VECodeSymbol> VECodeTools::GetInstructionSymbols()
+{
+    Array<VECodeSymbol> output;
+    for(int k=0;k<static_cast<int>(AssemblyInstruction::Invalid);++k)
+    {
+        auto kind=static_cast<AssemblyInstruction::TypeKind>(k);if(kind==AssemblyInstruction::Label)continue;
+        AssemblyInstruction instruction;instruction.Kind=kind;unsigned long long minimum=0,maximum=0;
+        if(!instruction.GetExpectedParamiterCount(minimum,maximum))continue;
+        for(size_t n=0;n<minimum;++n){AssemblyInstruction::Paramiter parameter;parameter.ParamiterText=Text("operand");instruction.Paramiters.Add(parameter);}
+        auto spelling=instruction.Generate();size_t length=0;while(length<spelling.Length()&&spelling[length]!=' '&&spelling[length]!=';')++length;
+        if(!length)continue;VECodeSymbol symbol;symbol.Name=Host(spelling.Substring(0,length));symbol.QualifiedName=symbol.Name;symbol.Kind=TEXT("instruction");
+        Text detail=spelling.Substring(0,length);detail.Append(" ");AssemblyInstruction::Contract contract;
+        if(AssemblyInstruction::GetContract(kind,static_cast<size_t>(minimum),contract))
+            for(size_t n=0;n<minimum;++n){if(n)detail.Append(", ");const auto rule=contract.Rule(n);detail.Append(rule.Flow==AssemblyInstruction::Paramiter::Output?"out ":"in ");detail.Append(AssemblyInstruction::OperandRoleName(rule.Role));}
+        detail.Append(";");if(maximum!=minimum)detail.Append(" (additional operand forms supported)");symbol.Signature=Host(detail);output.Add(symbol);
+    }
+    return output;
+}
+
+#include "Core/Graph/Lowering.h"
+#include "Core/Graph/ProgramEntry.h"
+#include "Core/StandardLibrary.h"
+#include "Engine/Platform/File.h"
+#include "Engine/Platform/Platform.h"
+#include "Engine/Threading/JobSystem.h"
+namespace
+{
+String VisualError(const String& path,int line,int column,const String& message,const Char* code=TEXT("VS0400"))
+{
+    if(line>0)return String::Format(TEXT("{0}({1},{2}): error {3}: {4}"),path,line,column>0?column:1,code,message);
+    return String::Format(TEXT("{0}: error {1}: {2}"),path,code,message);
+}
+bool MapAnchorPoint(const Source::IAnchor& anchor,size_t wantedLine,size_t wantedColumn,int& line,int& column)
+{
+    size_t generatedLine=1,generatedColumn=1;bool found=false;
+    const auto visit=[&](auto&& self,const Source::IAnchor& current)->void
+    {
+        for(const auto& part:current.GetLines())
+        {
+            if(found)return;
+            if(part.Type==Source::Line::TypeKind::AnchorReference){if(part.Reference)self(self,*part.Reference.Get());continue;}
+            if(generatedLine==wantedLine && wantedColumn>=generatedColumn && wantedColumn<=generatedColumn+part.Raw.Length())
+            {line=static_cast<int>(part.SourceLine)+1;column=static_cast<int>(part.SourceColumn+wantedColumn-generatedColumn)+1;found=true;return;}
+            if(part.Ending==Source::Line::EndingKind::None)generatedColumn+=part.Raw.Length();else{++generatedLine;generatedColumn=1;}
+        }
+    };
+    visit(visit,anchor);return found;
+}
+int Utf16Column(const Text& source,int line,int byteColumn)
+{
+    size_t start=0;int row=1;
+    for(size_t n=0;n<source.Length()&&row<line;++n)
+    {if(source[n]=='\r'){if(n+1<source.Length()&&source[n+1]=='\n')++n;start=n+1;++row;}else if(source[n]=='\n'){start=n+1;++row;}}
+    size_t end=start;while(end<source.Length()&&source[end]!='\r'&&source[end]!='\n'&&end-start<static_cast<size_t>(byteColumn>0?byteColumn-1:0))++end;
+    return Host(source.Substring(start,end-start)).Length()+1;
+}
+bool CheckProgramEntries(const Source& document,const Text& text,const String& path,String& diagnostic)
+{
+    for(const auto& entry:ProgramEntry::Collect(document))
+    {
+        int line=0,column=0;
+        for(const auto& token:Tokenizer::Tokenize(entry.Declaration->Generate()))
+            if(token.kind==Tokenizer::Token::Identifier&&token.text.Equals(Text("ProgramEnttry")))
+            {MapAnchorPoint(*entry.Declaration,token.line+1,token.col+1,line,column);break;}
+        column=Utf16Column(text,line,column);
+        diagnostic=VisualError(path,line,column,String::Format(TEXT("[ProgramEnttry] on '{0}' is not allowed in a Flax library. Flax is the executable; remove this attribute and invoke '{0}.main' explicitly from the host."),Host(entry.Name)),TEXT("VS0401"));
+        return false;
+    }
+    return true;
+}
+const IContainer* FindDiagnosticDeclaration(const Source& source,const Text& qualified,const IContainer& target)
+{
+    const IContainer* found=nullptr;size_t matches=0;
+    const auto visit=[&](auto&& self,const Source::Anchor& anchor,const Text& prefix)->void
+    {
+        auto* node=dynamic_cast<const IContainer*>(anchor.Get());if(!node)return;const auto name=DeclarationNames::Qualify(*node,prefix);
+        if(name.Equals(qualified)&&node->GetKind()==target.GetKind())
+        {
+            bool same=node->Fields.Count()==target.Fields.Count();
+            if(same)for(size_t n=0;n<node->Fields.Count();++n)if(!node->GetField(n)->DeclaredType.Name.Equals(target.GetField(n)->DeclaredType.Name)){same=false;break;}
+            if(same){found=node;++matches;}
+        }
+        for(const auto& child:node->Declarations)self(self,child,name);
+        for(const auto& child:node->Properties)if(auto* property=dynamic_cast<const PropertyDeclaration*>(child.Get()))
+        {auto owner=DeclarationNames::Join(name,property->Name);if(property->Getter)self(self,property->Getter,owner);if(property->Setter)self(self,property->Setter,owner);}
+    };
+    for(const auto& anchor:source.Anchors)visit(visit,anchor,Text());return matches==1?found:nullptr;
+}
+String LocatedLoweringError(const NodeLowerer::Module& module,const Source& symbols,const Source& entry,const Text& entryText,const String& path,const Array<String>& files)
+{
+    const auto& position=module.Position;const auto message=Host(module.Error);
+    if(!position.Declaration||!position.Line)return VisualError(path,0,0,message);
+    const auto qualified=DeclarationNames::Qualified(&module.Symbols(symbols),*position.Declaration);
+    const auto locate=[&](const Source& document,const Text& text,const String& file,String& output)->bool
+    {
+        const auto* declaration=FindDiagnosticDeclaration(document,qualified,*position.Declaration);if(!declaration)return false;
+        // Expansion may rebuild whitespace. Map through meaningful tokens before
+        // consulting the original source anchors, rather than reusing rebuilt columns.
+        auto sourceTokens=Tokenizer::Tokenize(declaration->Generate());
+        auto compiledTokens=Tokenizer::Tokenize(position.Declaration->Generate());
+        decltype(sourceTokens) original,compiled;
+        for(const auto& token:sourceTokens)if(!token.IsTrivia()&&token.kind!=Tokenizer::Token::EndOfFile)original.Add(token);
+        for(const auto& token:compiledTokens)if(!token.IsTrivia()&&token.kind!=Tokenizer::Token::EndOfFile)compiled.Add(token);
+        size_t selected=SIZE_MAX;
+        for(size_t n=0;n<compiled.Count();++n)
+            if(size_t(compiled[n].line)+1==position.Line&&size_t(compiled[n].col)+1>=position.Column){selected=n;break;}
+        size_t originalIndex=SIZE_MAX;
+        bool equal=original.Count()==compiled.Count();
+        if(equal)for(size_t n=0;n<original.Count();++n)if(!original[n].text.Equals(compiled[n].text)){equal=false;break;}
+        if(equal&&selected<original.Count())originalIndex=selected;
+        else if(selected<compiled.Count())
+        {
+            size_t matches=0;
+            for(size_t n=0;n<original.Count();++n)
+            {
+                bool match=true;
+                for(int offset=-2;offset<=2;++offset)
+                {
+                    const auto a=static_cast<long long>(selected)+offset,b=static_cast<long long>(n)+offset;
+                    if(a<0||b<0||a>=static_cast<long long>(compiled.Count())||b>=static_cast<long long>(original.Count()))continue;
+                    if(!compiled[size_t(a)].text.Equals(original[size_t(b)].text)){match=false;break;}
+                }
+                if(match){originalIndex=n;++matches;}
+            }
+            if(matches!=1)originalIndex=SIZE_MAX;
+        }
+        if(originalIndex==SIZE_MAX)return false;
+        int line=0,column=0;if(!MapAnchorPoint(*declaration,size_t(original[originalIndex].line)+1,size_t(original[originalIndex].col)+1,line,column))return false;
+        output=VisualError(file,line,Utf16Column(text,line,column),message);return true;
+    };
+    String result;if(locate(entry,entryText,path,result))return result;
+    for(const auto& file:files)
+    {
+        if(file.ToLower()==path.ToLower())continue;StringAnsi input;if(File::ReadAllText(file,input))continue;
+        Text text(input.Get());Source document;document.Parshe(text);if(!document.HasErrors()&&locate(document,text,file,result))return result;
+    }
+    return VisualError(path,0,0,message);
+}
+String LocatedParseError(const Text& text,const String& path,const Text& source)
+{
+    StringAsUTF8<> file(path.Get(),path.Length());
+    return Host(SourceDiagnostics::Format(text,Text(file.Get()),source));
+}
+}
+VECodeCompileResult VECodeTools::CompileBuffer(const String& source,const String& path)
+{
+    const double started=Platform::GetTimeSeconds();Diagnostic::Clear();VECodeCompileResult result;
+    const auto finish=[&](bool success,const String& error)->VECodeCompileResult
+    {result.Success=success;result.Error=error;result.Milliseconds=(Platform::GetTimeSeconds()-started)*1000.0;Diagnostic::Clear();return result;};
+    const auto config=VoidScriptHost::ProjectConfiguration::Get();if(!config.Loaded)return finish(false,TEXT("VoidProjectInfo has not been loaded."));
+    Source parsed;StringAsUTF8<> utf8(source.Get(),source.Length());Text entryText(utf8.Get());parsed.Parshe(entryText);
+    if(parsed.HasErrors())return finish(false,Diagnostic::Count()?LocatedParseError(SourceDiagnostics::FirstError(),path,entryText):VisualError(path,0,0,TEXT("VoidScript parse failed.")));
+    const Source entrySource=parsed;
+    Array<String> files;String error;
+    if(parsed.Imports.Count())
+    {
+        if(!VoidScriptHost::ProjectConfiguration::LoadSource(config,source,path,parsed,files,error))return finish(false,error);
+    }
+    else
+    {
+        if(!VoidScriptHost::ProjectConfiguration::CollectSources(config,files,error))return finish(false,error);
+        Source dependencies;const auto selected=VoidScriptHost::ProjectConfiguration::Resolve(config,path).ToLower();
+        for(const auto& file:files)
+        {
+            if(VoidScriptHost::ProjectConfiguration::Resolve(config,file).ToLower()==selected)continue;
+            StringAnsi input;if(File::ReadAllText(file,input))return finish(false,VisualError(file,0,0,TEXT("Cannot read project source."),TEXT("VS0302")));
+            Text dependencyText(input.Get());Diagnostic::Clear();Source dependency;dependency.Parshe(dependencyText);
+            if(dependency.HasErrors())return finish(false,LocatedParseError(SourceDiagnostics::FirstError(),file,dependencyText));
+            for(const auto& anchor:dependency.Anchors)dependencies.Anchors.Add(anchor);
+        }
+        if(dependencies.Anchors.Count())parsed=StandardLibrary::Compose(parsed,dependencies,false);
+    }
+    String entryError;
+    {
+        if(!CheckProgramEntries(entrySource,entryText,path,entryError))return finish(false,entryError);
+        for(const auto& file:files)
+        {
+            if(file.ToLower()==VoidScriptHost::ProjectConfiguration::Resolve(config,path).ToLower())continue;
+            StringAnsi input;if(File::ReadAllText(file,input))continue;
+            // Empty files are normal while creating a script; StringAnsi::Get can be null.
+            if(input.IsEmpty()||!strstr(input.Get(),"ProgramEnttry"))continue;
+            Source dependency;dependency.Parshe(Text(input.Get()));
+            if(!dependency.HasErrors()&&!CheckProgramEntries(dependency,Text(input.Get()),file,entryError))return finish(false,entryError);
+        }
+
+    }
+    auto combined=StandardLibrary::Compose(parsed,Text(VoidScriptHost::EngineBindings::Source()));Text failure;
+    if(combined.HasErrors())return finish(false,Host(SourceDiagnostics::Format(SourceDiagnostics::FirstError(),Text("VE_Reflect"),Text(VoidScriptHost::EngineBindings::Source()),false)));
+    if(!VoidScriptHost::EngineBindings::Project(combined,failure))return finish(false,Host(failure));
+    auto scheduler=VoidScriptHost::CompilationWorkers::Scheduler();
+    auto module=NodeLowerer::LowerModule(combined,true,&scheduler,config.Executable);
+    if(!module.Success)return finish(false,LocatedLoweringError(module,combined,entrySource,entryText,path,files));
+    if(config.Revision!=VoidScriptHost::ProjectConfiguration::Revision())return finish(false,TEXT("Project settings changed during compilation; compile again."));
+    result.Assembly=Host(module.Generate());return finish(true,String::Empty);
+}

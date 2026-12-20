@@ -1,0 +1,8 @@
+// UE5 enum counterpart: ESlateSizeRule::Type. Names omit engine prefixes.
+namespace UI;
+
+enum SizeRule : byte
+{
+    Automatic,
+    Fill,
+}

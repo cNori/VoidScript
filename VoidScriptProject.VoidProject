@@ -13,7 +13,7 @@ library VoidProjectInfo
 	//in flax is "Content/" , "Plugins/VoidScript/Content/Standard"
 	const char16[,] SourceFolders= [u"Content"];
 	//VE_RefectSettings
-	const char16[,] VEReflectSourceFolders;
+	const char16[,] VEReflectSourceFolders = [u"$(EnginePath)/Source/Engine", u"$(ProjectPath)/Source"];
 
 	const char[] VEReflectGlobalNamespaceOverwrite= u8"FlaxEngine";
 	
@@ -33,37 +33,86 @@ library VoidProjectInfo
 	const char16[] VASMOutputFolder= u"Cache/VoidScript/VASM";
 
 	const char16[] OutputCasheFolder= u"Cache/VoidScript";
-	const char[,] Defines = [
-        "BUILD_DEVELOPMENT": "1",
-        "PLATFORM_WINDOWS": "1",
-        "PLATFORM_WIN32": "1",
-        "WIN32": "1",
-        "WIN64": "1",
-        "USE_EDITOR": "1",
-        "FLAXENGINE_API": "__declspec(dllimport)",
-        "VOIDSCRIPT_API": "__declspec(dllimport)"
-      ];
-	const char[,] CompilerArguments = [
-        "--target=x86_64-pc-windows-msvc",
-        "-fms-extensions",
-        "-U_MSC_VER"
-      ];
 
-const char16[] VEReflectEngineFolder = u"../../../../FlaxFork/Flax_master";
+	// Captured automatically by Flax.Build for the selected target.
+	const char[,] Defines =
+	[
+		"PLATFORM_WIN32",
+		"WIN32",
+		"_CRT_SECURE_NO_DEPRECATE",
+		"_CRT_SECURE_NO_WARNINGS",
+		"_WINDOWS",
+		"WIN64",
+		"PLATFORM_WINDOWS",
+		"WINVER 0x0A00",
+		"UNICODE",
+		"_UNICODE",
+		"USE_EDITOR",
+		"PLATFORM_SIMD_SSE2 1",
+		"PLATFORM_SIMD_SSE3 1",
+		"PLATFORM_SIMD_SSE4_1 1",
+		"PLATFORM_SIMD_SSE4_2 1",
+		"BUILD_DEVELOPMENT",
+		"NDEBUG",
+		"FLAX_1",
+		"FLAX_1_13",
+		"FLAX_1_1_OR_NEWER",
+		"FLAX_1_2_OR_NEWER",
+		"FLAX_1_3_OR_NEWER",
+		"FLAX_1_4_OR_NEWER",
+		"FLAX_1_5_OR_NEWER",
+		"FLAX_1_6_OR_NEWER",
+		"FLAX_1_7_OR_NEWER",
+		"FLAX_1_8_OR_NEWER",
+		"FLAX_1_9_OR_NEWER",
+		"FLAX_1_10_OR_NEWER",
+		"FLAX_1_11_OR_NEWER",
+		"FLAX_1_12_OR_NEWER",
+		"FLAX_1_13_OR_NEWER",
+		"VOIDSCRIPT_API __declspec(dllexport)",
+		"FLAXENGINE_API __declspec(dllimport)",
+		"VE_REFLECT_API __declspec(dllimport)",
+		"COMPILE_WITH_PROFILER",
+		"TRACY_ENABLE",
+		"TRACY_ON_DEMAND",
+		"COMPILE_WITH_DEBUG_DRAW",
+		"COMPILE_WITH_SHADER_CACHE_MANAGER",
+		"COMPILE_WITH_MODEL_TOOL",
+		"COMPILE_WITH_SHADER_COMPILER",
+		"COMPILE_WITH_CSG_BUILDER",
+		"COMPILE_WITH_NAV_MESH_BUILDER",
+		"COMPILE_WITH_NETWORKING",
+		"COMPILE_WITH_PHYSICS_COOKING",
+		"COMPILE_WITH_PARTICLE_GPU_GRAPH",
+		"COMPILE_WITH_GPU_PARTICLES"
+	];
 
-const char[] VEReflectModule = u8"FlaxRender2D";
+	const char[,] CompilerArguments =
+	[
+		"-fms-extensions",
+		"-fms-compatibility",
+		"--target=x86_64-pc-windows-msvc",
+		"-msse4.2",
+		"-std=c++14",
+		"-ffunction-sections",
+		"-fomit-frame-pointer",
+		"-O2",
+		"-fexceptions",
+		"-fcxx-exceptions",
+		"-fms-runtime-lib=dll",
+		"-ffast-math",
+		"-fstack-protector-strong",
+		"-frtti",
+		"-IC:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.52.37025\\include",
+		"-IC:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt",
+		"-IC:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\shared",
+		"-IC:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\um",
+		"-IC:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\winrt",
+		"-ID:\\FlaxFork\\Flax_master\\Source\\ThirdParty",
+		"-ID:\\FlaxProjects\\FDOS\\Plugins\\VoidScript\\Source",
+		"-ID:\\FlaxFork\\Flax_master\\Source",
+		"-ID:\\FlaxProjects\\FDOS\\Plugins\\VoidScript\\Source\\VE_Reflect"
+	];
 
-const char16[,] VEReflectSourceFiles = [u"$(EnginePath)/Source/Engine/Render2D/Render2D.h",u"$(EnginePath)/Source/Engine/Core/Math/Rectangle.h",u"$(EnginePath)/Source/Engine/Core/Math/Color.h",u"Source/VoidScript/Host/ScreenHost.h",u"Source/VoidScript/UI/EditorWindowBridge.h",u"$(EnginePath)/Source/Engine/Platform/Base/WindowBase.h",u"$(EnginePath)/Source/Engine/Platform/Windows/WindowsWindow.h",u"$(EnginePath)/Source/Engine/Platform/CreateWindowSettings.h"];
 
-const char16[,] VEReflectIncludeFolders = [u"$(EnginePath)/Source",u"$(EnginePath)/Source/ThirdParty",u"Source"];
-
-const bool VEReflectInstanceMethods = true;
-
-const char[,] VEReflectNativeClasses = ["WindowsWindow":"Window", "VEEditorDockWindow":"EditorWindow"];
-
-const char[] VEReflectLifetimePolicy = u8"VoidScriptHost::NativeLifetime";
-
-const char16[] VEReflectLifetimeHeader = u"Source/VoidScript/Host/NativeLifetime.h";
-
-const char[,] VEReflectMetadataOnlyFields = ["CreateWindowSettings::TypeInitializer", "CreateWindowSettings::IsRegularWindow"];
 }

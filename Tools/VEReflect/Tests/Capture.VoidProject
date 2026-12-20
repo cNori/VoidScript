@@ -1,0 +1,9 @@
+// Keep this comment and the spacing of unrelated fields unchanged.
+library VoidProjectInfo
+{
+    const char[] Type = u8"FE_VES_HOST";
+    const ulong Version = 0;
+    const ulong Info   = 0; // keep spacing
+    const char[,] Defines = [];
+    const char[,] CompilerArguments = [];
+}

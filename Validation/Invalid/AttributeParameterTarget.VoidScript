@@ -1,0 +1,2 @@
+#tag [parameter] Param()
+graph Test { [Param] int Field; }

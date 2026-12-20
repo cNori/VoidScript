@@ -1,6 +1,8 @@
 #include "EngineBindings.h"
 extern "C" const VE_Reflect::Module* VE_Reflect_Get_FlaxRender2D();
 extern "C" const char* VE_VoidScript_Source_FlaxRender2D();
+extern "C" const VE_Reflect::Module* VE_Reflect_Get_RuntimeReflection();
+extern "C" const char* VE_VoidScript_Source_RuntimeReflection();
 namespace VoidScriptHost
 {
 namespace
@@ -10,12 +12,12 @@ VoidScriptRuntime::NativeBindings& Catalogue()
     struct Holder
     {
         VoidScriptRuntime::NativeBindings Bindings;
-        Holder(){Bindings.AddModule(*VE_Reflect_Get_FlaxRender2D(),nullptr,nullptr,"FlaxEngine");}
+        Holder(){Bindings.AddModule(*VE_Reflect_Get_FlaxRender2D(),nullptr,nullptr,"FlaxEngine");Bindings.AddModule(*VE_Reflect_Get_RuntimeReflection());}
     };
     static Holder holder;return holder.Bindings;
 }
 }
-const char* EngineBindings::Source() { return VE_VoidScript_Source_FlaxRender2D(); }
+const char* EngineBindings::Source() {static const AssemblyProgram::Text source=[](){AssemblyProgram::Text text(VE_VoidScript_Source_FlaxRender2D());text.Append("\n");text.Append(VE_VoidScript_Source_RuntimeReflection());return text;}();return source.CStr();}
 bool EngineBindings::Project(::Source& source,AssemblyProgram::Text& error) { return Catalogue().Project(source,error); }
 const VE_Reflect::Function* EngineBindings::ResolveNative(const AssemblyProgram::Callee& callee,AssemblyProgram::Text& error)
 {

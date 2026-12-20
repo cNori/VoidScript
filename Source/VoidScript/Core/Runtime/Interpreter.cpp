@@ -104,6 +104,7 @@ Scalar NativeScalar(const CallParameter& p)
     while (i<layers.Count && (layers[i].Type==VE_Reflect::Kind::LValueReference || layers[i].Type==VE_Reflect::Kind::RValueReference || layers[i].Type==VE_Reflect::Kind::Alias)) ++i;
     if (i==layers.Count) return Scalar::Unset;
     const auto kind=layers[i].Type;
+    if(kind==VE_Reflect::Kind::Enum)return p.AssemblyType?Interpreter::ScalarType(*p.AssemblyType):Scalar::Unset;
     if (kind==VE_Reflect::Kind::Pointer) return Scalar::Pointer;
     if (kind==VE_Reflect::Kind::Boolean) return Scalar::Boolean;
     if (kind==VE_Reflect::Kind::Float) return p.Size==8 ? Scalar::F64 : p.Size==4 ? Scalar::F32 : p.Size==2 ? Scalar::F16 : Scalar::Opaque;
@@ -180,6 +181,8 @@ Scalar Interpreter::ScalarType(const TypeInfo& t)
 {
     if (t.IsArray()) return Scalar::Opaque;
     using K=TypeInfo::Kind;
+    if(t.Type==K::Enum && t.SymbolId)
+        if(const auto* enumeration=dynamic_cast<const EnumDeclaration*>(reinterpret_cast<const IContainer*>(t.SymbolId)))return ScalarType(enumeration->UnderlyingType);
     switch (t.Type)
     {
     case K::Double:return Scalar::F64; case K::Float:return Scalar::F32; case K::Half:return Scalar::F16;
@@ -215,6 +218,7 @@ struct Interpreter::Impl
         size_t Index=0;
         Scalar Hint=Scalar::Unset;
         MemoryRange Range;
+        FormatArrayData CallArrayView;
         RegisterWord Constant;
         void* Bytes=nullptr; size_t Size=0;
         size_t Alignment=1;
@@ -237,6 +241,7 @@ struct Interpreter::Impl
         ~Cell() { if (WildcardCopy && Copy) static_cast<WildcardValue*>(Copy)->~WildcardValue(); free(Owned); free(CopyAllocation); }
         VE_Reflect::InvokeFn NativeDestroy=nullptr;bool NativeLive=false;
         bool Parameter=false,Output=false,Reference=false;
+        const VariableDeclaration* Initializer=nullptr;TypeInfo InitializerType;bool InitializerLive=false;
         const VariableDeclaration* Construction=nullptr;TypeInfo LocalType;bool LocalLive=false;
         void* Argument=nullptr;
         void* RootAddress=nullptr;
@@ -273,11 +278,19 @@ struct Interpreter::Impl
     }
     void ClearLocals()
     {
-        for(size_t n=CellCount;n>0;--n){auto& cell=Cells[n-1];if(cell.NativeLive){cell.NativeLive=false;if(cell.NativeDestroy)cell.NativeDestroy(cell.Storage.Address,nullptr,nullptr);}if(cell.LocalLive){cell.LocalLive=false;if(Host.ReleaseLocal)Host.ReleaseLocal(Host.Context,cell.LocalType,cell.Storage);}}
+        for(size_t n=CellCount;n>0;--n){auto& cell=Cells[n-1];if(cell.NativeLive){cell.NativeLive=false;if(cell.NativeDestroy)cell.NativeDestroy(cell.Storage.Address,nullptr,nullptr);}if(cell.InitializerLive){cell.InitializerLive=false;if(cell.InitializerType.Format||cell.InitializerType.Type==TypeInfo::Kind::Struct)cell.Composite.Clear();}if(cell.LocalLive){cell.LocalLive=false;if(Host.ReleaseLocal)Host.ReleaseLocal(Host.Context,cell.LocalType,cell.Storage);}}
     }
     bool InitializeLocals()
     {
         ClearLocals();
+        for(size_t n=0;n<CellCount;++n)if(Cells[n].Initializer)
+        {
+            auto& cell=Cells[n];Text error;
+            if(cell.InitializerType.Format||cell.InitializerType.Type==TypeInfo::Kind::Struct)
+            {if(!cell.Composite.Configure(cell.InitializerType,Host.Symbols,Program->Declaration,error,cell.Initializer->Default.Get(),Host.RuntimeTypes))return Fail(ExecutionError::InvalidType);cell.Storage={cell.Composite.Data(),cell.Composite.Size(),Scalar::Opaque,cell.Initializer->IsConst};}
+            else {StateArray array;if(!array.Configure(cell.InitializerType,error)||!array.Initialize(*cell.Initializer->Default,error))return Fail(ExecutionError::InvalidType);memcpy(cell.Storage.Address,array.Data(),array.Size());}
+            cell.InitializerLive=true;
+        }
         for(size_t n=0;n<CellCount;++n){auto& cell=Cells[n];if(!cell.Construction)continue;
             if(!Host.InitializeLocal || !Host.ReleaseLocal || !Host.InitializeLocal(Host.Context,*cell.Construction,cell.LocalType,cell.Storage))return Fail(ExecutionError::MissingStorage);
             cell.LocalLive=true;}
@@ -315,11 +328,19 @@ struct Interpreter::Impl
     }
     size_t AddCell(const Text& name,bool parameter=false,bool output=false,bool reference=false,bool readOnly=false,const TypeInfo* operandType=nullptr)
     {
+        if(!parameter)for(const auto& field:Program->Fields)if(field.IsGlobal&&field.Declaration)
+        {
+            Text qualified=field.Owner;qualified.Append(".");qualified.Append(field.Declaration->Name);
+            if(name.Length()>=qualified.Length()&&name.Substring(0,qualified.Length()).Equals(qualified)&&
+               (name.Length()==qualified.Length()||name[qualified.Length()]=='.'||name[qualified.Length()]=='['))
+            {Text canonical=field.Name;canonical.Append(name.Substring(qualified.Length()));return AddCell(canonical,parameter,output,reference,readOnly,operandType);}
+        }
         size_t found=FindCell(name); if (found!=None) return found;
         if (CellCount==CellCapacity) { Fail(ExecutionError::OutOfMemory); return None; }
         Cell& cell=Cells[CellCount]; cell.Name=name;
         const auto* type=Type(name); if (!type) type=operandType;if(type)cell.ValueType=*type;
         if(!parameter)for(const auto& slot:Program->Slots)if(slot.Name.Equals(name) && !slot.IsInput && !slot.IsOutput && slot.Declaration && slot.Declaration->Construct){cell.Construction=slot.Declaration;cell.LocalType=slot.Type;break;}
+        if(!parameter)for(const auto& slot:Program->Slots)if(slot.Name.Equals(name)&&!slot.IsInput&&!slot.IsOutput&&slot.Declaration&&slot.Declaration->HasDefault&&slot.Declaration->Default&&(slot.Declaration->Default->IsArray||slot.Declaration->Default->IsGroup)&&(slot.Type.IsArray()||slot.Type.Format||slot.Type.Type==TypeInfo::Kind::Struct)){cell.Initializer=slot.Declaration;cell.InitializerType=slot.Type;break;}
         bool synthetic=false;
         if (!parameter)
         {
@@ -405,6 +426,14 @@ struct Interpreter::Impl
                     auto& field=Cells[current];field.Receiver=receiver;field.Member=member;field.MemberType=TypeInfo::FromName(member.Equals(Text("Data"))?"MemoryAddress":"ulong");
                     if(!Host.ResolveMember || !Host.ResolveMember(Host.Context,nullptr,member.CStr(),&field.MemberType,field.Storage))return None;field.Storage.ReadOnly=readOnly;return current;
                 }
+                if(receiverType&&receiverType->Type==TypeInfo::Kind::Graph&&!receiverType->IsArray()&&!receiverType->Format)
+                {
+                    const size_t current=CellCount++;const size_t receiver=AddCell(receiverName,false,false,false,false,receiverType);if(receiver==None)return None;
+                    auto& field=Cells[current];field.Receiver=receiver;field.Member=member;if(type)field.MemberType=*type;
+                    if(member.Equals(Text("RefCount"))){if(!Host.GraphRefCount)return None;field.IsGraphRefCount=true;field.Storage={&field.GraphCount,sizeof(uint64_t),Scalar::U64,true};return current;}
+                    if(member.Equals(Text("IsValid"))){if(!Host.GraphRefCount)return None;field.IsValidity=true;field.Storage={&field.Validity,sizeof(bool),Scalar::Boolean,true};return current;}
+                    if(!Host.ResolveMember||!Host.ResolveMember(Host.Context,nullptr,member.CStr(),type,field.Storage))return None;field.Storage.ReadOnly=readOnly;return current;
+                }
                 if(!receiverType || (!graphArray && !receiverType->Format && receiverType->Type!=TypeInfo::Kind::Struct))continue;
                 TypeInfo fieldType;size_t offset=0;
                 if(!MemoryLayout::Member(graphArray?graphBacking:*receiverType,member,Host.Symbols,Program->Declaration,fieldType,offset))continue;
@@ -437,7 +466,7 @@ struct Interpreter::Impl
         }
         if (!synthetic && cell.Receiver==None && !(Host.Resolve && Host.Resolve(Host.Context,name.CStr(),type,cell.Storage)))
         {
-            if(type && type->NativeSymbol && parameter && reference)
+            if(type && type->Type!=TypeInfo::Kind::Enum && type->NativeSymbol && parameter && reference)
                 cell.Storage={nullptr,type->NativeSize,Scalar::Opaque,readOnly};
             else if(type && !type->NativeRequiresLifetime && (type->Format||type->Type==TypeInfo::Kind::Struct||type->Type==TypeInfo::Kind::Graph||type->IsWildcard()))
             {
@@ -449,7 +478,7 @@ struct Interpreter::Impl
                 MemoryLayout::Info layout;if(!MemoryLayout::Get(*type,Host.Symbols,Program->Declaration,layout)){Fail(ExecutionError::InvalidType);return None;}
                 cell.Owned=calloc(1,layout.Size);if(!cell.Owned){Fail(ExecutionError::OutOfMemory);return None;}cell.Storage={cell.Owned,layout.Size,Scalar::Opaque,readOnly};
             }
-            else if(type && !type->IsArray() && type->NativeSize && type->NativeAlignment && !(type->NativeAlignment&(type->NativeAlignment-1)))
+            else if(type && type->Type!=TypeInfo::Kind::Enum && !type->IsArray() && type->NativeSize && type->NativeAlignment && !(type->NativeAlignment&(type->NativeAlignment-1)))
             {
                 if(type->NativeSize>SIZE_MAX-type->NativeAlignment) { Fail(ExecutionError::OutOfMemory); return None; }
                 cell.Owned=calloc(1,type->NativeSize+type->NativeAlignment-1);
@@ -467,7 +496,7 @@ struct Interpreter::Impl
             {
                 bool addressTaken=false;
                 for(const auto& slot:Program->Slots)if(slot.Name.Equals(name) && slot.IsAddressTaken)addressTaken=true;
-                if(addressTaken && type && Interpreter::ScalarSize(Interpreter::ScalarType(*type)))
+                if(type && (addressTaken || (!parameter && type->Type==TypeInfo::Kind::Enum)) && Interpreter::ScalarSize(Interpreter::ScalarType(*type)))
                 {
                     const size_t width=Interpreter::ScalarSize(Interpreter::ScalarType(*type));cell.Owned=calloc(1,width);
                     if(!cell.Owned){Fail(ExecutionError::OutOfMemory);return None;}
@@ -646,6 +675,7 @@ struct Interpreter::Impl
         if (text.Length()>1 && text[0]=='r' && text[1]>='0' && text[1]<='9')
         { bool digits=true; for (size_t i=2;i<text.Length();++i) if (text[i]<'0' || text[i]>'9') digits=false; if (digits) return Fail(ExecutionError::InvalidOperand); }
         if (text.Equals(Text("_"))) { out.Kind=OperandKind::Discard; return true; }
+        uint64_t enumBits;if(AssemblyValidator::TryEnumValue(p,enumBits)){out.Kind=OperandKind::Literal;out.Constant={enumBits,Interpreter::ScalarType(p.DefincionType)};return true;}
         if (Literal(text.CStr(),out.Constant)) { out.Kind=OperandKind::Literal; return true; }
         if (text.Length()>=2 && text[0]=='[' && text[text.Length()-1]==']')
         {
@@ -709,6 +739,21 @@ struct Interpreter::Impl
         else memcpy(s.Address,&value.Bits,size);
         return true;
     }
+    // Fixed scalar arrays retain inline storage. Specialized array parameters
+    // use descriptors; borrow the same elements for the duration of a readonly call.
+    bool ArrayArgument(Operand& arg,const CallParameter& expected,RuntimeStorage& storage)
+    {
+        if(arg.Kind!=OperandKind::Cell || !expected.AssemblyType || !expected.AssemblyType->Format)return true;
+        const auto& actual=Cells[arg.Index].ValueType;const auto& format=*expected.AssemblyType->Format;
+        if(actual.Format || !actual.IsArray() || format.Nodes[format.Root].Form!=TypeFormat::Kind::Array)return true;
+        if(expected.Writable)return false; // A borrowed descriptor cannot replace inline storage.
+        MemoryRange range;Text spelling=actual.Name;spelling.Append(actual.ArrayShape);
+        if(!MemoryRange::Parse(spelling,range)||range.ExplicitStart||range.End.IsRegister||range.End.Value>SIZE_MAX)return false;
+        TypeInfo element=actual;element.ArrayShape.Clear();MemoryLayout::Info layout;
+        if(!MemoryLayout::Get(element,Host.Symbols,Program->Declaration,layout)||!layout.Size||range.End.Value>SIZE_MAX/layout.Size||storage.Size<size_t(range.End.Value)*layout.Size)return false;
+        arg.CallArrayView={storage.Address,size_t(range.End.Value)};
+        storage={&arg.CallArrayView,sizeof(FormatArrayData),Scalar::Opaque,true};return true;
+    }
     static bool ResolveCall(void* context,const char*,const CallParameter& expected,CallStorage& out)
     {
         auto& self=*static_cast<Impl*>(context); auto& op=self.Code[self.LinkingCall];
@@ -741,7 +786,7 @@ struct Interpreter::Impl
         }
         if (expectedType!=Scalar::Unset && storage.Type!=Scalar::Unset && storage.Type!=expectedType &&
             !(arg.Kind==OperandKind::Reg) && !(storage.Type==Scalar::I32 && expectedType==Scalar::Boolean)) return false;
-        out={storage.Address,storage.Size,storage.ReadOnly}; return out.Address!=nullptr;
+        if(!self.ArrayArgument(arg,expected,storage))return false;out={storage.Address,storage.Size,storage.ReadOnly}; return out.Address!=nullptr;
     }
     static TypeInfo ValueType(Scalar type)
     {
@@ -1018,7 +1063,7 @@ struct Interpreter::Impl
     {
         for (size_t p=1;p<op.Count;++p)
         {
-            auto& operand=op.Args[p]; const auto& signature=op.Signature[p-1]; RuntimeStorage storage=Storage(operand);
+            auto& operand=op.Args[p]; const auto& signature=op.Signature[p-1]; RuntimeStorage storage=Storage(operand);if(!ArrayArgument(operand,signature,storage))return Fail(ExecutionError::InvalidArguments,p);
             if (!storage.Address || storage.Size<signature.Size || reinterpret_cast<uintptr_t>(storage.Address)%signature.Alignment) return Fail(ExecutionError::InvalidArguments,p);
             const Scalar type=NativeScalar(signature);
             if (operand.Kind==OperandKind::Reg && signature.Pass!=Passing::Result && signature.Pass!=Passing::ReferenceResult)

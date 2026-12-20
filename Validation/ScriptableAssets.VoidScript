@@ -1,0 +1,171 @@
+[Asset(false,u8"validation.text")]
+struct SnapshotData
+{
+    [Savable] int Saved = 5;
+    int Transient = 99;
+    [Savable] char16[] Name = u"brush";
+    [Savable] FlaxEngine.Float2 Position = {2.0f,3.0f};
+}
+[Asset(true,u8"validation.binary")]
+struct BinarySnapshotData
+{
+    [Savable] int Saved = 11;
+    int Transient = 12;
+}
+graph SnapshotOwner
+{
+public:
+    SnapshotData Data;
+    BinarySnapshotData Binary;
+    ScriptableAsset<SnapshotData> TextAsset;
+    ScriptableAsset<BinarySnapshotData> BinaryAsset;
+    node Make() {}
+    node Copy(in const SnapshotOwner& source)
+    {
+        SnapshotData.Copy(Data,source.Data);
+        BinarySnapshotData.Copy(Binary,source.Binary);
+    }
+    node Destroy() {}
+}
+[Export]
+library ScriptableAssetCases
+{
+    SnapshotOwner Owner;
+
+
+    node TextRoundtrip(out int result)
+    {
+        Owner.Make();
+        node saved = Owner.TextAsset.AssetAttributeSaveSnapshot(Owner.Data);
+        int.Assign(Owner.Data.Saved,50);
+        int.Assign(Owner.Data.Transient,123);
+        ScriptableAssetCases.EditName();
+        float.Assign(Owner.Data.Position.X,20.0f);
+        node loaded = Owner.TextAsset.AssetAttributeLoadSnapshot(Owner.Data,saved.snapshot);
+        int.Assign(result,0);
+        Branch(execute,bool.Not(saved.success)){true:{int.Assign(result,-10);}false:{}}
+        Branch(execute,bool.And(saved.success,bool.Not(loaded.success))){true:{int.Assign(result,-20);}false:{}}
+        Branch(execute,bool.And(saved.success,loaded.success))
+        {
+            true: { ScriptableAssetCases.CheckText(result); }
+            false: { }
+        }
+        VoidScriptRuntime.ReflectionServices.ReleaseText(saved.snapshot);
+        Owner.Destroy();
+    }
+    node BinaryRoundtrip(out int result)
+    {
+        Owner.Make();
+        node saved = Owner.BinaryAsset.AssetAttributeSaveSnapshot(Owner.Binary);
+        int.Assign(Owner.Binary.Saved,77);
+        int.Assign(Owner.Binary.Transient,88);
+        node loaded = Owner.BinaryAsset.AssetAttributeLoadSnapshot(Owner.Binary,saved.snapshot);
+        int.Assign(result,0);
+        Branch(execute,bool.Not(saved.success)){true:{int.Assign(result,-10);}false:{}}
+        Branch(execute,bool.And(saved.success,bool.Not(loaded.success))){true:{int.Assign(result,-20);}false:{}}
+        Branch(execute,bool.And(saved.success,loaded.success))
+        {
+            true:
+            {
+                Branch(execute,bool.And(int.Equal(Owner.Binary.Saved,11),int.Equal(Owner.Binary.Transient,88)))
+                {
+                    true: { int.Assign(result,1); }
+                    false: { }
+                }
+            }
+            false: { }
+        }
+        VoidScriptRuntime.ReflectionServices.ReleaseText(saved.snapshot);
+        Owner.Destroy();
+    }
+    node FileRoundtrip(out int result)
+    {
+        Owner.Make();
+        node saved = Owner.TextAsset.SaveFile(Owner.Data,u8"scriptable-asset-roundtrip.VoidScript");
+        int.Assign(Owner.Data.Saved,77);
+        node loaded = Owner.TextAsset.LoadFile(Owner.Data,u8"scriptable-asset-roundtrip.VoidScript");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.And(saved.success,loaded.success),int.Equal(Owner.Data.Saved,5)))
+        {
+            true: { int.Assign(result,1); }
+            false: { }
+        }
+        Owner.Destroy();
+    }
+    node TryText(in const char8[count]& source,out bool success)
+    {
+        node address = SourceReflection.Address(source);
+        node length = SourceReflection.TextCount(source);
+        node text = VoidScriptRuntime.ReflectionServices.TextFromBytes(address.value,length.value);
+        node loaded = Owner.TextAsset.AssetAttributeLoadSnapshot(Owner.Data,text.value);
+        bool.Assign(success,loaded.success);
+        VoidScriptRuntime.ReflectionServices.ReleaseText(text.value);
+    }
+    node RejectWrongTag(out int result)
+    {
+        Owner.Make();
+        node loaded = ScriptableAssetCases.TryText(u8"{const char8[] Tag=u8\"Wrong\"; const {int Saved} Data={44};}");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.Not(loaded.success),int.Equal(Owner.Data.Saved,5)))
+        {true:{int.Assign(result,1);}false:{}}
+        Owner.Destroy();
+    }
+    node AtomicTypeMismatch(out int result)
+    {
+        Owner.Make();
+        node loaded = ScriptableAssetCases.TryText(u8"{const char8[] Tag=u8\"SnapshotData\"; const {int Saved,int Name} Data={44,1};}");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.Not(loaded.success),int.Equal(Owner.Data.Saved,5)))
+        {true:{int.Assign(result,1);}false:{}}
+        Owner.Destroy();
+    }
+    node AtomicValueMismatch(out int result)
+    {
+        Owner.Make();
+        node loaded = ScriptableAssetCases.TryText(u8"{const char8[] Tag=u8\"SnapshotData\"; const {int Saved,char16[] Name} Data={44,[true]};}");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.Not(loaded.success),int.Equal(Owner.Data.Saved,5)))
+        {true:{int.Assign(result,1);}false:{}}
+        Owner.Destroy();
+    }
+    node RejectUnmarked(out int result)
+    {
+        Owner.Make();
+        node loaded = ScriptableAssetCases.TryText(u8"{const char8[] Tag=u8\"SnapshotData\"; const {int Transient} Data={44};}");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.Not(loaded.success),int.Equal(Owner.Data.Transient,99)))
+        {true:{int.Assign(result,1);}false:{}}
+        Owner.Destroy();
+    }
+    node RejectMalformed(out int result)
+    {
+        Owner.Make();
+        node loaded = ScriptableAssetCases.TryText(u8"{not a source record");
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.Not(loaded.success),int.Equal(Owner.Data.Saved,5)))
+        {true:{int.Assign(result,1);}false:{}}
+        Owner.Destroy();
+    }
+    asm EditName()
+    {
+        move r0,90us;
+        store r0,Owner.Data.Name[0];
+        ret;
+    }
+    asm CheckText(in int& result)
+    {
+        load r0, Owner.Data.Saved;
+        equal r1, r0, 5;
+        load r0, Owner.Data.Transient;
+        equal r2, r0, 123;
+        and r3, r1, r2;
+        load r0, Owner.Data.Name[0];
+        equal r1, r0, 98us;
+        and r2, r3, r1;
+        load r0, Owner.Data.Position.X;
+        equal r1, r0, 2.0f;
+        and r3, r2, r1;
+        store r3, result;
+        ret;
+    }
+}

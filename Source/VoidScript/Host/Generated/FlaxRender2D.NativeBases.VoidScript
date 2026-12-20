@@ -1,8 +1,9 @@
 // Generated native class blueprint bases. Do not edit.
-[Namespace("FlaxEngine"), NativeCppType("WindowsWindow"), NativeCppHeader("D:/FlaxFork/Flax_master/Source/Engine/Platform/Windows/WindowsWindow.h")]
+namespace FlaxEngine
+{
+[NativeCppType("WindowsWindow"), NativeCppHeader("D:/FlaxFork/Flax_master/Source/Engine/Platform/Windows/WindowsWindow.h")]
 graph __Native_Window {}
 
-[Namespace("FlaxEngine")]
 blueprint Window : FlaxEngine.__Native_Window
 {
     [NativeCppConstructor("WindowsWindow::WindowsWindow(const CreateWindowSettings &) -> WindowsWindow [cc=1]")]
@@ -50,6 +51,12 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowsWindow::BringToFront(bool) -> void [cc=1]")]
     event BringToFront(in bool force);
 
+    [External("C++", "WindowsWindow::ClientToScreen(const Vector2Base<float> &) const -> Vector2Base<float> [cc=1]")]
+    event ClientToScreen(in const FlaxEngine.Float2& clientPos, out FlaxEngine.Float2 value);
+
+    [External("C++", "WindowBase::Close(ClosingReason) -> void [cc=1]")]
+    event Close(in FlaxEngine.ClosingReason reason);
+
     [External("C++", "WindowsWindow::EndClippingCursor() -> void [cc=1]")]
     event EndClippingCursor();
 
@@ -68,20 +75,68 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowBase::GetClientBounds() const -> Rectangle [cc=1]")]
     event GetClientBounds(out FlaxEngine.Rectangle value);
 
+    [External("C++", "WindowBase::GetClientPosition() const -> Vector2Base<float> [cc=1]")]
+    event GetClientPosition(out FlaxEngine.Float2 value);
+
+    [External("C++", "WindowsWindow::GetClientSize() const -> Vector2Base<float> [cc=1]")]
+    event GetClientSize(out FlaxEngine.Float2 value);
+
+    [External("C++", "WindowBase::GetCursor() const -> CursorType [cc=1]")]
+    event GetCursor(out FlaxEngine.CursorType value);
+
+    [External("C++", "WindowBase::GetCursorImage() const -> void * [cc=1]")]
+    event GetCursorImage(out MemoryAddress value);
+
     [External("C++", "WindowBase::GetDpi() const -> int [cc=1]")]
     event GetDpi(out int value);
 
     [External("C++", "WindowBase::GetDpiScale() const -> float [cc=1]")]
     event GetDpiScale(out float value);
 
+    [External("C++", "WindowBase::GetKey(KeyboardKeys) const -> bool [cc=1]")]
+    event GetKey(in FlaxEngine.KeyboardKeys key, out bool value);
+
+    [External("C++", "WindowBase::GetKeyDown(KeyboardKeys) const -> bool [cc=1]")]
+    event GetKeyDown(in FlaxEngine.KeyboardKeys key, out bool value);
+
+    [External("C++", "WindowBase::GetKeyUp(KeyboardKeys) const -> bool [cc=1]")]
+    event GetKeyUp(in FlaxEngine.KeyboardKeys key, out bool value);
+
+    [External("C++", "WindowBase::GetMouseButton(MouseButton) const -> bool [cc=1]")]
+    event GetMouseButton(in FlaxEngine.MouseButton button, out bool value);
+
+    [External("C++", "WindowBase::GetMouseButtonDown(MouseButton) const -> bool [cc=1]")]
+    event GetMouseButtonDown(in FlaxEngine.MouseButton button, out bool value);
+
+    [External("C++", "WindowBase::GetMouseButtonUp(MouseButton) const -> bool [cc=1]")]
+    event GetMouseButtonUp(in FlaxEngine.MouseButton button, out bool value);
+
+    [External("C++", "WindowBase::GetMousePosition() const -> Vector2Base<float> [cc=1]")]
+    event GetMousePosition(out FlaxEngine.Float2 value);
+
+    [External("C++", "WindowBase::GetMousePositionDelta() const -> Vector2Base<float> [cc=1]")]
+    event GetMousePositionDelta(out FlaxEngine.Float2 value);
+
     [External("C++", "WindowBase::GetMouseScrollDelta() const -> float [cc=1]")]
     event GetMouseScrollDelta(out float value);
+
+    [External("C++", "WindowsWindow::GetNativePtr() const -> void * [cc=1]")]
+    event GetNativePtr(out MemoryAddress value);
 
     [External("C++", "WindowsWindow::GetOpacity() const -> float [cc=1]")]
     event GetOpacity(out float value);
 
+    [External("C++", "WindowsWindow::GetPosition() const -> Vector2Base<float> [cc=1]")]
+    event GetPosition(out FlaxEngine.Float2 value);
+
     [External("C++", "WindowBase::GetRenderingEnabled() const -> bool [cc=1]")]
     event GetRenderingEnabled(out bool value);
+
+    [External("C++", "WindowsWindow::GetSize() const -> Vector2Base<float> [cc=1]")]
+    event GetSize(out FlaxEngine.Float2 value);
+
+    [External("C++", "WindowBase::GetTrackingMouseOffset() const -> Vector2Base<float> [cc=1]")]
+    event GetTrackingMouseOffset(out FlaxEngine.Float2 value);
 
     [External("C++", "WindowsWindow::Hide() -> void [cc=1]")]
     event Hide();
@@ -143,6 +198,9 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowBase::OnClosed() -> void [cc=1]")]
     event OnClosed();
 
+    [External("C++", "WindowBase::OnClosing(ClosingReason,bool &) -> void [cc=1]")]
+    event OnClosing(in FlaxEngine.ClosingReason reason, in bool& cancel);
+
     [External("C++", "WindowBase::OnDeleteObject() -> void [cc=1]")]
     event OnDeleteObject();
 
@@ -155,11 +213,41 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowBase::OnGotFocus() -> void [cc=1]")]
     event OnGotFocus();
 
+    [External("C++", "WindowBase::OnHitTest(const Vector2Base<float> &,WindowHitCodes &,bool &) -> void [cc=1]")]
+    event OnHitTest(in const FlaxEngine.Float2& mousePosition, in FlaxEngine.WindowHitCodes& result, in bool& handled);
+
+    [External("C++", "WindowBase::OnKeyDown(KeyboardKeys) -> void [cc=1]")]
+    event OnKeyDown(in FlaxEngine.KeyboardKeys key);
+
+    [External("C++", "WindowBase::OnKeyUp(KeyboardKeys) -> void [cc=1]")]
+    event OnKeyUp(in FlaxEngine.KeyboardKeys key);
+
+    [External("C++", "WindowBase::OnLeftButtonHit(WindowHitCodes,bool &) -> void [cc=1]")]
+    event OnLeftButtonHit(in FlaxEngine.WindowHitCodes hit, in bool& result);
+
     [External("C++", "WindowBase::OnLostFocus() -> void [cc=1]")]
     event OnLostFocus();
 
+    [External("C++", "WindowBase::OnMouseDoubleClick(const Vector2Base<float> &,MouseButton) -> void [cc=1]")]
+    event OnMouseDoubleClick(in const FlaxEngine.Float2& mousePosition, in FlaxEngine.MouseButton button);
+
+    [External("C++", "WindowBase::OnMouseDown(const Vector2Base<float> &,MouseButton) -> void [cc=1]")]
+    event OnMouseDown(in const FlaxEngine.Float2& mousePosition, in FlaxEngine.MouseButton button);
+
     [External("C++", "WindowBase::OnMouseLeave() -> void [cc=1]")]
     event OnMouseLeave();
+
+    [External("C++", "WindowBase::OnMouseMove(const Vector2Base<float> &) -> void [cc=1]")]
+    event OnMouseMove(in const FlaxEngine.Float2& mousePosition);
+
+    [External("C++", "WindowBase::OnMouseMoveRelative(const Vector2Base<float> &) -> void [cc=1]")]
+    event OnMouseMoveRelative(in const FlaxEngine.Float2& mousePositionRelative);
+
+    [External("C++", "WindowBase::OnMouseUp(const Vector2Base<float> &,MouseButton) -> void [cc=1]")]
+    event OnMouseUp(in const FlaxEngine.Float2& mousePosition, in FlaxEngine.MouseButton button);
+
+    [External("C++", "WindowBase::OnMouseWheel(const Vector2Base<float> &,float) -> void [cc=1]")]
+    event OnMouseWheel(in const FlaxEngine.Float2& mousePosition, in float delta);
 
     [External("C++", "WindowBase::OnResize(int,int) -> void [cc=1]")]
     event OnResize(in int width, in int height);
@@ -167,17 +255,41 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowBase::OnShow() -> void [cc=1]")]
     event OnShow();
 
+    [External("C++", "WindowBase::OnTouchDown(const Vector2Base<float> &,int) -> void [cc=1]")]
+    event OnTouchDown(in const FlaxEngine.Float2& pointerPosition, in int pointerIndex);
+
+    [External("C++", "WindowBase::OnTouchMove(const Vector2Base<float> &,int) -> void [cc=1]")]
+    event OnTouchMove(in const FlaxEngine.Float2& pointerPosition, in int pointerIndex);
+
+    [External("C++", "WindowBase::OnTouchUp(const Vector2Base<float> &,int) -> void [cc=1]")]
+    event OnTouchUp(in const FlaxEngine.Float2& pointerPosition, in int pointerIndex);
+
     [External("C++", "WindowBase::OnUpdate(float) -> void [cc=1]")]
     event OnUpdate(in float dt);
 
     [External("C++", "WindowsWindow::Restore() -> void [cc=1]")]
     event Restore();
 
+    [External("C++", "WindowsWindow::ScreenToClient(const Vector2Base<float> &) const -> Vector2Base<float> [cc=1]")]
+    event ScreenToClient(in const FlaxEngine.Float2& screenPos, out FlaxEngine.Float2 value);
+
     [External("C++", "WindowsWindow::SetBorderless(bool,bool) -> void [cc=1]")]
     event SetBorderless(in bool isBorderless, in bool maximized);
 
     [External("C++", "WindowsWindow::SetClientBounds(const Rectangle &) -> void [cc=1]")]
     event SetClientBounds(in const FlaxEngine.Rectangle& clientArea);
+
+    [External("C++", "WindowsWindow::SetClientPosition(const Vector2Base<float> &) -> void [cc=1]")]
+    event SetClientPosition(in const FlaxEngine.Float2& position);
+
+    [External("C++", "WindowBase::SetClientSize(const Vector2Base<float> &) -> void [cc=1]")]
+    event SetClientSize(in const FlaxEngine.Float2& size);
+
+    [External("C++", "WindowsWindow::SetCursor(CursorType) -> void [cc=1]")]
+    event SetCursor(in FlaxEngine.CursorType type);
+
+    [External("C++", "WindowsWindow::SetCursorImage(void *) -> void [cc=1]")]
+    event SetCursorImage(in MemoryAddress image);
 
     [External("C++", "WindowBase::SetIsAlwaysOnTop(bool) -> void [cc=1]")]
     event SetIsAlwaysOnTop(in bool isAlwaysOnTop);
@@ -188,8 +300,14 @@ blueprint Window : FlaxEngine.__Native_Window
     [External("C++", "WindowBase::SetIsVisible(bool) -> void [cc=1]")]
     event SetIsVisible(in bool isVisible);
 
+    [External("C++", "WindowBase::SetMousePosition(const Vector2Base<float> &) const -> void [cc=1]")]
+    event SetMousePosition(in const FlaxEngine.Float2& position);
+
     [External("C++", "WindowsWindow::SetOpacity(float) -> void [cc=1]")]
     event SetOpacity(in float opacity);
+
+    [External("C++", "WindowsWindow::SetPosition(const Vector2Base<float> &) -> void [cc=1]")]
+    event SetPosition(in const FlaxEngine.Float2& position);
 
     [External("C++", "WindowBase::SetRenderingEnabled(bool) -> void [cc=1]")]
     event SetRenderingEnabled(in bool in_value);
@@ -229,10 +347,13 @@ blueprint Window : FlaxEngine.__Native_Window
 
 }
 
-[Namespace("FlaxEngine"), NativeCppType("VEEditorDockWindow"), NativeCppHeader("D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/UI/EditorWindowBridge.h")]
+}
+
+namespace FlaxEngine
+{
+[NativeCppType("VEEditorDockWindow"), NativeCppHeader("D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/UI/EditorWindowBridge.h")]
 graph __Native_EditorWindow {}
 
-[Namespace("FlaxEngine")]
 blueprint EditorWindow : FlaxEngine.__Native_EditorWindow
 {
     [NativeCppConstructor("VEEditorDockWindow::VEEditorDockWindow() -> VEEditorDockWindow [cc=1]")]
@@ -273,6 +394,8 @@ blueprint EditorWindow : FlaxEngine.__Native_EditorWindow
 
     [NativeCppDestructor]
     node Destroy() {}
+
+}
 
 }
 

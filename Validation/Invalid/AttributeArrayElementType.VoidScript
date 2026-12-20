@@ -1,0 +1,2 @@
+#tag [graph] Numbers(const int[2] Values)
+[Numbers([1,true])] graph Test {}

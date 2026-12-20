@@ -1,0 +1,11 @@
+// UE5 enum counterpart: ESlateVisibility. Names omit engine prefixes.
+namespace UI;
+
+enum Visibility : byte
+{
+    Visible,
+    Collapsed,
+    Hidden,
+    HitTestInvisible,
+    SelfHitTestInvisible,
+}

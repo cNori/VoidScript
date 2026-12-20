@@ -1,0 +1,9 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint DynamicEntryBox : UI.WidgetBinding
+{
+ node Make(in UI.WidgetTree& tree,in int parent){node element=tree.Add(parent,2);Attach(element.id);}
+ node CreateEntry(in UI.WidgetTree& tree,in int kind,out int id){node entry=tree.Add(Handle,kind);int.Assign(id,entry.id);}
+ node RemoveEntry(in UI.WidgetTree& tree,in int id){node entry=tree.Read(id);Branch(execute,int.Equal(entry.value.Parent,Handle)){true:{tree.Remove(id);}false:{}}}
+ node Reset(in UI.WidgetTree& tree){local {int child;}node root=tree.Read(Handle);int.Assign(child,root.value.FirstChild);node entries=ForLoop(execute,0,int.Sub(tree.Count,1)){LoopBody:{Branch(execute,int.GreaterEqual(child,0)){true:{node entry=tree.Read(child);tree.Remove(child);int.Assign(child,entry.value.NextSibling);}false:{}}}Completed:{}}}
+}

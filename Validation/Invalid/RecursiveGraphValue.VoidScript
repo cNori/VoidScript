@@ -1,0 +1,3 @@
+// Reject: retaining graph-value call boundaries must not allow recursion.
+graph Argument { node Make() { } node Copy(in const Argument& source) { } node Destroy() { } }
+library BadRecursion { node Again(in Argument value) { Again(value); } }

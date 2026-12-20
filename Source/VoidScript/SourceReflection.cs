@@ -2,6 +2,16 @@ using System;
 
 namespace VoidScript
 {
+    /// <summary>Array initializer layout for source builders and field editing.</summary>
+    public enum VEArrayLayout
+    {
+        /// <summary>Leave the existing source unchanged.</summary>
+        Preserve,
+        /// <summary>Use an inline initializer up to the element limit; otherwise put each element on a line.</summary>
+        Layout,
+        /// <summary>Place each array element on its own line.</summary>
+        Force1ElementLayout
+    }
     /// <summary>Source-tree reflection, scoped to one native parsed document.</summary>
     public sealed class VE_SourceReflect
     {
@@ -78,6 +88,8 @@ namespace VoidScript
         /// <summary>Accesses or edits the shared parsed VoidScript source tree.</summary>
         public ulong ReadUnsigned() => _document.ReadUnsignedField(_container, Name);
         /// <summary>Accesses or edits the shared parsed VoidScript source tree.</summary>
+        public bool FormatArray(VEArrayLayout layout = VEArrayLayout.Layout, int elementsPerLine = 4) => _document.FormatFieldArray(_container, Name, (int)layout, elementsPerLine);
+        /// <summary>Replaces the field initializer after parsing it.</summary>
         public bool SetInitializer(string source) => _document.SetFieldInitializer(_container, Name, source);
     }
 }

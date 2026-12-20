@@ -9,12 +9,19 @@ class VOID_SCRIPT_CORE_API NodeLowerer
 public:
     struct ArrayCount { AssemblyProgram::Text Pin; size_t Count=0; };
     struct Specialization { VEUtils::Array<ArrayCount> ArrayCounts; };
+    // Compiler provenance only; frontends render this as a conventional file(line,column) diagnostic.
+    struct ErrorPosition
+    {
+        const IContainer* Declaration=nullptr;
+        size_t Line=0,Column=0; // One-based positions in Declaration.Generate().
+    };
     struct Result
     {
         bool Success = false;
         AssemblyProgram Raw, Optimized;
         AssemblyOptimizer::Stats Optimization;
         AssemblyProgram::Text Error;
+        ErrorPosition Position;
     };
     // Normal nodes accept bound Instances or straight-line source calls with
     // typed nested pure expressions. Exec entries/goto resolve pins separately.
@@ -43,6 +50,7 @@ public:
     {
         bool Success = false;
         AssemblyProgram::Text Error;
+        ErrorPosition Position;
         VEUtils::SharedObject<Source> ExpandedSource;
         const Source& Symbols(const Source& original)const{return ExpandedSource?*ExpandedSource:original;}
         AssemblyProgram::Text ProgramEntryOwner; // [ProgramEnttry] global library, if supplied.
@@ -66,7 +74,7 @@ public:
         void (*Run)(void*,size_t,Job,void*)=nullptr;
     };
     using ValidationScheduler=CompilationScheduler; // Existing host adapters remain source-compatible.
-    static Module LowerModule(const Source&, bool optimize = true,const CompilationScheduler* scheduler=nullptr);
+    static Module LowerModule(const Source&, bool optimize = true,const CompilationScheduler* scheduler=nullptr,bool executable=true);
     // Rebuild instruction-to-declaration indices after editing/optimizing Code.
     static void BindOperands(AssemblyProgram&);
     // Scalar temporaries become registers. Compiler-projected native records
@@ -75,5 +83,5 @@ public:
     static bool AssignRegisters(AssemblyProgram&, AssemblyProgram::Text& error, bool eliminateDeadStores = false);
 private:
     class Builder;
-    static Result LowerOwned(const NodeDeclaration&, const IContainer*, bool, const Specialization* = nullptr, const Source* = nullptr,bool retainRaw=true,bool deferValidation=false);
+    static Result LowerOwned(const NodeDeclaration&, const IContainer*, bool, const Specialization* = nullptr, const Source* = nullptr,bool retainRaw=true,bool deferValidation=false,const NodeDeclaration* sourceRoot=nullptr);
 };

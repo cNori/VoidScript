@@ -1,0 +1,13 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint ScaleBox : UI.WidgetBinding
+{
+    public:
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        node element=tree.Add(parent,6);
+        Attach(element.id);
+    }}
+
+
+

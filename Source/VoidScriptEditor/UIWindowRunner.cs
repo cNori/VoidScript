@@ -10,7 +10,7 @@ namespace VoidScript.Editor
     {
         private static VEInterpreter _program;
         private static FlaxEditor.Editor _editor;
-        private static string _reportedError;
+        private static string _reportedError, _library;
         private static FlaxEditor.GUI.ContextMenu.ContextMenuButton _open, _openDocked, _close;
         internal static void Initialize(FlaxEditor.Editor editor)
         {
@@ -30,12 +30,15 @@ namespace VoidScript.Editor
         private static void OpenSource(string source)
         {
             Stop();
+            _library=source=="Window.VoidScript"?"UIProgram":"DockUIProgram";
+            var sourcePath=Path.Combine(Globals.ProjectFolder,"Plugins/VoidScript/Content/VE_UILayer/"+source);
+            if(!File.Exists(sourcePath))sourcePath=Path.Combine(Globals.ProjectFolder,"Content/VE_UILayer/"+source);
             _program = new VEInterpreter
             {
-                SourcePath = Path.Combine(Globals.ProjectFolder, "Plugins/VoidScript/Content/VE_UILayer/"+source),
+                SourcePath = sourcePath,
                 AutoReload = true
             };
-            if (!_program.Reload()) Debug.LogError("VoidScript UI: " + _program.LastError);
+            if (!_program.Reload() || !_program.Execute(_library+".main")) Debug.LogError("VoidScript UI: " + _program.LastError);
         }
 
         private static void UpdateCompilation()
@@ -51,6 +54,7 @@ namespace VoidScript.Editor
         public static void Stop()
         {
             if (_program == null) return;
+            if(_program.Running)_program.Execute(_library+".Destroy");
             _program.OnDisable();
             FlaxEngine.Object.Destroy(_program);
             _program = null;

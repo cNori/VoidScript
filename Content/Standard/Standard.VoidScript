@@ -1,6 +1,28 @@
+// Attribute schemas belong to the standard library, not the compiler.
+// A tag may overload by parameter count; defaults remain prohibited.
+#tag [struct,graph] Asset(const bool IsBinary, const wildcard metadata_header)
+#tag [field] Savable()
+#tag [type,blueprint,library,node] Export()
+#tag [library] ProgramEnttry()
+#tag [type,blueprint,library,node] Namespace(const char8[] Value)
+#tag [type,blueprint,library,node] Using(const char8[] Value)
+#tag [node] External(const char8[] Backend)
+#tag [node] External(const char8[] Backend, const char8[] Signature)
+#tag [type,blueprint] NativeCppType(const char8[] Name)
+#tag [type,blueprint] NativeCppHeader(const char8[] Header)
+#tag [node] NativeCppConstructor(const char8[] Signature)
+#tag [node] NativeCppCopyConstructor(const char8[] Signature)
+#tag [node] NativeCppDestructor()
+#tag [node] BaseImplementation()
+#tag [node,parameter] NativeCallback(const char8[] Signature)
+#tag [field,type_usage,expression] UseTemplate(const wildcard Type)
+#tag [graph,blueprint] ArrayStorage(const wildcard Data, const wildcard Count)
+#tag [type] RuntimeLayout(const char8[] Role, const wildcard Size, const wildcard Alignment)
+#tag [field] RuntimeField(const wildcard Offset, const wildcard Size)
+
 // Default VoidScript standard library. Canonical, editable language source.
 // The host supplies core scalar types; all operations below use the fixed ISA.
-struct double : const double
+struct double : const_double
 {
 	asm Make(out double value) pure
 	{
@@ -261,7 +283,7 @@ struct double : const double
 	}
 }
 
-struct float : const float
+struct float : const_float
 {
 	asm Make(out float value) pure
 	{
@@ -522,7 +544,7 @@ struct float : const float
 	}
 }
 
-struct half : const half
+struct half : const_half
 {
 	asm Make(out half value) pure
 	{
@@ -783,7 +805,7 @@ struct half : const half
 	}
 }
 
-struct long : const long
+struct long : const_long
 {
 	asm Make(out long value) pure
 	{
@@ -1048,7 +1070,7 @@ struct long : const long
 	}
 }
 
-struct int : const int
+struct int : const_int
 {
 	asm Make(out int value) pure
 	{
@@ -1313,7 +1335,7 @@ struct int : const int
 	}
 }
 
-struct short : const short
+struct short : const_short
 {
 	asm Make(out short value) pure
 	{
@@ -1578,7 +1600,7 @@ struct short : const short
 	}
 }
 
-struct byte : const byte
+struct byte : const_byte
 {
 	asm Make(out byte value) pure
 	{
@@ -1843,7 +1865,7 @@ struct byte : const byte
 	}
 }
 
-struct ulong : const ulong
+struct ulong : const_ulong
 {
 	asm Make(out ulong value) pure
 	{
@@ -2101,7 +2123,7 @@ struct ulong : const ulong
 	}
 }
 
-struct uint : const uint
+struct uint : const_uint
 {
 	asm Make(out uint value) pure
 	{
@@ -2359,7 +2381,7 @@ struct uint : const uint
 	}
 }
 
-struct ushort : const ushort
+struct ushort : const_ushort
 {
 	asm Make(out ushort value) pure
 	{
@@ -2617,7 +2639,7 @@ struct ushort : const ushort
 	}
 }
 
-struct ubyte : const ubyte
+struct ubyte : const_ubyte
 {
 	asm Make(out ubyte value) pure
 	{
@@ -2875,7 +2897,7 @@ struct ubyte : const ubyte
 	}
 }
 
-struct char : const char
+struct char : const_char
 {
 	asm Make(out char value) pure
 	{
@@ -2982,7 +3004,7 @@ struct char : const char
 	}
 }
 
-struct char16 : const char16
+struct char16 : const_char16
 {
 	asm Make(out char16 value) pure
 	{
@@ -3089,7 +3111,7 @@ struct char16 : const char16
 	}
 }
 
-struct bool : const bool
+struct bool : const_bool
 {
 	asm Make(out bool value) pure
 	{
@@ -3196,7 +3218,7 @@ library FlowControl : global
 	macro ForLoop(in exec execute, in int FirstIndex = 0, in int LastIndex = 1, out exec LoopBody, out int Index, out exec Completed)
 	{
 		node index = int.Make();
-		node control = Branch(execute, int.LessEqual(index, LastIndex))
+		node control = Branch(int.LessEqual(index, LastIndex))
 		{
 			true:
 			{
@@ -3242,7 +3264,7 @@ library FlowControl : global
 	{
 		node index = int.Make();
 		node broken = bool.Make();
-		node control = Branch(execute, bool.And(bool.Not(broken), int.LessEqual(index, LastIndex)))
+		node control = Branch(bool.And(bool.Not(broken), int.LessEqual(index, LastIndex)))
 		{
 			true:
 			{
@@ -3313,8 +3335,7 @@ library wildcard
 
 // Flat vector storage. Only [0, Size) contains constructed values.
 // Compiler-generated Element operations implement typed value lifecycle.
-[ArrayStorage(Data, Size)]
-graph Array<Wildcard Element> : const Element[]
+graph Array<T Element> : const Element[count]
 {
 private:
     MemoryAddress Data;
@@ -3322,26 +3343,26 @@ private:
     ulong Capacity;
     node InitializeElement(in MemoryAddress address)
     {
-        local { Element initial; }
+        local { T initial; }
         StoreElement(address, initial);
     }
-    asm StoreElement(in MemoryAddress address, in const Element& value)
+    asm StoreElement(in MemoryAddress address, in const T& value)
     {
         load r97, address;
-        call Element.Copy, Element[r97], value;
+        call T.Copy, T[r97], value;
         ret;
     }
 public:
     asm Make()
     {
-        call Element.SizeOf, r0;
+        call T.SizeOf, r0;
         div r1, 64ul, r0;
         gthan r2, r1, 4ul;
         jump r2, allocate;
         move r1, 4ul;
     allocate:
-        new r0, Element[r1];
-        fill r0, Element[r1], 0b;
+        new r0, T[r1];
+        fill r0, T[r1], 0b;
         store r0, this.Data;
         store r1, this.Capacity;
         move r0, 0ul;
@@ -3358,21 +3379,21 @@ public:
         jump r3, allocate;
         move r2, 4ul;
     allocate:
-        new r4, Element[r2];
-        fill r4, Element[r2], 0b;
+        new r4, T[r2];
+        fill r4, T[r2], 0b;
         store r4, this.Data;
         store r2, this.Capacity;
         move r5, 0ul;
     copy:
         equal r6, r1, r5;
         jump r6, done;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r0, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        call Element.Copy, Element[r8], Element[r7];
+        call T.Copy, T[r8], T[r7];
         add r5, r5, 1ul;
         store r5, this.Size;
         jump copy;
@@ -3391,10 +3412,10 @@ public:
     destroy:
         equal r4, r3, r2;
         jump r4, allocate;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r3, r98;
         add r5, r0, r99;
-        call Element.Destroy, Element[r5];
+        call T.Destroy, T[r5];
         add r3, r3, 1ul;
         jump destroy;
     allocate:
@@ -3406,8 +3427,8 @@ public:
         store r3, this.Capacity;
         load r1, source.Size;
         load r2, source.Capacity;
-        new r0, Element[r2];
-        fill r0, Element[r2], 0b;
+        new r0, T[r2];
+        fill r0, T[r2], 0b;
         store r0, this.Data;
         store r2, this.Capacity;
         move r3, 0ul;
@@ -3416,13 +3437,13 @@ public:
     copy:
         equal r5, r3, r1;
         jump r5, done;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r3, r98;
         add r6, r4, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r3, r98;
         add r7, r0, r99;
-        call Element.Copy, Element[r7], Element[r6];
+        call T.Copy, T[r7], T[r6];
         add r3, r3, 1ul;
         store r3, this.Size;
         jump copy;
@@ -3438,10 +3459,10 @@ public:
     destroy:
         equal r3, r2, r1;
         jump r3, done;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r2, r98;
         add r4, r0, r99;
-        call Element.Destroy, Element[r4];
+        call T.Destroy, T[r4];
         add r2, r2, 1ul;
         jump destroy;
     done:
@@ -3500,7 +3521,7 @@ public:
         ret;
     }
 
-    asm Get(in ulong index, out Element value) pure
+    asm Get(in ulong index, out T value) pure
     {
         load r0, this.Size;
         load r1, index;
@@ -3509,10 +3530,10 @@ public:
         trap;
     read:
         load r2, this.Data;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r1, r98;
         add r3, r2, r99;
-        call Element.Copy, value, Element[r3];
+        call T.Copy, value, T[r3];
         ret;
     }
 
@@ -3540,19 +3561,19 @@ public:
     useMinimum:
         move r1, 4ul;
     allocate:
-        new r4, Element[r1];
-        fill r4, Element[r1], 0b;
+        new r4, T[r1];
+        fill r4, T[r1], 0b;
         move r5, 0ul;
     relocate:
         equal r6, r5, r0;
         jump r6, release;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        copy r7, Element[1], r8, Element[1];
+        copy r7, T[1], r8, T[1];
         add r5, r5, 1ul;
         jump relocate;
     release:
@@ -3564,11 +3585,11 @@ public:
         ret;
     }
 
-    asm AddItem(in const Element& item, out ulong index)
+    asm AddItem(in const T& item, out ulong index)
     {
-        new r10, Element[1];
-        fill r10, Element[1], 0b;
-        call Element.Copy, Element[r10], item;
+        new r10, T[1];
+        fill r10, T[1], 0b;
+        call T.Copy, T[r10], item;
         load r0, this.Size;
         add r3, r0, 1ul;
         equal r4, r3, 0ul;
@@ -3592,19 +3613,19 @@ public:
     useMinimum:
         move r1, 4ul;
     allocate:
-        new r4, Element[r1];
-        fill r4, Element[r1], 0b;
+        new r4, T[r1];
+        fill r4, T[r1], 0b;
         move r5, 0ul;
     relocate:
         equal r6, r5, r0;
         jump r6, release;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        copy r7, Element[1], r8, Element[1];
+        copy r7, T[1], r8, T[1];
         add r5, r5, 1ul;
         jump relocate;
     release:
@@ -3613,10 +3634,10 @@ public:
         store r2, this.Data;
         store r1, this.Capacity;
     ready:
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r0, r98;
         add r7, r2, r99;
-        copy r10, Element[1], r7, Element[1];
+        copy r10, T[1], r7, T[1];
         free r10;
         store r0, index;
         store r3, this.Size;
@@ -3625,15 +3646,15 @@ public:
         trap;
     }
 
-    asm InsertItem(in const Element& item, in ulong index)
+    asm InsertItem(in const T& item, in ulong index)
     {
         load r0, this.Size;
         load r12, index;
         gthan r4, r12, r0;
         jump r4, invalid;
-        new r10, Element[1];
-        fill r10, Element[1], 0b;
-        call Element.Copy, Element[r10], item;
+        new r10, T[1];
+        fill r10, T[1], 0b;
+        call T.Copy, T[r10], item;
         add r3, r0, 1ul;
         equal r4, r3, 0ul;
         jump r4, invalid;
@@ -3656,19 +3677,19 @@ public:
     useMinimum:
         move r1, 4ul;
     allocate:
-        new r4, Element[r1];
-        fill r4, Element[r1], 0b;
+        new r4, T[r1];
+        fill r4, T[r1], 0b;
         move r5, 0ul;
     relocate:
         equal r6, r5, r0;
         jump r6, release;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        copy r7, Element[1], r8, Element[1];
+        copy r7, T[1], r8, T[1];
         add r5, r5, 1ul;
         jump relocate;
     release:
@@ -3682,20 +3703,20 @@ public:
         equal r4, r9, r12;
         jump r4, insert;
         sub r5, r9, 1ul;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r6, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
-        copy r6, Element[1], r7, Element[1];
+        copy r6, T[1], r7, T[1];
         sub r9, r9, 1ul;
         jump shift;
     insert:
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r12, r98;
         add r7, r2, r99;
-        copy r10, Element[1], r7, Element[1];
+        copy r10, T[1], r7, T[1];
         free r10;
         store r3, this.Size;
         ret;
@@ -3711,10 +3732,10 @@ public:
         equal r1, r0, 0ul;
         jump r1, done;
         sub r0, r0, 1ul;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r0, r98;
         add r3, r2, r99;
-        call Element.Destroy, Element[r3];
+        call T.Destroy, T[r3];
         store r0, this.Size;
         jump clear;
     done:
@@ -3730,22 +3751,22 @@ public:
         gtequal r4, r9, r0;
         jump r4, done;
         load r2, this.Data;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
-        call Element.Destroy, Element[r7];
+        call T.Destroy, T[r7];
         sub r0, r0, 1ul;
     shift:
         equal r4, r9, r0;
         jump r4, shifted;
         add r5, r9, 1ul;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r6, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
-        copy r6, Element[1], r7, Element[1];
+        copy r6, T[1], r7, T[1];
         add r9, r9, 1ul;
         jump shift;
     shifted:
@@ -3756,10 +3777,10 @@ public:
         ret;
     }
 
-    asm Resize(in ulong count)
+    asm Resize(in ulong newCount)
     {
         load r0, this.Size;
-        load r3, count;
+        load r3, newCount;
         lthan r4, r3, r0;
         jump r4, shrink;
         load r1, this.Capacity;
@@ -3781,19 +3802,19 @@ public:
     useMinimum:
         move r1, 4ul;
     allocate:
-        new r4, Element[r1];
-        fill r4, Element[r1], 0b;
+        new r4, T[r1];
+        fill r4, T[r1], 0b;
         move r5, 0ul;
     relocate:
         equal r6, r5, r0;
         jump r6, release;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        copy r7, Element[1], r8, Element[1];
+        copy r7, T[1], r8, T[1];
         add r5, r5, 1ul;
         jump relocate;
     release:
@@ -3806,7 +3827,7 @@ public:
     defaults:
         equal r4, r9, r3;
         jump r4, initialized;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
         call InitializeElement, this, r7;
@@ -3821,17 +3842,17 @@ public:
         equal r4, r0, r3;
         jump r4, done;
         sub r0, r0, 1ul;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r0, r98;
         add r7, r2, r99;
-        call Element.Destroy, Element[r7];
+        call T.Destroy, T[r7];
         store r0, this.Size;
         jump destroy;
     done:
         ret;
     }
 
-    asm SetArrayElem(in ulong index, in const Element& item, in bool sizeToFit = false)
+    asm SetArrayElem(in ulong index, in const T& item, in bool sizeToFit = false)
     {
         load r0, this.Size;
         load r12, index;
@@ -3842,9 +3863,9 @@ public:
         // An invalid index with growth disabled is a no-op, not a panic.
         ret;
     capture:
-        new r10, Element[1];
-        fill r10, Element[1], 0b;
-        call Element.Copy, Element[r10], item;
+        new r10, T[1];
+        fill r10, T[1], 0b;
+        call T.Copy, T[r10], item;
         lthan r4, r12, r0;
         jump r4, existing;
         add r3, r12, 1ul;
@@ -3869,19 +3890,19 @@ public:
     useMinimum:
         move r1, 4ul;
     allocate:
-        new r4, Element[r1];
-        fill r4, Element[r1], 0b;
+        new r4, T[r1];
+        fill r4, T[r1], 0b;
         move r5, 0ul;
     relocate:
         equal r6, r5, r0;
         jump r6, release;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r7, r2, r99;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r5, r98;
         add r8, r4, r99;
-        copy r7, Element[1], r8, Element[1];
+        copy r7, T[1], r8, T[1];
         add r5, r5, 1ul;
         jump relocate;
     release:
@@ -3894,7 +3915,7 @@ public:
     defaults:
         equal r4, r9, r3;
         jump r4, initialized;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
         call InitializeElement, this, r7;
@@ -3904,18 +3925,18 @@ public:
     initialized:
     existing:
         load r2, this.Data;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r12, r98;
         add r7, r2, r99;
-        call Element.Destroy, Element[r7];
-        copy r10, Element[1], r7, Element[1];
+        call T.Destroy, T[r7];
+        copy r10, T[1], r7, T[1];
         free r10;
         ret;
     overflow:
         trap;
     }
 
-    asm FindItem(in const Element& item, out long index) pure
+    asm FindItem(in const T& item, out long index) pure
     {
         move r4, -1l;
         store r4, index;
@@ -3926,10 +3947,10 @@ public:
     search:
         equal r4, r1, r0;
         jump r4, done;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r1, r98;
         add r5, r2, r99;
-        call Element.Equles, item, this[r1], r4;
+        call T.Equles, item, T[r5], r4;
         jump r4, found;
         add r1, r1, 1ul;
         jump search;
@@ -3939,7 +3960,7 @@ public:
         ret;
     }
 
-    asm ContainsItem(in const Element& item, out bool found) pure
+    asm ContainsItem(in const T& item, out bool found) pure
     {
         move r4, false;
         store r4, found;
@@ -3950,10 +3971,10 @@ public:
     search:
         equal r4, r1, r0;
         jump r4, done;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r1, r98;
         add r5, r2, r99;
-        call Element.Equles, item, this[r1], r4;
+        call T.Equles, item, T[r5], r4;
         jump r4, foundItem;
         add r1, r1, 1ul;
         jump search;
@@ -3964,7 +3985,7 @@ public:
     }
 
     // Decide matches before mutating storage, so item may alias an array entry.
-    asm RemoveItem(in const Element& item, out bool removed)
+    asm RemoveItem(in const T& item, out bool removed)
     {
         load r0, this.Size;
         load r2, this.Data;
@@ -3974,7 +3995,10 @@ public:
     search:
         equal r4, r12, r0;
         jump r4, compactBegin;
-        call Element.Equles, item, this[r12], removed;
+        call T.SizeOf, r98;
+        mul r99, r12, r98;
+        add r5, r2, r99;
+        call T.Equles, item, T[r5], removed;
         add r13, r12, 1ul;
         copy r11, bool[1], r10, bool[r12..r13];
         add r12, r12, 1ul;
@@ -3988,21 +4012,21 @@ public:
         add r13, r12, 1ul;
         copy r10, bool[r12..r13], r11, bool[1];
         load r4, removed;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r12, r98;
         add r6, r2, r99;
         jump r4, discard;
         equal r4, r12, r9;
         jump r4, keep;
-        call Element.SizeOf, r98;
+        call T.SizeOf, r98;
         mul r99, r9, r98;
         add r7, r2, r99;
-        copy r6, Element[1], r7, Element[1];
+        copy r6, T[1], r7, T[1];
     keep:
         add r9, r9, 1ul;
         jump next;
     discard:
-        call Element.Destroy, Element[r6];
+        call T.Destroy, T[r6];
     next:
         add r12, r12, 1ul;
         jump compact;

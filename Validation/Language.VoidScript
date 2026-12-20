@@ -1,0 +1,612 @@
+#tag [struct] ValidationCase(const char8[] Kind)
+// Language behavior fixture. Run Validation/Run.cmd from a Windows checkout.
+// This is a library, not a program entry. Nothing runs merely by loading it.
+// Expected results are repeated in Cases.h so each assertion has a readable name.
+
+// ============================================================================
+// STRUCT: inline fields, defaults, inheritance, templates and generated Copy.
+// ============================================================================
+[ValidationCase("struct")]
+struct ValidationPoint
+{
+    int X = 2;
+    int Y = 3;
+}
+
+struct ValidationTaggedPoint : ValidationPoint
+{
+    int Tag = 5;
+}
+
+struct ValidationPair<T Element>
+{
+    T First;
+    Element Second;
+}
+
+[Export]
+library StructCases
+{
+    ValidationPoint Point;
+    ValidationTaggedPoint Tagged;
+    ValidationPair<int> Pair = {7,11};
+    const const_int[x,y] Rectangle = [[0,1],[2,3]];
+    const const_int[rows][columns] Jagged = [[0,1],[3,4,5]];
+    const const_int[x,y,z] Cube = [[[0,1],[2,3]],[[4,5],[6,7]]];
+    const {const_int Left,const_int Right}[count] Records = [{1,2},{4,6}];
+
+    // 2 + 3 + 7 + 11 = 23. Defaults and template aliases must retain their types.
+    node Defaults(out int result)
+    {
+        int.Assign(result, int.Add(int.Add(Point.X, Point.Y), int.Add(Pair.First, Pair.Second)));
+    }
+
+    // Copy produces independent inline data; changing the source must not alias it.
+    // 13 + 17 = 30.
+    node CopyValue(out int result)
+    {
+        local
+        {
+            ValidationPoint source = {13,17};
+            ValidationPoint destination = {0,0};
+        }
+        ValidationPoint.Copy(destination, source);
+        int.Assign(source.X, 99);
+        int.Assign(result, int.Add(destination.X, destination.Y));
+    }
+
+    // Inherited fields and own fields belong to the same struct: 4 + 6 + 8 = 18.
+    node Extension(out int result)
+    {
+        int.Assign(Tagged.X, 4);
+        int.Assign(Tagged.Y, 6);
+        int.Assign(Tagged.Tag, 8);
+        int.Assign(result, int.Add(int.Add(Tagged.X, Tagged.Y), Tagged.Tag));
+    }
+
+    // Flat rectangular indexing, jagged indexing, 3D flattening, named record fields.
+    // 3 + 5 + 7 + 4 + 6 = 25.
+    asm Shapes(out int result)
+    {
+        load r0, StructCases.Rectangle[3];
+        load r1, StructCases.Jagged[1][2];
+        add r0, r0, r1;
+        load r1, StructCases.Cube[7];
+        add r0, r0, r1;
+        load r1, StructCases.Records[1].Left;
+        add r0, r0, r1;
+        load r1, StructCases.Records[1].Right;
+        add r0, r0, r1;
+        store r0, result;
+        ret;
+    }
+}
+
+// ============================================================================
+// BLUEPRINT: per-instance inlined fields/nodes, nested generators and literal base.
+// ============================================================================
+blueprint ValidationMeter<T Element>
+{
+    Element Value;
+
+    asm Make(in Element initial)
+    {
+        load r0, initial;
+        store r0, this.Value;
+        ret;
+    }
+
+    asm Set(in Element input)
+    {
+        load r0, input;
+        store r0, this.Value;
+        ret;
+    }
+
+    asm Read(out Element value) pure
+    {
+        load r0, this.Value;
+        store r0, value;
+        ret;
+    }
+
+    asm Triple(in Element input, out Element value) pure
+    {
+        load r0, input;
+        load r1, input;
+        #for 2,i
+        #coppy add r0,r0,r1;
+        #end
+        store r0, value;
+        ret;
+    }
+
+    macro SetTriple(in Element input)
+    {
+        node multiplied = Triple(input);
+        Set(multiplied.value);
+    }
+}
+
+blueprint ValidationMeterGroup<T Element>
+{
+    ValidationMeter<Element> First;
+    ValidationMeter<Element> Second;
+}
+
+blueprint ValidationLiteralHead<T Element> : const Element[count]
+{
+    asm Make(in const Element[count]& values)
+    {
+        ret;
+    }
+
+    asm ReadFirst(out Element value) pure
+    {
+        load r0, base[0];
+        store r0, value;
+        ret;
+    }
+}
+
+graph ValidationBlueprintOwner
+{
+    ValidationMeter<int> Left;
+    ValidationMeter<int> Right;
+    ValidationMeterGroup<int> Group;
+
+    node Make()
+    {
+        Left.Make(0);
+        Right.Make(0);
+        Group.First.Make(0);
+        Group.Second.Make(0);
+    }
+
+    node Copy(in const ValidationBlueprintOwner& source) { }
+    node Destroy() { }
+
+    // Separate expansion storage; macro calls use their owner's generated nodes.
+    // Left = 3*4, Right = 9, Group.First = 2, Group.Second = 6 => 29.
+    node Run(out int result)
+    {
+        Left.SetTriple(4);
+        Right.Set(9);
+        Group.First.Set(2);
+        Group.Second.Set(6);
+        node left = Left.Read();
+        node right = Right.Read();
+        node first = Group.First.Read();
+        node second = Group.Second.Read();
+        int.Assign(result, int.Add(int.Add(left.value, right.value), int.Add(first.value, second.value)));
+    }
+}
+
+graph ValidationHeadOwner : ValidationLiteralHead<int>
+{
+    node Make()
+    {
+        local
+        {
+            const int[3] input = [11,12,13];
+        }
+        base.Make(input);
+    }
+
+    node Copy(in const ValidationHeadOwner& source) { }
+    node Destroy() { }
+}
+
+[Export]
+library BlueprintCases
+{
+    ValidationBlueprintOwner Owner;
+    ValidationHeadOwner Head;
+
+    node NamedExpansions(out int result)
+    {
+        Owner.Make();
+        node run = Owner.Run();
+        int.Assign(result, run.result);
+        Owner.Destroy();
+    }
+
+    // Inherited generated ReadFirst must retain the base initialized by base.Make.
+    node InheritedBase(out int result)
+    {
+        Head.Make();
+        node read = Head.ReadFirst();
+        int.Assign(result, read.value);
+        Head.Destroy();
+    }
+}
+
+// ============================================================================
+// LIBRARY: global lookup, overloads, references, locals, callbacks and loop flow.
+// ============================================================================
+library ValidationGlobal : global
+{
+    asm ValidationAdd(in int value, in int amount = 3, out int result) pure
+    {
+        load r0, value;
+        load r1, amount;
+        add r2, r0, r1;
+        store r2, result;
+        ret;
+    }
+
+    asm ValidationOverload(in int value, out int result) pure
+    {
+        load r0, value;
+        mul r1, r0, 2;
+        store r1, result;
+        ret;
+    }
+
+    asm ValidationOverload(in float value, out float result) pure
+    {
+        load r0, value;
+        mul r1, r0, 3.0f;
+        store r1, result;
+        ret;
+    }
+}
+
+[Export]
+library LibraryCases
+{
+    int Counter = 2;
+    Array<int> Values;
+
+    node Reset() { int.Assign(Counter, 2); }
+    node Increment(in int& target) { int.Assign(target, int.Add(target, 5)); }
+
+    // Global bare-name lookup, int overload, default input: (4*2)+3 = 11.
+    node Calls(out int result)
+    {
+        int.Assign(result, ValidationAdd(ValidationOverload(4)));
+    }
+
+    // The float overload must not bind to the int overload: 2*3 = 6.
+    node FloatOverload(out int result)
+    {
+        node multiplied = ValidationOverload(2.0f);
+        int.Assign(result, int.Cast(multiplied.result));
+    }
+
+    // A reference changes actual library storage: 2+5 = 7.
+    node Reference(out int result)
+    {
+        Reset();
+        Increment(Counter);
+        int.Assign(result, Counter);
+    }
+
+    // One local block; the same invocation can run twice without retaining local edits.
+    node Locals(out int result)
+    {
+        local
+        {
+            int a = 4;
+            int b = 6;
+        }
+        Increment(a);
+        int.Assign(result, int.Add(a, b));
+    }
+
+    // Branch has no implicit continuation; each output owns its full chain.
+    node Conditional(out int result)
+    {
+        int.Assign(result, 0);
+        Branch(execute, true)
+        {
+            true: { int.Assign(result, 11); int.Assign(result, int.Add(result, 1)); }
+            false: { int.Assign(result, 99); int.Assign(result, int.Add(result, 1)); }
+        }
+    }
+
+    // Captured exec array expands all three outputs in order: ((0+2)*3)+4 = 10.
+    node SequenceOrder(out int result)
+    {
+        int.Assign(result, 0);
+        Sequence(execute)
+        {
+            then 0: { int.Assign(result, int.Add(result, 2)); }
+            then 1: { int.Assign(result, int.Mul(result, 3)); }
+            then 2: { int.Assign(result, int.Add(result, 4)); }
+        }
+    }
+
+    // return ends this node, not merely the current callback. Neither tail runs.
+    node ReturnStopsSequence(out int result)
+    {
+        int.Assign(result, 0);
+        Sequence(execute)
+        {
+            then 0:
+            {
+                Branch(execute, true)
+                {
+                    true: { int.Assign(result, 7); return; }
+                    false: { }
+                }
+            }
+            then 1: { int.Assign(result, 999); }
+        }
+    }
+    // Inclusive loop: 1+2+3+4 = 10; Completed runs once and adds 100 => 110.
+    node InclusiveLoop(out int result)
+    {
+        int.Assign(result, 0);
+        node loop = ForLoop(execute, 1, 4)
+        {
+            LoopBody: { int.Assign(result, int.Add(result, loop.Index)); }
+            Completed: { int.Assign(result, int.Add(result, 100)); }
+        }
+    }
+
+    // Break after three bodies, then one completion: 3+100 = 103.
+    node BreakLoop(out int result)
+    {
+        int.Assign(result, 0);
+        node loop = ForLoopWithBreak(execute, 0, 9)
+        {
+            LoopBody:
+            {
+                int.Assign(result, int.Add(result, 1));
+                Branch(loop.LoopBody, int.GreaterEqual(result, 3))
+                {
+                    true: { goto loop.Break; }
+                    false: { }
+                }
+            }
+            Completed: { int.Assign(result, int.Add(result, 100)); }
+        }
+    }
+
+    // [4,8] -> [4,6,8] -> [6,8], sum = 14. Explicit graph lifecycle.
+    node ArrayMutation(out int result)
+    {
+        Values.Make();
+        Values.AddItem(4);
+        Values.AddItem(8);
+        Values.InsertItem(6, 1ul);
+        node removed = Values.RemoveIndex(0ul);
+        node first = Values.Get(0ul);
+        node second = Values.Get(1ul);
+        Branch(execute, removed.removed)
+        {
+            true: { int.Assign(result, int.Add(first.value, second.value)); Values.Destroy(); }
+            false: { int.Assign(result, -1000); Values.Destroy(); }
+        }
+    }
+}
+
+// ============================================================================
+// INTERFACE: event signatures, diamond inheritance and per-instance bindings.
+// The runner binds declared targets through VE_EventTable; no implicit dispatch.
+// ============================================================================
+interface ValidationIValue
+{
+    event Transform(in int input, out int result);
+}
+
+interface ValidationILeft : ValidationIValue
+{
+    event Left(out int value);
+}
+
+interface ValidationIRight : ValidationIValue
+{
+    event Right(out int value);
+}
+
+interface ValidationICombined : ValidationILeft, ValidationIRight
+{
+    event Own(out int value);
+}
+
+[Export]
+graph ValidationWorker : ValidationICombined
+{
+    event Changed(in int value);
+    event Changed(in float value);
+
+    node Make() { }
+    node Copy(in const ValidationWorker& source) { }
+    node Destroy() { }
+
+    asm Triple(in int input, out int result)
+    {
+        load r0, input;
+        mul r1, r0, 3;
+        store r1, result;
+        ret;
+    }
+
+    asm Wrong(in float input, out int result)
+    {
+        load r0, input.Data;
+        load r1, result.Data;
+        cast float[r0], int[r1];
+        ret;
+    }
+}
+
+graph ValidationRestricted<ValidationIValue T>
+{
+    T Target;
+    node Make() { }
+    node Copy(in const ValidationRestricted<T>& source) { }
+    node Destroy() { }
+}
+
+[Export]
+library InterfaceCases
+{
+    ValidationWorker First;
+    ValidationWorker Second;
+    ValidationRestricted<ValidationWorker> Restricted;
+    node Prepare() { First.Make(); Second.Make(); }
+    node Cleanup() { First.Destroy(); Second.Destroy(); }
+
+    asm Double(in int input, out int result)
+    {
+        load r0, input;
+        mul r1, r0, 2;
+        store r1, result;
+        ret;
+    }
+}
+
+// ============================================================================
+// GRAPH: explicit instances, user Copy, borrowed references and destruction.
+// ============================================================================
+library ValidationLife
+{
+    int Makes = 0;
+    int Copies = 0;
+    int Destroys = 0;
+    node Reset()
+    {
+        int.Assign(Makes, 0);
+        int.Assign(Copies, 0);
+        int.Assign(Destroys, 0);
+    }
+}
+
+graph ValidationCounter
+{
+    int Value;
+
+    node Make(in int initial = 0)
+    {
+        int.Assign(Value, initial);
+        int.Assign(ValidationLife.Makes, int.Add(ValidationLife.Makes, 1));
+    }
+
+    node Copy(in const ValidationCounter& source)
+    {
+        int.Assign(Value, source.Value);
+        int.Assign(ValidationLife.Copies, int.Add(ValidationLife.Copies, 1));
+    }
+
+    node Destroy()
+    {
+        int.Assign(ValidationLife.Destroys, int.Add(ValidationLife.Destroys, 1));
+    }
+
+    node Add(in int amount) { int.Assign(Value, int.Add(Value, amount)); }
+    asm Read(out int value) pure { load r0, this.Value; store r0, value; ret; }
+}
+
+[Export]
+library GraphCases
+{
+    ValidationCounter First;
+    ValidationCounter Second;
+    node EditReference(in ValidationCounter& value) { value.Add(5); }
+    node EditCopy(in ValidationCounter value) { value.Add(5); }
+
+    // Independent graph payloads: First=13, Second=20 => 1320.
+    node Independent(out int result)
+    {
+        First.Make(10);
+        Second.Make(20);
+        First.Add(3);
+        int.Assign(result, int.Add(int.Mul(First.Value, 100), Second.Value));
+        First.Destroy();
+        Second.Destroy();
+    }
+
+    // destination.Copy(source), then mutate source: source=9, copy=4 => 94.
+    node UserCopy(out int result)
+    {
+        First.Make(4);
+        Second.Make(8);
+        Second.Copy(First);
+        First.Add(5);
+        int.Assign(result, int.Add(int.Mul(First.Value, 10), Second.Value));
+        First.Destroy();
+        Second.Destroy();
+    }
+
+    // Borrowed graph reference changes the caller's instance: 10+5 = 15.
+    node ByReference(out int result)
+    {
+        First.Make(10);
+        EditReference(First);
+        int.Assign(result, First.Value);
+        First.Destroy();
+    }
+
+    // Value input invokes user Copy. Mutating its temporary leaves First=10.
+    node ByValue(out int result)
+    {
+        First.Make(10);
+        EditCopy(First);
+        int.Assign(result, First.Value);
+        First.Destroy();
+    }
+
+    // A value argument must call user Copy exactly once and destroy its temporary.
+    // Copies*100 + temporary Destroys*10 + unchanged Value = 100+10+10 = 120.
+    node ValueCopyLifecycle(out int result)
+    {
+        ValidationLife.Reset();
+        First.Make(10);
+        EditCopy(First);
+        int.Assign(result, int.Add(int.Add(int.Mul(ValidationLife.Copies, 100), int.Mul(ValidationLife.Destroys, 10)), First.Value));
+        First.Destroy();
+    }
+    // Destroying the same cleared handle twice invokes the body only once.
+    node DestroyOnce(out int result)
+    {
+        ValidationLife.Reset();
+        First.Make(10);
+        First.Destroy();
+        First.Destroy();
+        int.Assign(result, ValidationLife.Destroys);
+    }
+}
+
+// Regressions exposed by the live retained UI editor.
+blueprint UILiveBase
+{
+    int Handle = -1;
+    node Attach(in int id) { int.Assign(Handle, id); }
+}
+blueprint UILiveChild : UILiveBase
+{
+    node Make(in int id) { Attach(id); }
+    node Update(in int id) { int.Assign(Handle, id); }
+}
+graph UILiveHost
+{
+    UILiveChild A;
+    UILiveChild B;
+    node Make() { A.Make(7); B.Make(9); }
+    node Read(out int result) { A.Update(42); int.Assign(result, int.Add(A.Handle, B.Handle)); }
+    node Destroy() { }
+}
+graph UILiveBox
+{
+    int Value;
+    node Make(in int value) { int.Assign(Value, value); }
+    node Copy(in const UILiveBox& source) { int.Assign(Value, source.Value); }
+    node Destroy() { }
+    node Read(out int value) pure { int.Assign(value, Value); }
+}
+[Export] library UILiveCases
+{
+    UILiveHost Host;
+    UILiveBox Box;
+    UILiveBox Empty;
+    Array<UILiveBox> Boxes;
+    Array<uint> Pixels;
+    const uint[4] Fixed = [4278190335u,16711935u,65535u,4294967295u];
+    node InheritedBlueprint(out int result) { Host.Make(); node value = Host.Read(); int.Assign(result, value.result); Host.Destroy(); }
+    node NullGraph(out int result) { int.Assign(result, 0); Branch(execute, Graph.IsValid(Empty)) { true: { int.Assign(result, 1); } false: { } } }
+    node FixedArrayArgument(out int result) { Pixels.Make(Fixed); node pixel = Pixels.Get(2ul); int.Assign(result, int.Cast(pixel.value)); Pixels.Destroy(); }
+    node GraphArrayResult(out int result) { Box.Make(42); Boxes.Make(); Boxes.AddItem(Box); node item = Boxes.Get(0ul); Box.Copy(item.value); int.Assign(result, Box.Value); Boxes.Destroy(); Box.Destroy(); }
+}

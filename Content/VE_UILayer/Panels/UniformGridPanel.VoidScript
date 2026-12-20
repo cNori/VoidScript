@@ -1,0 +1,22 @@
+#include "../Runtime/WidgetBinding.VoidScript"
+namespace UI;
+blueprint UniformGridPanel : UI.WidgetBinding
+{
+    public:
+    node Make(in UI.WidgetTree& tree,in int parent)
+    {
+        node element=tree.Add(parent,9);
+        Attach(element.id);
+    }
+    node SetColumns(in UI.WidgetTree& tree,in int count){
+        local
+        {
+            UI.WidgetRecord __uiSnapshot1;
+        }
+        node entry=tree.Read(Handle);
+
+        UI.WidgetRecord.Copy(__uiSnapshot1,entry.value);int.Assign(__uiSnapshot1.Columns,int.Max(1,count));tree.Write(Handle,__uiSnapshot1);}
+}
+
+
+

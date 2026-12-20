@@ -1,0 +1,104 @@
+// Actual brush save-file values are copied through ScriptableBrush in both backends.
+[Export]
+library BrushAssetCases
+{
+    UI.ScriptableBrush First;
+    UI.ScriptableBrush Second;
+    UI.BrushSettings Snapshot;
+    UI.BrushSettings Edited = {1,{32.0f,48.0f},0.5f,0.6f,0.7f,1.0f,{1.0f,2.0f,3.0f,4.0f},7.0f,2.0f,u"brush"};
+
+    node LoadAndOverride(out int result)
+    {
+        First.Make(UI.Assets.EditorBrushes.ButtonNormal);
+        node snapshot1 = First.GetSettings();
+        UI.BrushSettings.Copy(Snapshot, snapshot1.value);
+        BrushAssetCases.CheckNormal(result);
+        First.Apply(Edited);
+        node snapshot2 = First.GetSettings();
+        UI.BrushSettings.Copy(Snapshot, snapshot2.value);
+        BrushAssetCases.CheckEdited(result);
+        First.Destroy();
+    }
+    node IndependentCopy(out int result)
+    {
+        First.Make(Edited);
+        Second.Copy(First);
+        // Changing the source graph must not change its copied destination.
+        First.Apply(UI.Assets.EditorBrushes.Panel);
+        node snapshot3 = Second.GetSettings();
+        UI.BrushSettings.Copy(Snapshot, snapshot3.value);
+        BrushAssetCases.CheckCopy(result);
+        // A returned value also owns its text: editing it must not alter the graph or asset.
+        BrushAssetCases.EditSnapshot();
+        node snapshot4 = Second.GetSettings();
+        UI.BrushSettings.Copy(Snapshot, snapshot4.value);
+        BrushAssetCases.CheckResource(result);
+        First.Destroy();
+        Second.Destroy();
+    }
+    node SnapshotRoundtrip(out int result)
+    {
+        First.Make(Edited);
+        node saved = First.AssetAttributeSaveSnapshot();
+        First.Apply(UI.Assets.EditorBrushes.Panel);
+        node loaded = First.AssetAttributeLoadSnapshot(saved.snapshot);
+        int.Assign(result,0);
+        Branch(execute,bool.And(saved.success,loaded.success))
+        {
+            true:
+            {
+                node restored = First.GetSettings();
+                UI.BrushSettings.Copy(Snapshot,restored.value);
+                BrushAssetCases.CheckCopy(result);
+                BrushAssetCases.CheckResource(result);
+            }
+            false: {}
+        }
+        VoidScriptRuntime.ReflectionServices.ReleaseText(saved.snapshot);
+        First.Destroy();
+    }
+    asm CheckNormal(in int& result)
+    {
+        load r0, Snapshot.DesiredSize.X;
+        equal r1, r0, 96.0f;
+        store r1, result;
+        ret;
+    }
+    asm CheckEdited(in int& result)
+    {
+        load r0, Snapshot.CornerRadius;
+        equal r1, r0, 7.0f;
+        load r2, result;
+        and r3, r1, r2;
+        load r0, UI.Assets.EditorBrushes.ButtonNormal.CornerRadius;
+        equal r1, r0, 3.0f;
+        and r2, r3, r1;
+        store r2, result;
+        ret;
+    }
+    asm CheckCopy(in int& result)
+    {
+        load r0, Snapshot.CornerRadius;
+        equal r1, r0, 7.0f;
+        store r1, result;
+        ret;
+    }
+    asm EditSnapshot()
+    {
+        move r0, 90us;
+        store r0, Snapshot.ResourcePath[0];
+        ret;
+    }
+    asm CheckResource(in int& result)
+    {
+        load r0, Snapshot.ResourcePath[0];
+        equal r1, r0, 98us;
+        load r2, result;
+        and r3, r1, r2;
+        load r0, Edited.ResourcePath[0];
+        equal r1, r0, 98us;
+        and r2, r3, r1;
+        store r2, result;
+        ret;
+    }
+}

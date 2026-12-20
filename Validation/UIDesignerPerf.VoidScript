@@ -1,0 +1,17 @@
+#include "../Content/Editor/UI/DesignerSurface.VoidScript"
+graph DesignerPerf : UIEditor.DesignerSurface
+{
+    node Make(){Initialize();local {FlaxEngine.Rectangle bounds;}UI.Geometry.Set(bounds,0.0f,0.0f,1280.0f,900.0f);Render(bounds);}
+    node Destroy(){Chrome.Destroy();Preview.Destroy();GridBrush.Destroy();Rows.Destroy();RowNumbers.Destroy();RowIndices.Destroy();PreviewIds.Destroy();}
+    node Frame(){local {FlaxEngine.Rectangle bounds;}UI.Geometry.Set(bounds,0.0f,0.0f,1280.0f,900.0f);Render(bounds);}
+    node Grid(){PaintGrid();}
+    node ChromePaint(){Chrome.Paint();}
+    node PreviewPaint(){Preview.Paint();}
+    node Arrange(){local {FlaxEngine.Rectangle bounds;}UI.Geometry.Set(bounds,0.0f,0.0f,1280.0f,900.0f);Chrome.Arrange(bounds);}
+}
+[Export] library DesignerPerfCases
+{
+    DesignerPerf Editor;
+    node Start(){Editor.Make();}node Stop(){Editor.Destroy();}
+    node Frame(){Editor.Frame();}node Grid(){Editor.Grid();}node ChromePaint(){Editor.ChromePaint();}node PreviewPaint(){Editor.PreviewPaint();}node Arrange(){Editor.Arrange();}
+}

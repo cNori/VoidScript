@@ -44,8 +44,9 @@ bool Register(const Text& t,size_t& n)
     n=0; for(size_t i=1;i<t.Length();++i) { if(!VEUtils::IsDigit(t[i])) return false; n=n*10+size_t(t[i]-'0'); if(n>99) return false; }
     return true;
 }
-K Normalize(K t) { return t==K::Boolean ? K::SignedInt : t==K::CharByte ? K::UnsignedByte : t==K::CharShort ? K::UnsignedShort : t; }
-uint32_t Mask(K t) { return t==K::Unresolved ? 1u : 1u<<static_cast<unsigned>(Normalize(t)); }
+// VASM reads bool values as 0/1 i32. Native bool references use call-site bridges.
+K Normalize(K t) { return t==K::CharByte ? K::UnsignedByte : t==K::CharShort ? K::UnsignedShort : t; }
+uint32_t Mask(K t) { return t==K::Unresolved ? 1u : 1u<<static_cast<unsigned>(Normalize(t==K::Boolean?K::SignedInt:t)); }
 K Single(uint32_t mask)
 {
     if(!mask || (mask&(mask-1))) return K::Unresolved;
@@ -83,8 +84,8 @@ struct CppGenerator::Backend
     const Source& Symbols;
     const CppGenerator::Options& Options;
     Text Error,Includes;
-    bool NeedsGraphReferences=false,NeedsMemory=false,NeedsFormats=false,NeedsWildcard=false;
-    Text FormatDefinitions,FactoryDeclarations,FactoryDefinitions;VEUtils::Array<Text> DefinedFormats,DefinedRecords,ActiveRecords;
+    bool NeedsCallbacks=false;bool NeedsGraphReferences=false,NeedsMemory=false,NeedsFormats=false,NeedsWildcard=false;
+    Text FormatDefinitions,FactoryDeclarations,FactoryDefinitions,NativeGlobalInitializers;VEUtils::Array<Text> DefinedFormats,DefinedRecords,ActiveRecords;
     VEUtils::Array<unsigned char> Keep;
     VEUtils::Array<Text> Names,MemberNames,Headers;
     const VEUtils::Array<AssemblyProgram>& Programs;
@@ -100,11 +101,16 @@ struct CppGenerator::Backend
     Backend(const NodeLowerer::Module& module,const Source& symbols,const CppGenerator::Options& options):Module(module),Symbols(module.Symbols(symbols)),Options(options),Programs(module.Functions) {}
     bool Fail(const char* message)
     {
-        if(!Error.Length()) { Error=Text("C++ generation: "); if(Current) { Error.Append(Current->Owner.CStr());Error.Append(".");Error.Append(Current->Name.CStr());Error.Append(" at instruction ");Error.Append(Number(PC+1).CStr());Error.Append(": "); } Error.Append(message); }
+        if(!Error.Length()) { Error=Text("C++ generation: "); if(Current) { Error.Append(Current->Owner.CStr());Error.Append(".");Error.Append(Current->Name.CStr());Error.Append(" at instruction ");Error.Append(Number(PC+1).CStr());Error.Append(": "); } Error.Append(message); if(Current&&PC<Current->Code.Count()){Error.Append(" [");auto instruction=Current->Code[PC];Error.Append(instruction.Generate());Error.Append("]");} }
         return false;
     }
     const NodeLowerer::Data* Container(const Text& name) const { for(const auto& d:Module.Containers) if(d.Name.Equals(name)) return &d;return nullptr; }
     TypeInfo Resolve(const TypeInfo& t) const { return FunctionLookup(Symbols,Current ? Current->Declaration : nullptr).ResolveType(t); }
+    K RegisterKind(const TypeInfo& t) const
+    {
+        if(t.Type==K::Enum){MemoryLayout::Info layout;if(MemoryLayout::Get(t,&Symbols,Current?Current->Declaration:nullptr,layout))return layout.Primitive.Type;}
+        return t.Type;
+    }
 #include "CppTemplates.inc"
     Text Type(const TypeInfo& source)
     {
@@ -128,17 +134,20 @@ struct CppGenerator::Backend
                 definition.Append("    ");definition.Append(QualifiedType(tree.SubType(member.Type),tree.Nodes[member.Type].ReadOnly));definition.Append(" ");
                 if(member.HasName)definition.Append(Name(member.Name));else{definition.Append("vs_member_");definition.Append(Number(member.Ordinal));}definition.Append(";\n");
             }
-            definition.Append("};\n\n");FormatDefinitions.Append(definition);DefinedFormats.Add(node.Key);return name;
+            definition.Append("    bool operator==(const ");definition.Append(name);definition.Append("& other) const {return true");
+            for(const auto& member:node.Members){definition.Append(" && VoidScriptRuntime::ValueEquals(");definition.Append(Name(member.Name));definition.Append(",other.");definition.Append(Name(member.Name));definition.Append(",0)");}
+            definition.Append(";}\n};\n\n");FormatDefinitions.Append(definition);DefinedFormats.Add(node.Key);return name;
         }
         if(t.IsWildcard()){NeedsWildcard=true;return Text("VoidScriptRuntime::WildcardValue");}
+        if(t.Type==K::Event)return Text("void*"); // Revocable callback handle, matching the runtime layout.
         if(t.IsArray())
         {
             MemoryRange range;Text raw=t.Name;raw.Append(t.ArrayShape.CStr());
-            if(!MemoryRange::Parse(raw,range)||range.ExplicitStart||range.End.IsRegister)return Fail("Only fixed one-dimensional array storage is supported."),Text();
+            if(!MemoryRange::Parse(raw,range)||range.ExplicitStart||range.End.IsRegister){Fail("Unresolved array storage type: ");Error.Append(raw);return Text();}
             TypeInfo element=t;element.ArrayShape.Clear();Text result("vs_array<");result.Append(Type(element).CStr());result.Append(",");result.Append(Number(static_cast<size_t>(range.End.Value)).CStr());result.Append(">");return result;
         }
         if(const auto* name=ScalarName(t.Type)) return Text(name);
-        if(t.Type==K::Enum){MemoryLayout::Info layout;if(MemoryLayout::Get(t,&Symbols,nullptr,layout) && layout.Primitive.IsBuiltin())return Type(layout.Primitive);}
+        if(t.Type==K::Enum && !t.NativeSymbol){MemoryLayout::Info layout;if(MemoryLayout::Get(t,&Symbols,nullptr,layout) && layout.Primitive.IsBuiltin())return Type(layout.Primitive);}
         if(const auto* d=Container(t.Name))
         {
             const auto native=NativeName(d->Declaration);if(native.Length())
@@ -150,7 +159,7 @@ struct CppGenerator::Backend
             if(d->Kind==IContainer::ContainerKind::Graph) {NeedsGraphReferences=true;return RecordName(d->Name);}
             if(d->Kind==IContainer::ContainerKind::Struct) {if(!NamingTypes&&!RecordDefinition(*d))return {};return RecordName(d->Name);}
         }
-        Fail("Unsupported C++ value type (including half, runtime Wildcard and interfaces).");return {};
+        Text detail("Unsupported C++ value type: ");detail.Append(t.Name);detail.Append(" (kind ");detail.Append(Number(static_cast<size_t>(t.Type)));detail.Append(")");Fail(detail.CStr());return {};
     }
     Text QualifiedType(const TypeInfo& type,bool readOnly)
     {
@@ -193,9 +202,9 @@ struct CppGenerator::Backend
             if(f.IsExported) { Keep[i]=1; continue; }
             if(Module.ProgramEntryOwner.Length() && f.Owner.Equals(Module.ProgramEntryOwner) && f.Name.Equals(Text("main"))) { Keep[i]=1; continue; }
             if(!Options.FullyOptimize || (LibraryMode() && !HasExports())) Keep[i]=!f.IsExternal;
-            else if(f.Owner.Equals(Module.ProgramEntryOwner.Length() ? Module.ProgramEntryOwner : Options.Graph) && !f.IsExternal)
+            else if(!f.IsExternal)
             {
-                if(Options.Roots.Count()) { for(const auto& root:Options.Roots) if(f.Name.Equals(root)) Keep[i]=1; }
+                if(Options.Roots.Count()) { for(const auto& root:Options.Roots) if(id.Equals(root)||(f.Name.Equals(root)&&f.Owner.Equals(Module.ProgramEntryOwner.Length()?Module.ProgramEntryOwner:Options.Graph))) Keep[i]=1; }
 
             }
         }
@@ -223,6 +232,7 @@ struct CppGenerator::Backend
             // Owning references may run the user destructor without a source call.
             for(size_t i=0;i<Keep.Count();++i)if(Keep[i]&&Module.Functions[i].ReceiverType.Length())
                 for(size_t j=0;j<Keep.Count();++j)if(!Keep[j]&&Module.Functions[j].Owner.Equals(Module.Functions[i].Owner)&&Module.Functions[j].Name.Equals(Text("Destroy"))&&!Module.Functions[j].Parameters.Count()){Keep[j]=1;changed=true;}
+            for(size_t i=0;i<Keep.Count();++i)if(Keep[i])for(const auto& callback:Programs[i].Callbacks)for(size_t n=0;n<Programs.Count();++n)if(!Keep[n]&&Programs[n].Declaration==callback.Declaration){Keep[n]=1;changed=true;}
             for(size_t i=0;i<Keep.Count();++i) if(Keep[i]) for(const auto& op:Module.Functions[i].Code) if(op.Kind==I::Call)
             {
                 const auto called=FindCall(Module.Functions[i],op.Paramiters[0].ParamiterText);
@@ -233,6 +243,24 @@ struct CppGenerator::Backend
         return count || LibraryMode() || Fail("No runtime roots were found; specify graph entry nodes for full optimization.");
     }
     static Text GraphData(const Text& value){Text result("vs_graph_get(");result.Append(value);result.Append(")");return result;}
+    bool LiteralBaseStorage(const NodeLowerer::Data& owner,const AssemblyProgram::Field& field)const
+    {
+        if(owner.Declaration&&owner.Declaration->CompilerLiteralExtension.IsArray()&&field.Name.Equals(Text("base")))return true;
+        if(owner.Declaration)for(const auto& child:owner.Declaration->Declarations)if(const auto* node=dynamic_cast<const IContainer*>(child.Get()))
+            if(!node->LiteralBaseField.IsEmpty()&&node->LiteralBaseField.Equals(field.Declaration?field.Declaration->Name:field.Name))return true;
+        return false;
+    }
+    Text LiteralBaseInitialization(const AssemblyProgram& function)
+    {
+        if(!function.Declaration||function.Declaration->LiteralBaseField.IsEmpty()||!function.Parameters.Count()||!function.Parameters[0].Type.IsArray())return {};
+        const auto& input=function.Parameters[0];Text data=ParameterName(input),count;
+        if(input.Type.Format){count=data;count.Append(".Count");data.Append(".Data");}
+        else{MemoryRange range;Text shape=input.Type.Name;shape.Append(input.Type.ArrayShape);if(!MemoryRange::Parse(shape,range)){Fail("Invalid blueprint literal buffer shape.");return {};}count=Number(size_t(range.End.Value));}
+        Text destination;
+        if(function.ReceiverType.Length()){destination=GraphData(EmitInstanceBody?Text("(*this)"):Text("self"));destination.Append("->");destination.Append(Name(function.Declaration->LiteralBaseField));}
+        else destination=Name(AssemblyProgram::GlobalName(function.Owner,function.Declaration->LiteralBaseField));
+        Text code("    if(!");code.Append(destination);code.Append(".Initialize(");code.Append(count);code.Append(",");code.Append(data);code.Append(",");code.Append(count);code.Append("))abort();\n");return code;
+    }
     Text GraphDestroy(const Text& owner)
     {for(size_t n=0;n<Programs.Count();++n)if(Keep[n]&&Programs[n].Owner.Equals(owner)&&Programs[n].Name.Equals(Text("Destroy"))&&!Programs[n].Parameters.Count()){Text callback=RecordName(owner);callback.Append("::__ve_release");return callback;}return Text("nullptr");}
     Text GraphPrepare(const Text& value,const Text& owner)
@@ -291,7 +319,7 @@ struct CppGenerator::Backend
     uint32_t ValueType(const P& p,const State& state) const
     {
         size_t reg;if(Register(p.ParamiterText,reg))return state.Types[reg];
-        return Mask(StorageType(p).Type);
+        return Mask(RegisterKind(StorageType(p)));
     }
     const AssemblyProgram::Callee* Callee(const Text& name) const {for(const auto& c:Current->Callees)if(c.Symbol.Equals(name))return &c;return nullptr;}
     const NodeDeclaration* CallDeclaration(const I& op) const
@@ -313,7 +341,7 @@ struct CppGenerator::Backend
         switch(op.Kind)
         {
         case I::Move:destination=0;type=ValueType(op.Paramiters[1],state);break;
-        case I::Load:destination=0;{const auto t=StorageType(op.Paramiters[1]);type=Mask(t.IsArray() || t.Type==K::Struct ? K::MemoryAddress : t.Type);}break;
+        case I::Load:destination=0;{const auto t=StorageType(op.Paramiters[1]);type=Mask(t.IsArray() || t.Type==K::Struct ? K::MemoryAddress : RegisterKind(t));}break;
         case I::New:destination=0;type=Mask(K::MemoryAddress);break;
         case I::Cast:case I::ReinterpretCast:return state;
         case I::Select:destination=1;type=ValueType(op.Paramiters[2],state);break;
@@ -322,7 +350,7 @@ struct CppGenerator::Backend
             {
                 const auto* binding=Callee(op.Paramiters[0].ParamiterText);const size_t called=FindCall(*Current,op.Paramiters[0].ParamiterText);const size_t first=(binding&&binding->HasReceiver)||(!binding&&called!=None&&Module.Functions[called].ReceiverType.Length())?2:1;
                 for(size_t i=first;i<op.Paramiters.Count() && i-first<decl->Pins.Count();++i)
-                {const auto* p=decl->GetPin(i-first);size_t reg;if((p->Flow==VariableDeclaration::Direction::Out || (p->IsReference && !p->IsConst)) && Register(op.Paramiters[i].ParamiterText,reg))state.Types[reg]=Mask(Resolve(p->DeclaredType).Type);}
+                {const auto* p=decl->GetPin(i-first);size_t reg;if((p->Flow==VariableDeclaration::Direction::Out || (p->IsReference && !p->IsConst)) && Register(op.Paramiters[i].ParamiterText,reg))state.Types[reg]=Mask(RegisterKind(Resolve(p->DeclaredType)));}
             }
             return state;
         case I::Label:case I::Store:case I::Return:case I::Jump:case I::Link:case I::Yield:case I::Trap:case I::DebugBreak:return state;
@@ -363,12 +391,13 @@ struct CppGenerator::Backend
     }
     Text Reg(size_t reg,K type)
     {
-        type=Normalize(type);if(!ScalarName(type)){Fail("Register type is uninitialized, ambiguous at a branch merge, or unsupported.");return {};}
+        type=Normalize(type==K::Boolean?K::SignedInt:type);if(!ScalarName(type)){Fail("Register type is uninitialized, ambiguous at a branch merge, or unsupported.");return {};}
         Used[reg][static_cast<size_t>(type)]=true;Text n("r");n.Append(Number(reg).CStr());n.Append("_");n.Append(type==K::MemoryAddress ? "address" : ScalarName(type));return n;
     }
     Text Literal(const P& p)
     {
         Text text=p.ParamiterText;
+        uint64_t enumBits;if(AssemblyValidator::TryEnumValue(p,enumBits)){char raw[48];snprintf(raw,sizeof(raw),"UINT64_C(%llu)",static_cast<unsigned long long>(enumBits));return Cast(Type(p.DefincionType).CStr(),Text(raw));}
         if(text.Equals(Text("null")))return Text("nullptr");
         if(text.Equals(Text("true")))return Text("1");if(text.Equals(Text("false")))return Text("0");
         if(text.Length() && (text[0]=='\'' || text[0]=='"'))return text;
@@ -376,11 +405,26 @@ struct CppGenerator::Backend
         const char* suffixes[]={"sb","us","ul","b","s","i","u","l","f","d","h"};
         for(auto suffix:suffixes){const size_t n=strlen(suffix);if(text.Length()>n && text.Substring(text.Length()-n,n).Equals(Text(suffix)))
             {if((suffix[0]=='f' || suffix[0]=='d' || suffix[0]=='b') && text.Length()>2 && text[0]=='0' && (text[1]=='x' || text[1]=='X'))continue;text=text.Substring(0,text.Length()-n);break;}}
-        const auto t=StorageType(p);if(t.Type==K::MemoryAddress){Fail("MemoryAddress literals must use null; integers require an explicit ReinterpretCast.");return {};}if(const char* cpp=ScalarName(t.Type))return Cast(cpp,text);
-        Fail("Unsupported constant literal.");return {};
+        const auto t=StorageType(p);if(t.Type==K::MemoryAddress){Fail("MemoryAddress literals must use null; integers require an explicit ReinterpretCast.");return {};}if(t.Type==K::Enum)return Cast(Type(t).CStr(),text);if(const char* cpp=ScalarName(t.Type))return Cast(cpp,text);
+        Fail("Unsupported constant literal type: ");Error.Append(t.Name);Error.Append(" value ");Error.Append(p.ParamiterText);return {};
     }
-    Text Operand(const P& p,const State& state,bool output=false,K written=K::Unresolved)
+    Text CallbackOperand(const AssemblyProgram::Callback& callback)
     {
+        size_t target=None;for(size_t n=0;n<Programs.Count();++n)if(Programs[n].Declaration==callback.Declaration){target=n;break;}
+        if(target==None){Fail("Callback target was not retained.");return {};}
+        NeedsCallbacks=true;const auto& function=Programs[target];Text result("vs_callbacks.Add(");
+        if(callback.Receiver.Length())
+        {
+            if(!callback.Receiver.Equals(Text("this"))||!Current->ReceiverType.Length()){Fail("Compiled callbacks require their declared graph receiver.");return {};}
+            NeedsGraphReferences=true;const Text receiver=ReceiverObject();result.Append(receiver);result.Append(".__Object,[raw=");result.Append(receiver);result.Append(".__Object](void* const* arguments,size_t count)->bool{if(count!=");result.Append(Number(function.Parameters.Count()));result.Append(")return false;vs_callback_view<");result.Append(RecordName(function.Owner));result.Append("> view(raw);view.Value.");result.Append(MemberNames[target]);
+        }
+        else{result.Append("[](void* const* arguments,size_t count)->bool{if(count!=");result.Append(Number(function.Parameters.Count()));result.Append(")return false;");result.Append(Names[target]);}
+        result.Append("(");
+        for(size_t n=0;n<function.Parameters.Count();++n){if(n)result.Append(",");result.Append("*static_cast<");result.Append(Type(function.Parameters[n].Type));result.Append("*>(arguments[");result.Append(Number(n));result.Append("])");}
+        result.Append(");return true;})");return result;
+    }    Text Operand(const P& p,const State& state,bool output=false,K written=K::Unresolved)
+    {
+        for(const auto& callback:Current->Callbacks)if(callback.Symbol.Equals(p.ParamiterText))return CallbackOperand(callback);
         if(p.IsIndirect)
         {
             NeedsMemory=true;const auto type=Type(p.DefincionType);
@@ -396,6 +440,7 @@ struct CppGenerator::Backend
         size_t reg;if(Register(p.ParamiterText,reg))return Reg(reg,output ? written : Single(ValueType(p,state)));
         if(p.ParamiterText.Equals(Text("_"))){Fail("Discarded calls need an explicitly typed output; unsupported in this backend yet.");return {};}
         if(p.Operand==I::OperandKind::Value || I::ClassifySyntax(p.ParamiterText)==I::SyntaxKind::Literal)return Literal(p);
+        if(Current->ReceiverType.Length()&&p.ParamiterText.Equals(Text("this")))return ReceiverObject();
         for(const auto& param:Current->Parameters)if(p.ParamiterText.Equals(param.Name))return ParameterName(param);
         const auto graphQuery=[&](const Text& root,const TypeInfo& type,const Text& value,Text& query)->bool
         {if(type.Type!=K::Graph||type.IsArray()||type.Format)return false;Text prefix=root;prefix.Append(".");if(p.ParamiterText.Length()<=prefix.Length()||!p.ParamiterText.Substring(0,prefix.Length()).Equals(prefix))return false;const auto member=p.ParamiterText.Substring(prefix.Length());if(!member.Equals(Text("RefCount"))&&!member.Equals(Text("IsValid")))return false;query=Text(member.Equals(Text("RefCount"))?"VoidScriptRuntime::GraphObjectStorage::Count(":"VoidScriptRuntime::GraphObjectStorage::Valid(");query.Append(value);query.Append(".__Object)");return true;};
@@ -407,12 +452,12 @@ struct CppGenerator::Backend
         {
             if(slot.IsInput||slot.IsOutput)for(const auto& parameter:Current->Parameters)
                 if(parameter.Name.Equals(slot.SourceName))return ParameterName(parameter);
-            Text value=Name(slot.Name);if(slot.Type.NativeSymbol)value.Append(".Get()");return value;
+            Text value=Name(slot.Name);if(slot.Type.NativeSymbol && slot.Type.Type!=K::Enum)value.Append(".Get()");return value;
         };
         const auto compositeMember=[&](const Text& root,const TypeInfo& rootType,const Text& expression,Text& result)->bool
         {
             TypeInfo rootBacking;Text rootField;
-            if((!rootType.Format&&rootType.Type!=K::Struct&&!rootType.IsArray()&&!MemoryLayout::GraphArray(rootType,&Symbols,Current->Declaration,rootBacking,rootField)) || p.ParamiterText.Length()<=root.Length() || (p.ParamiterText[root.Length()]!='.' && p.ParamiterText[root.Length()]!='[') || !p.ParamiterText.Substring(0,root.Length()).Equals(root))return false;
+            if((!rootType.Format&&rootType.Type!=K::Struct&&rootType.Type!=K::Graph&&!rootType.IsArray()&&!MemoryLayout::GraphArray(rootType,&Symbols,Current->Declaration,rootBacking,rootField)) || p.ParamiterText.Length()<=root.Length() || (p.ParamiterText[root.Length()]!='.' && p.ParamiterText[root.Length()]!='[') || !p.ParamiterText.Substring(0,root.Length()).Equals(root))return false;
             TypeInfo type=rootType;result=expression;size_t at=root.Length();
             while(at<p.ParamiterText.Length())
             {
@@ -450,6 +495,12 @@ struct CppGenerator::Backend
                     const auto* record=Container(type.Name);result=GraphData(result);result.Append("->");result.Append(Name(member.Equals(Text("Data"))?backingField:record->Declaration->ArrayCountField));type=TypeInfo::FromName(member.Equals(Text("Data"))?"MemoryAddress":"ulong");at=end;continue;
                 }
                 if(type.IsWildcard() && member.Equals(Text("IsValid"))){result.Append(".IsValid()");type=TypeInfo::FromName("bool");at=end;continue;}
+                if(type.Type==K::Graph&&!type.IsArray()&&!type.Format)
+                {
+                    const auto* record=Container(type.Name);bool found=false;
+                    if(record)for(const auto& field:record->Fields)if(field.Name.Equals(member)){next=Resolve(field.Type);found=true;break;}
+                    if(!found)return false;result=GraphData(result);result.Append("->");result.Append(Name(member));type=next;at=end;continue;
+                }
                 if(!MemoryLayout::Member(type,member,&Symbols,Current->Declaration,next,offset))return false;
                 result.Append(".");result.Append(type.Format && type.Format->Nodes[type.Format->Root].Form==TypeFormat::Kind::Array?member:Name(member));type=next;at=end;
             }
@@ -464,6 +515,8 @@ struct CppGenerator::Backend
             Text expression=field.IsGlobal?Name(field.Name):ReceiverFields();if(!field.IsGlobal)expression.Append(Name(field.Name));
             if(compositeMember(root,field.Type,expression,member))return member;
         }
+        for(const auto& container:Module.Containers)if(container.Kind==IContainer::ContainerKind::Library)for(const auto& field:container.Fields)
+        {Text root=container.Name;root.Append(".");root.Append(field.Declaration?field.Declaration->Name:field.Name);if(p.ParamiterText.Equals(root))return Name(field.Name);if(compositeMember(root,Resolve(field.Type),Name(field.Name),member))return member;}
         for(const auto& slot:Current->Slots)if(compositeMember(slot.Name,slot.Type,slotExpression(slot),member))return member;
         // Member access retains the declared receiver, including parameters whose
         // bound storage symbol is a lowered slot rather than the source name.
@@ -511,7 +564,7 @@ struct CppGenerator::Backend
             if(native->Source.File && *native->Source.File)
             {Text include("#include \"");for(const char* c=native->Source.File;*c;++c){const char v=*c=='\\' ? '/' : *c;include.Append(&v,1);}include.Append("\"\n");bool known=false;for(const auto& h:Headers)if(h.Equals(include))known=true;if(!known)Headers.Add(include);}
         }
-        Text args,methodReceiver,methodName;size_t outIndex=None;bool comma=false;size_t firstArgument=1;
+        Text args,methodReceiver,methodName,afterCall;size_t outIndex=None;bool comma=false;size_t firstArgument=1;
         bool graphNativeReceiver=false;
         const bool nativeMethod=native && native->Kind==VE_Reflect::FunctionKind::Method && !(native->Flags&VE_Reflect::Static);
         if(nativeMethod)
@@ -524,7 +577,8 @@ struct CppGenerator::Backend
             const auto* receiverPin=decl->GetPin(0);
             if(graphNativeReceiver)
             {
-                if(!NativeBase(nativeBinding->Owner,native->Owner))return Fail("Native member receiver does not inherit the reflected C++ owner.");
+                const Text receiverOwner=op.Paramiters[1].ParamiterText.Equals(Text("this"))?Current->Owner:Resolve(StorageType(op.Paramiters[1])).Name;
+                if(!NativeBase(receiverOwner,native->Owner)){Text detail("Native member receiver ");detail.Append(receiverOwner);detail.Append(" does not inherit ");detail.Append(native->Owner);if(const auto* r=Container(receiverOwner)){detail.Append("; bases:");for(const auto& b:r->Bases){detail.Append(" ");detail.Append(b.Name);const auto* parent=Container(b.Name);if(parent){detail.Append(" native=");detail.Append(NativeName(parent->Declaration));for(const auto& a:parent->Declaration->NativeBases){detail.Append("/");detail.Append(a);}}}}return Fail(detail.CStr());}
                 methodReceiver=Text("static_cast<");if(native->Flags&VE_Reflect::ConstMethod)methodReceiver.Append("const ");methodReceiver.Append("::");methodReceiver.Append(native->Owner);methodReceiver.Append("*>(vs_graph_get(");methodReceiver.Append(op.Paramiters[1].ParamiterText.Equals(Text("this"))?ReceiverObject():Operand(op.Paramiters[1],state));methodReceiver.Append("))");
             }
             else if(receiverPin && receiverPin->DeclaredType.NativeSymbol)
@@ -556,26 +610,58 @@ struct CppGenerator::Backend
             if(Exec(pin->DeclaredType) && !output)continue;
             if(native && output && i-firstArgument>=native->Parameters.Count){outIndex=i;continue;}
             if(comma)args.Append(", ");comma=true;
-            args.Append(Operand(op.Paramiters[i],state,output,Normalize(Resolve(pin->DeclaredType).Type)).CStr());
+            size_t booleanRegister=0;
+            if(native && Resolve(pin->DeclaredType).Type==K::Enum && Register(op.Paramiters[i].ParamiterText,booleanRegister))
+            {
+                const auto type=Type(pin->DeclaredType);const auto value=Cast(type.CStr(),Operand(op.Paramiters[i],state));
+                if(pin->IsReference)
+                {
+                    Text temporary("vs_enum_call_");temporary.Append(Number(PC));temporary.Append("_");temporary.Append(Number(i));
+                    body.Append("    ");body.Append(type);body.Append(" ");body.Append(temporary);body.Append(" = ");body.Append(value);body.Append(";\n");args.Append(temporary);
+                    if(!pin->IsConst){afterCall.Append("    ");afterCall.Append(Reg(booleanRegister,RegisterKind(Resolve(pin->DeclaredType))));afterCall.Append(" = ");afterCall.Append(Cast(ScalarName(RegisterKind(Resolve(pin->DeclaredType))),temporary));afterCall.Append(";\n");}
+                }
+                else args.Append(value);
+            }
+            else if(Resolve(pin->DeclaredType).Type==K::Boolean&&(output||(pin->IsReference&&!pin->IsConst))&&Register(op.Paramiters[i].ParamiterText,booleanRegister))
+            {
+                Text temporary("vs_bool_call_");temporary.Append(Number(PC));temporary.Append("_");temporary.Append(Number(i));
+                body.Append("    bool ");body.Append(temporary);body.Append(" = ");
+                body.Append(output?Text("false"):Operand(op.Paramiters[i],state));body.Append(";\n");
+                args.Append(temporary);
+                afterCall.Append("    ");afterCall.Append(Reg(booleanRegister,K::SignedInt));afterCall.Append(" = ");afterCall.Append(temporary);afterCall.Append(" ? 1 : 0;\n");
+            }
+            else if(!native && pin->DeclaredType.Format && pin->DeclaredType.IsArray() && StorageType(op.Paramiters[i]).IsArray() && !StorageType(op.Paramiters[i]).Format)
+            {
+                if(output || !pin->IsConst)return Fail("Inline array descriptor arguments must be readonly.");
+                args.Append("VoidScriptRuntime::BorrowedFormatArray<");args.Append(Type(pin->DeclaredType));args.Append(">(");args.Append(Operand(op.Paramiters[i],state));args.Append(")");
+            }
+            else args.Append(Operand(op.Paramiters[i],state,output,Normalize(RegisterKind(Resolve(pin->DeclaredType)))).CStr());
         }
         body.Append("    ");
-        bool construct=false;
+        if(native&&(native->Flags&VE_Reflect::DelegateBinding))
+        {
+            const Text name(native->Name);if(!nativeMethod||name.Length()<=4||!name.Substring(0,4).Equals(Text("Bind")))return Fail("Invalid reflected delegate binding.");
+            NeedsCallbacks=true;body.Append(methodReceiver);body.Append("->");body.Append(name.Substring(4));body.Append(".Bind([callback=VE_Reflect::Callback(");body.Append(args);body.Append(")](auto... values){void* arguments[]={nullptr,static_cast<void*>(&values)...};callback.Invoke(arguments+1,sizeof...(values));});\n");return !Error.Length();
+        }        bool construct=false,enumResult=false;
         if(native && outIndex!=None)
         {
-            for(const auto& slot:Current->Slots)if(slot.Type.NativeSymbol && slot.Name.Equals(op.Paramiters[outIndex].ParamiterText))
+            for(const auto& slot:Current->Slots)if(slot.Type.NativeSymbol && slot.Type.Type!=K::Enum && slot.Name.Equals(op.Paramiters[outIndex].ParamiterText))
             {body.Append(Name(slot.Name).CStr());body.Append(".Construct(");construct=true;break;}
-            if(!construct){const auto* pin=decl->GetPin(outIndex-(graphNativeReceiver?2:1));body.Append(Operand(op.Paramiters[outIndex],state,true,Normalize(Resolve(pin->DeclaredType).Type)).CStr());body.Append(" = ");}
+            if(!construct){const auto* pin=decl->GetPin(outIndex-(graphNativeReceiver?2:1));body.Append(Operand(op.Paramiters[outIndex],state,true,Normalize(RegisterKind(Resolve(pin->DeclaredType)))).CStr());body.Append(" = ");}
         }
+        size_t enumRegister;
+        if(native && outIndex!=None && !construct && native->Result.Layers.Count && native->Result.Layers[0].Type==VE_Reflect::Kind::Enum && Register(op.Paramiters[outIndex].ParamiterText,enumRegister))
+        {enumResult=true;body.Append("static_cast<");body.Append(ScalarName(RegisterKind(Resolve(decl->GetPin(outIndex-(graphNativeReceiver?2:1))->DeclaredType))));body.Append(">(");}
         if(nativeMethod){body.Append(methodReceiver);body.Append(!graphNativeReceiver && decl->GetPin(0) && decl->GetPin(0)->DeclaredType.NativeSymbol ? "." : "->");body.Append(native->Name);}
         else if(native){body.Append("::");body.Append(native->Kind==VE_Reflect::FunctionKind::Constructor ? native->Owner : native->QualifiedName);}
-        else if(methodReceiver.Length()){body.Append(methodReceiver);body.Append(methodReceiver.Equals(Text("this"))?"->":".");body.Append(methodName.IsEmpty()?MemberNames[target]:methodName);}
+        else if(methodReceiver.Length()){if(!methodReceiver.Equals(Text("this")))body.Append("(");body.Append(methodReceiver);if(!methodReceiver.Equals(Text("this")))body.Append(")");body.Append(methodReceiver.Equals(Text("this"))?"->":".");body.Append(methodName.IsEmpty()?MemberNames[target]:methodName);}
         else body.Append(Names[target]);
-        body.Append("(");body.Append(args.CStr());body.Append(")");if(construct)body.Append(")");body.Append(";\n");return !Error.Length();
+        body.Append("(");body.Append(args.CStr());body.Append(")");if(construct||enumResult)body.Append(")");body.Append(";\n");body.Append(afterCall);return !Error.Length();
     }
 #include "CppStructuredFlow.inc"
     bool Body(Text& output)
     {
-        if(Current->Callbacks.Count())return Fail("Native delegate callbacks require interpreter execution for this module.");
+
         if(Current->IsAsync)return Fail("Async C++ requires host task dispatch; it cannot be emitted as synchronous code.");
         if(Current->Target.Equals(Text("gpu")))return Fail("GPU-only node cannot be emitted as a CPU C++ function.");
         AssemblyLabelIndex labels(*Current);LabelNames=&labels;
@@ -592,6 +678,7 @@ struct CppGenerator::Backend
             {PC=Current->Code.Count()-1;return Fail("Reachable body falls off the end without ret/jump/trap (VASM MissingReturn).");}
         }
         if(NativeEntryPC)usedLabels[NativeEntryPC]=1;
+        if(Current->Declaration&&!Current->Declaration->LiteralBaseField.IsEmpty())output.Append(LiteralBaseInitialization(*Current));
         Text body;
         if(GraphConstructor(*Current)&&!EmitInstanceBody){body.Append("    VoidScriptRuntime::GraphObjectStorage::Make(self);\n");}
         VEUtils::Array<size_t> instructionOffsets;instructionOffsets.Resize(Current->Code.Count()+1);
@@ -654,7 +741,15 @@ struct CppGenerator::Backend
                 }
                 else
                 {
-                if(op.Paramiters.Count()>2 && input!=Single(ValueType(op.Paramiters[2],state)))return Fail("Arithmetic operands have different types; insert an explicit Cast node.");
+                if(op.Paramiters.Count()>2)
+                {
+                    const K right=Single(ValueType(op.Paramiters[2],state));
+                    // The interpreter reads bool storage/registers as a 0/1 i32.
+                    // Preserve that rule for comparisons and logical bit operations.
+                    const bool logical=(op.Kind>=I::Equal&&op.Kind<=I::LessThanEqual)||op.Kind==I::And||op.Kind==I::Or||op.Kind==I::XOr;
+                    const bool boolInt=logical&&((input==K::Boolean&&right==K::SignedInt)||(input==K::SignedInt&&right==K::Boolean));
+                    if(input!=right&&!boolInt)return Fail("Arithmetic operands have different types; insert an explicit Cast node.");
+                }
                 if(input==K::MemoryAddress && op.Kind!=I::Equal && op.Kind!=I::NotEqual) return Fail("MemoryAddress supports copying and equality, not numeric arithmetic.");
                 switch(op.Kind)
                 {
@@ -686,7 +781,7 @@ struct CppGenerator::Backend
             }
             const auto destination=Operand(op.Paramiters[dest],after,true,result);
             body.Append("    ");body.Append(destination.CStr());body.Append(" = ");
-            if(const char* type=ScalarName(result))body.Append(Cast(type,expression).CStr());else body.Append(expression.CStr());body.Append(";\n");
+            if(StorageType(op.Paramiters[dest]).Type==K::Enum)body.Append(Cast(Type(StorageType(op.Paramiters[dest])).CStr(),expression));else if(const char* type=ScalarName(result))body.Append(Cast(type,expression).CStr());else body.Append(expression.CStr());body.Append(";\n");
             if(Error.Length())return false;
         }
         instructionOffsets[Current->Code.Count()]=body.Length();
@@ -702,20 +797,22 @@ struct CppGenerator::Backend
         }
         for(size_t r=0;r<100;++r)for(size_t t=1;t<32;++t)if(Used[r][t])
         {output.Append("    ");output.Append(ScalarName(static_cast<K>(t)));output.Append(" ");output.Append(Reg(r,static_cast<K>(t)).CStr());output.Append(";\n");}
-        for(const auto& slot:Current->Slots)if(!slot.IsInput && !slot.IsOutput && !slot.Type.NativeSymbol && (slot.IsAddressTaken || slot.Type.Type==K::Struct))
+        for(const auto& slot:Current->Slots)if(!slot.IsInput && !slot.IsOutput && (!slot.Type.NativeSymbol || slot.Type.Type==K::Enum) && (slot.IsAddressTaken || slot.Type.Type==K::Struct || slot.Type.Type==K::Enum || slot.Type.Type==K::Graph || slot.Type.Type==K::Interface))
         {output.Append("    ");output.Append(Type(slot.Type).CStr());output.Append(" ");output.Append(Name(slot.Name).CStr());
             if(slot.Declaration && slot.Declaration->Construct){AssemblyProgram::Field local;local.Owner=Current->Owner;local.Owner.Append(Current->Name);local.Name=slot.Name;local.Type=slot.Type;local.Declaration=slot.Declaration;output.Append(Initializer(local));}
+            else if(slot.Declaration&&slot.Declaration->HasDefault&&slot.Declaration->Default&&(slot.Declaration->Default->IsArray||slot.Declaration->Default->IsGroup)){output.Append("=");output.Append(FormatInitializer(slot.Type,slot.Declaration->Default.Get()));}
             else {output.Append("=vs_default_value<");output.Append(Type(slot.Type));output.Append(">(0)");}output.Append(";\n");}
         // Native record temporaries stay real typed storage, never a boxed register.
-        for(const auto& slot:Current->Slots)if(!slot.IsInput && !slot.IsOutput && slot.Type.NativeSymbol)
+        for(const auto& slot:Current->Slots)if(!slot.IsInput && !slot.IsOutput && slot.Type.NativeSymbol && slot.Type.Type!=K::Enum)
         {
             output.Append("    ");if(slot.Type.NativeSymbol)output.Append("vs_native_slot<");output.Append(Type(slot.Type));if(slot.Type.NativeSymbol)output.Append(">");output.Append(" ");output.Append(Name(slot.Name));if(!slot.Type.NativeSymbol)output.Append("{}");output.Append(";\n");
         }
         if(Current->ReceiverType.Length()&&!EmitInstanceBody && !strstr(body.CStr(),"self"))output.Append("    (void)self;\n");
         output.Append(body.CStr());return !Error.Length();
     }
-    Text FormatInitializer(const TypeInfo& type,const VariableDeclaration::Value* value,bool typedArray=false)
+    Text FormatInitializer(const TypeInfo& input,const VariableDeclaration::Value* value,bool typedArray=false)
     {
+        const auto type=Resolve(input);
         VariableDeclaration::Value textInitializer;Text textError;if(!CompositeInitializer::NormalizeText(type,value,textInitializer,value,textError)){Fail(textError.CStr());return {};}
         if(!type.Format && type.IsArray())
         {
@@ -728,19 +825,20 @@ struct CppGenerator::Backend
             const auto& tree=*type.Format;const auto& node=tree.Nodes[tree.Root];Text result=Type(type);
             if(node.Form==TypeFormat::Kind::Array)
             {
-                if(!value->IsArray){Fail("Composite arrays require [...] initializers.");return {};}
+                if(!value->IsArray&&!(value->IsGroup&&CompositeInitializer::SingleFieldArray(tree,tree.Root))){Fail("Composite arrays require [...] initializers.");return {};}
                 CompositeInitializer::Values elements;Text error;if(!CompositeInitializer::Expand(tree,tree.Root,*value,elements,error)){Fail(error.CStr());return {};}
                 size_t count=0;if(!tree.FixedCount(tree.Root,count) || (count&&elements.Count()>count)){Fail("Invalid composite array initializer extent.");return {};}
                 if(!elements.Count()){result.Append("{}");return result;}
                 result.Append("::Values(");for(size_t n=0;n<elements.Count();++n){if(n)result.Append(",");result.Append(FormatInitializer(tree.SubType(node.Element),elements[n],true));}result.Append(")");return result;
             }
-            if(!value->IsGroup || value->Elements.Count()>node.Members.Count()){Fail("Composite groups require {...} initializers in member order.");return {};}
-            result.Append("{");for(size_t n=0;n<node.Members.Count();++n){if(n)result.Append(",");result.Append(FormatInitializer(tree.SubType(node.Members[n].Type),n<value->Elements.Count()?value->Elements[n].Get():nullptr));}result.Append("}");return result;
+            if((!value->IsGroup&&node.Members.Count()!=1) || (value->IsGroup&&value->Elements.Count()>node.Members.Count())){Fail("Composite groups require {...} initializers in member order.");return {};}
+            result.Append("{");for(size_t n=0;n<node.Members.Count();++n){if(n)result.Append(",");result.Append(FormatInitializer(tree.SubType(node.Members[n].Type),CompositeInitializer::MemberValue(node,value,n)));}result.Append("}");return result;
         }
         if(type.Type==K::Struct)
         {
             const auto* record=Container(type.Name);if(!record || !value->IsGroup || value->Elements.Count()>record->Fields.Count()){Fail("Invalid nominal struct initializer.");return {};}
-            Text result=Type(type);result.Append("{");for(size_t n=0;n<record->Fields.Count();++n)
+            const size_t count=record->Fields.Count();if(UnionRecord(*record)){Fail("Union-containing values use default construction followed by explicit field writes.");return {};}
+            Text result=Type(type);result.Append("{");for(size_t n=0;n<count;++n)
             {if(n)result.Append(",");const auto& field=record->Fields[n];const auto* initial=n<value->Elements.Count()?value->Elements[n].Get():field.Declaration&&field.Declaration->HasDefault?field.Declaration->Default.Get():nullptr;result.Append(FormatInitializer(field.Type,initial));}result.Append("}");return result;
         }
         P literal;for(const auto& token:value->Tokens)if(!token.IsTrivia())literal.ParamiterText.Append(token.text);
@@ -756,9 +854,11 @@ struct CppGenerator::Backend
 #include "CppGraphLifecycle.inc"
     static Text PayloadName(const NodeLowerer::Data& d)
     {for(const auto& field:d.Fields)if(field.Name.Equals(Text("Data")))return Text("__Payload");return Text("Data");}
+    static bool UnionRecord(const NodeLowerer::Data& d){const auto* structure=dynamic_cast<const StructDeclaration*>(d.Declaration);return structure&&structure->IsUnion;}
     bool RecordDefinition(const NodeLowerer::Data& d)
     {
         TypeInfo builtin;if(TypeInfo::TryBuiltin(d.Name.CStr(),builtin))return true;
+        if(d.Declaration&&d.Declaration->IsSyntheticFormat){Type(d.Declaration->CompilerValueType);DefinedRecords.Add(d.Name);return Error.IsEmpty();}
         for(const auto& record:DefinedRecords)if(record.Equals(d.Name))return true;
         for(const auto& record:ActiveRecords)if(record.Equals(d.Name))return Fail("Recursive by-value native record layout.");
         ActiveRecords.Add(d.Name);const bool primary=GenericArray(d);const auto baseName=TemplateBase(d);
@@ -773,6 +873,16 @@ struct CppGenerator::Backend
             if(!d.Declaration->RuntimeTemplateFallback)for(const auto& candidate:Module.Containers)if(candidate.Declaration&&candidate.Declaration->RuntimeTemplateFallback&&TemplateBase(candidate).Equals(baseName))
             {if(!RecordDefinition(candidate))return false;DefinedRecords.Add(d.Name);ActiveRecords.RemoveAt(ActiveRecords.Count()-1);return true;}
         }
+        // Inline member bodies require complete types for their local storage,
+        // even when those types are not persistent fields of the graph.
+        for(size_t n=0;n<Programs.Count();++n)if(Keep[n]&&Programs[n].Owner.Equals(d.Name))
+            for(const auto& slot:Programs[n].Slots)
+            {
+                const auto type=FunctionLookup(Symbols,Programs[n].Declaration).ResolveType(slot.Type);
+                const auto* dependency=Container(type.Name);
+                if(dependency&&dependency!=&d&&NativeName(dependency->Declaration).IsEmpty()&&(dependency->Kind==IContainer::ContainerKind::Graph||dependency->Kind==IContainer::ContainerKind::Struct))
+                    if(!RecordDefinition(*dependency))return false;
+            }
         Text definition;
         if(Closed(d))definition.Append(primary?TemplateHeader(d):Text("template<>\n"));
         definition.Append(d.IsExported?"struct VS_EXPORT ":"struct ");definition.Append(primary?baseName:RecordName(d.Name));
@@ -791,6 +901,11 @@ struct CppGenerator::Backend
             }
         }
         definition.Append(d.Kind==IContainer::ContainerKind::Graph?"\n    {\n":"\n{\n");
+        if(d.Kind==IContainer::ContainerKind::Graph&&!Options.NativeLifetimePolicy.IsEmpty()&&!DirectNativeBase(d).IsEmpty())
+        {
+            definition.Append("        template<class T>using __ve_native_lifetime=");definition.Append(Options.NativeLifetimePolicy);definition.Append("<T>;\n");
+            Text header("#include \"");header.Append(Options.NativeLifetimeHeader);header.Append("\"\n");bool known=false;for(const auto& h:Headers)if(h.Equals(header))known=true;if(!known)Headers.Add(header);
+        }
         if(d.Kind==IContainer::ContainerKind::Graph)
         {
             size_t nativeBases=0;Text native;
@@ -803,11 +918,15 @@ struct CppGenerator::Backend
             for(size_t n=0;n<Programs.Count();++n)if(Programs[n].Owner.Equals(d.Name)&&NativeConstructor(Programs[n])&&nativeBases!=1)return Fail("NativeCppConstructor requires exactly one direct native class base.");
         }
         if(d.Kind==IContainer::ContainerKind::Graph){definition.Append("        ~");definition.Append(PayloadName(d));definition.Append(primary?"()=default;\n":"();\n");}
+        size_t activeUnion=0;
         for(const auto& field:d.Fields)
         {
+            const size_t group=field.Declaration?field.Declaration->UnionGroup:0;
+            if(group!=activeUnion){if(activeUnion)definition.Append("    };\n");if(group)definition.Append("    union\n    {\n");activeUnion=group;}
             const auto resolved=Resolve(field.Type);if(resolved.Type==K::Graph&&!resolved.IsArray()&&!resolved.Format){const auto* dependency=Container(resolved.Name);if(dependency&&!NativeName(dependency->Declaration).Length()&&!RecordDefinition(*dependency))return false;}
-            definition.Append(d.Kind==IContainer::ContainerKind::Graph?"        ":"    ");definition.Append(QualifiedType(field.Type,field.IsReadOnly));definition.Append(" ");definition.Append(Name(field.Name));definition.Append(Initializer(field));definition.Append(";\n");
+            definition.Append(d.Kind==IContainer::ContainerKind::Graph||group?"        ":"    ");definition.Append(QualifiedType(field.Type,field.IsReadOnly&&!LiteralBaseStorage(d,field)));definition.Append(" ");definition.Append(Name(field.Name));if(!group)definition.Append(Initializer(field));definition.Append(";\n");
         }
+        if(activeUnion)definition.Append("    };\n");
         if(d.Kind==IContainer::ContainerKind::Graph)
         {
             definition.Append("    };\n");if(!PayloadName(d).Equals(Text("Data")))definition.Append("    using Data=__Payload;\n");
@@ -817,6 +936,14 @@ struct CppGenerator::Backend
             definition.Append("    static ");definition.Append(baseName);definition.Append(" __ve_null(){return ");definition.Append(baseName);definition.Append("(vs_null_graph); }\n");
             if(!GraphDestroy(d.Name).Equals(Text("nullptr")))
             {definition.Append("    static void __ve_release(VE_RuntimeObject<VE_Graph<Data>> object)\n    {\n        ");definition.Append(baseName);definition.Append(" view(vs_null_graph);view.__Object=object;view.Destroy();\n    }\n");}
+        }
+        if(UnionRecord(d))
+        {
+            definition.Append("    ");definition.Append(primary?baseName:RecordName(d.Name));definition.Append("()");
+            size_t previousGroup=0;bool first=true;
+            for(const auto& field:d.Fields)if(field.Declaration&&field.Declaration->UnionGroup&&field.Declaration->UnionGroup!=previousGroup)
+            {previousGroup=field.Declaration->UnionGroup;definition.Append(first?" : ":", ");first=false;definition.Append(Name(field.Name));definition.Append("{}");}
+            definition.Append(" {}\n");
         }
         const auto* previous=PrimaryRecord;PrimaryRecord=primary?&d:nullptr;
         if(d.Kind==IContainer::ContainerKind::Graph)definition.Append(GraphCppLifecycle(d));else definition.Append("    static const VE_TypeInfo& GetTypeInfo();\n");
@@ -850,7 +977,7 @@ struct CppGenerator::Backend
         }
         if(!field.Type.Format&&!field.Type.IsArray()&&Resolve(field.Type).Type==K::Graph&&(!field.Declaration||!field.Declaration->HasDefault))
         {return Text("{vs_null_graph}");}
-        if(field.Type.Format){Text value(" = ");value.Append(FormatInitializer(Resolve(field.Type),field.Declaration&&field.Declaration->HasDefault?field.Declaration->Default.Get():nullptr));return value;}
+        if(field.Type.Format||Resolve(field.Type).Type==K::Struct){Text value(" = ");value.Append(FormatInitializer(Resolve(field.Type),field.Declaration&&field.Declaration->HasDefault?field.Declaration->Default.Get():nullptr));return value;}
         if(!field.Declaration || !field.Declaration->HasDefault || !field.Declaration->Default)return Text("{}");
         if(field.Type.IsArray())
         {
@@ -910,6 +1037,17 @@ struct CppGenerator::Backend
                         {if(parameter.IsOutput||Exec(parameter.Type))return Fail("NativeCppConstructor accepts only data input parameters.");method.Append(",");if(nativeCopy){method.Append("static_cast<const ::");method.Append(nativeBase);method.Append("&>(*vs_graph_get(");method.Append(ParameterName(parameter));method.Append("))");}else method.Append(ParameterName(parameter));}
                         method.Append(");\n");
                     }
+                    if(record&&record->Declaration&&record->Declaration->CompilerLiteralExtension.IsArray()&&Current->Parameters.Count()&&Current->Parameters[0].Type.IsArray())
+                    {
+                        bool base=false;for(const auto& field:record->Fields)if(field.Name.Equals(Text("base")))base=true;
+                        if(base)
+                        {
+                            const auto& input=Current->Parameters[0];Text data=ParameterName(input),count;
+                            if(input.Type.Format){count=data;count.Append(".Count");data.Append(".Data");}
+                            else {MemoryRange range;Text shape=input.Type.Name;shape.Append(input.Type.ArrayShape);if(!MemoryRange::Parse(shape,range))return Fail("Invalid literal base buffer shape.");count=Number(size_t(range.End.Value));}
+                            method.Append("        if(!vs_graph_get(*this)->base.Initialize(");method.Append(count);method.Append(",");method.Append(data);method.Append(",");method.Append(count);method.Append("))abort();\n");
+                        }
+                    }
                     method.Append("        this->");method.Append(user);method.Append("(");
                     for(size_t p=0;p<Current->Parameters.Count();++p){if(p)method.Append(",");method.Append(ParameterName(Current->Parameters[p]));}method.Append(");\n");
                 }
@@ -931,8 +1069,9 @@ struct CppGenerator::Backend
         VS_CPP_PHASE("bodies");
         Current=nullptr;Text data,forwards;
         VEUtils::Array<Text> forwardTemplates;
-        for(const auto& d:Module.Containers)if(d.Kind==IContainer::ContainerKind::Graph || d.Kind==IContainer::ContainerKind::Struct)
+        for(const auto& d:Module.Containers)if(d.Kind==IContainer::ContainerKind::Graph || d.Kind==IContainer::ContainerKind::Struct || d.Kind==IContainer::ContainerKind::Interface)
         {
+            if(d.Declaration&&d.Declaration->IsSyntheticFormat&&d.Declaration->CompilerValueType.Format&&d.Declaration->CompilerValueType.Format->Nodes[d.Declaration->CompilerValueType.Format->Root].Form==TypeFormat::Kind::Array)continue;
             if(NativeName(d.Declaration).Length())continue;TypeInfo builtin;if(TypeInfo::TryBuiltin(d.Name.CStr(),builtin))continue;
             if(Closed(d)){bool known=false;const auto name=TemplateBase(d);for(const auto& existing:forwardTemplates)if(existing.Equals(name))known=true;if(known)continue;forwardTemplates.Add(name);forwards.Append(TemplateHeader(d,true));forwards.Append("struct ");forwards.Append(name);forwards.Append(";\n");}
             else{forwards.Append(d.IsExported?"struct VS_EXPORT ":"struct ");forwards.Append(Name(d.Name));forwards.Append(";\n");}
@@ -940,21 +1079,33 @@ struct CppGenerator::Backend
         for(const auto& d:Module.Containers)
         {
             if(d.Kind==IContainer::ContainerKind::Library)
-            {for(const auto& f:d.Fields){if(d.IsExported && f.IsReadOnly)data.Append("extern ");if(d.IsExported)data.Append("VS_EXPORT ");data.Append(QualifiedType(f.Type,f.IsReadOnly).CStr());data.Append(" ");data.Append(Name(f.Name).CStr());data.Append(Initializer(f).CStr());data.Append(";\n");}continue;}
+            {for(const auto& f:d.Fields)
+                {
+                    const bool deferred=Options.EmitNativeModule&&f.Declaration&&f.Declaration->Construct;
+                    if(deferred)
+                    {
+                        const auto initializer=Initializer(f);Text storage=Name(f.Name);if(f.IsReadOnly)storage.Append("__storage");
+                        data.Append(QualifiedType(f.Type,false));data.Append(" ");data.Append(storage);data.Append("{vs_null_graph};\n");
+                        if(f.IsReadOnly){data.Append("const ");data.Append(Type(f.Type));data.Append("& ");data.Append(Name(f.Name));data.Append("=");data.Append(storage);data.Append(";\n");}
+                        NativeGlobalInitializers.Append(storage);NativeGlobalInitializers.Append(initializer);NativeGlobalInitializers.Append(";\n");
+                    }
+                    else{if(d.IsExported&&f.IsReadOnly)data.Append("extern ");if(d.IsExported)data.Append("VS_EXPORT ");data.Append(QualifiedType(f.Type,f.IsReadOnly&&!LiteralBaseStorage(d,f)));data.Append(" ");data.Append(Name(f.Name));data.Append(Initializer(f));data.Append(";\n");}
+                }continue;}
             if(d.Kind!=IContainer::ContainerKind::Graph && d.Kind!=IContainer::ContainerKind::Struct)continue;
             if(NativeName(d.Declaration).Length())continue;
             TypeInfo builtin;if(TypeInfo::TryBuiltin(d.Name.CStr(),builtin))continue;
             // Full mode drops records whose functions and storage are unreachable.
             bool needed=d.Kind==IContainer::ContainerKind::Struct || !Options.FullyOptimize || (LibraryMode() && !HasExports()) || d.IsExported || (d.Declaration&&d.Declaration->RuntimeTemplateFallback);for(size_t i=0;i<Keep.Count();++i)if(Keep[i] && Programs[i].Owner.Equals(d.Name))needed=true;
+            if(!needed)for(const auto& owner:Module.Containers)for(const auto& field:owner.Fields)if(Resolve(field.Type).Name.Equals(d.Name))needed=true;
             if(!needed)continue;
             if(!RecordDefinition(d))return false;
         }
         for(const auto& d:Module.Containers)if(d.Kind==IContainer::ContainerKind::Interface && NativeName(d.Declaration).IsEmpty())
-        {FormatDefinitions.Append("struct ");FormatDefinitions.Append(Name(d.Name));FormatDefinitions.Append(" { static const VE_TypeInfo& GetTypeInfo(); static const VE_VTable& GetVTable(){return *GetTypeInfo().VTable;} ");FormatDefinitions.Append(Name(d.Name));FormatDefinitions.Append("()=delete; };\n");}
+        {if(Closed(d))FormatDefinitions.Append("template<> ");FormatDefinitions.Append("struct ");FormatDefinitions.Append(RecordName(d.Name));FormatDefinitions.Append(" { static const VE_TypeInfo& GetTypeInfo(); static const VE_VTable& GetVTable(){return *GetTypeInfo().VTable;} ");FormatDefinitions.Append(Closed(d)?TemplateBase(d):Name(d.Name));FormatDefinitions.Append("()=delete; };\n");}
         Text globalDeclarations;
 
         for(const auto& key:DefinedFormats){forwards.Append("struct ");forwards.Append(Name(TypeFormat::SyntheticName(key)));forwards.Append(";\n");}
-        for(const auto& record:Module.Containers)if(record.Kind==IContainer::ContainerKind::Library)for(const auto& field:record.Fields){globalDeclarations.Append("extern ");if(record.IsExported)globalDeclarations.Append("VS_EXPORT ");globalDeclarations.Append(QualifiedType(field.Type,field.IsReadOnly));globalDeclarations.Append(" ");globalDeclarations.Append(Name(field.Name));globalDeclarations.Append(";\n");}
+        for(const auto& record:Module.Containers)if(record.Kind==IContainer::ContainerKind::Library)for(const auto& field:record.Fields){globalDeclarations.Append("extern ");if(record.IsExported)globalDeclarations.Append("VS_EXPORT ");globalDeclarations.Append(QualifiedType(field.Type,field.IsReadOnly));if(Options.EmitNativeModule&&field.IsReadOnly&&field.Declaration&&field.Declaration->Construct)globalDeclarations.Append("&");globalDeclarations.Append(" ");globalDeclarations.Append(Name(field.Name));globalDeclarations.Append(";\n");}
         if(Error.Length())return false;
         VS_CPP_PHASE("layouts");
         Text reflection;if(!EmitReflection(reflection))return false;
@@ -966,13 +1117,15 @@ struct CppGenerator::Backend
         if(NeedsWildcard)output.Append("#include \"Core/Runtime/WildcardValue.h\"\n");
         if(Options.EmitNativeModule)output.Append("#include \"Core/Runtime/NativeModule.h\"\n");
         if(NeedsMemory)output.Append("#include \"Core/Runtime/MemoryHeap.h\"\n");
-        if(NeedsValueTemplates)output.Append("#include \"Core/Runtime/ValueEquality.h\"\n");
+        if(NeedsValueTemplates||NeedsFormats)output.Append("#include \"Core/Runtime/ValueEquality.h\"\n");
         if(NeedsGraphReferences)output.Append("#include \"Core/Runtime/GraphObjectStorage.h\"\n");
+        if(NeedsCallbacks)output.Append("#include \"Core/Runtime/CompiledCallbacks.h\"\n");
         for(const auto& h:Headers)output.Append(h.CStr());
         output.Append("#ifndef VS_DEBUGBREAK\n#if defined(_MSC_VER)\n#define VS_DEBUGBREAK() __debugbreak()\n#else\n#define VS_DEBUGBREAK() __builtin_trap()\n#endif\n#endif\n\nnamespace VoidScriptGenerated\n{\ntemplate<class To, class From> inline To vs_bitcast(const From& value)\n{ static_assert(sizeof(To)==sizeof(From), \"recast requires equal sizes\"); To result; memcpy(&result,&value,sizeof(result)); return result; }\n\n");
         output.Append("template<class T> inline T vs_min(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? a : b) : a<b ? a : b; }\ntemplate<class T> inline T vs_max(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? b : a) : a>b ? a : b; }\ntemplate<class T> struct vs_native_slot\n{\n    union Storage { T Value; Storage() {} ~Storage() {} } Data;\n    bool Live=false;\n    ~vs_native_slot() { if(Live) Data.Value.~T(); }\n    template<class... A> T& Construct(A&&... args) { if(Live) Data.Value.~T(); new(&Data.Value) T(static_cast<A&&>(args)...); Live=true; return Data.Value; }\n    T& Get() { return Data.Value; }\n};\n\n");
         if(NeedsGraphReferences)output.Append("struct vs_null_graph_t {};\nconstexpr vs_null_graph_t vs_null_graph{};\nstatic VoidScriptRuntime::GraphObjectStorage vs_graph_storage;\ntemplate<class T> const VE_TypeInfo& vs_graph_type();\ntemplate<class T> auto vs_graph_get(const T& object)->typename T::Data*{return VoidScriptRuntime::GraphObjectStorage::Get(object.__Object);}\ntemplate<class T> T vs_graph_retain(const T& source){T object(vs_null_graph);object.__Object=VoidScriptRuntime::GraphObjectStorage::Retain(source.__Object);return object;}\n");
-        output.Append("template<class T> auto vs_default_value(int)->decltype(T::__ve_null()){return T::__ve_null();}\ntemplate<class T> T vs_default_value(...){return T{};}\ntemplate<class T, size_t N> using vs_array=T[N];\nstatic inline size_t vs_checked_index(size_t index,size_t count){if(index>=count)abort();return index;}\n");
+        if(NeedsCallbacks)output.Append("static VoidScriptRuntime::CompiledCallbacks vs_callbacks;\n");
+        if(NeedsCallbacks&&NeedsGraphReferences)output.Append("template<class T> struct vs_callback_view{T Value{vs_null_graph};template<class O> explicit vs_callback_view(O object){Value.__Object=object;}~vs_callback_view(){Value.__Object.__Data.__Sharded=nullptr;}};\n");        output.Append("template<class T> auto vs_default_value(int)->decltype(T::__ve_null()){return T::__ve_null();}\ntemplate<class T> T vs_default_value(...){return T{};}\ntemplate<class T, size_t N> using vs_array=T[N];\nstatic inline size_t vs_checked_index(size_t index,size_t count){if(index>=count)abort();return index;}\n");
         if(NeedsMemory)output.Append(
             "static VoidScriptRuntime::MemoryHeap vs_shared_memory_heap;\nvoid vs_bind_memory_heap(VoidScriptRuntime::MemoryHeap* heap) { if(heap) vs_shared_memory_heap=*heap; else vs_shared_memory_heap=VoidScriptRuntime::MemoryHeap(); }\nstatic inline VoidScriptRuntime::MemoryHeap& vs_memory_heap() { return vs_shared_memory_heap; }\n"
             "static inline size_t vs_memory_bytes(uint64_t count,size_t width) { if(!width || count>SIZE_MAX/width) abort(); return static_cast<size_t>(count)*width; }\n"
@@ -993,7 +1146,7 @@ struct CppGenerator::Backend
             "    template<class Output> static void Equals(void* A,void* B,Output& value){value=VoidScriptRuntime::ValueEquals(*static_cast<const T*>(A),*static_cast<const T*>(B),0);}\n"
             "    static void SizeOf(uint64_t& value){vs_source_size<T>::SizeOf(value);}\n};\n");
         if(NeedsWildcard)output.Append("using Wildcard=VoidScriptRuntime::WildcardValue;\n");
-        output.Append(forwards);output.Append(GraphTypeDeclarations);output.Append(FactoryDeclarations);output.Append(globalDeclarations);output.Append(declarations);output.Append(FormatDefinitions);output.Append(data.CStr());
+        output.Append(forwards);output.Append(GraphTypeDeclarations);output.Append(FactoryDeclarations);output.Append(globalDeclarations);output.Append(declarations);output.Append(FormatDefinitions);
         if(NeedsValueTemplates)for(size_t n=0;n<Programs.Count();++n)
         {
             const auto& function=Programs[n];if(!Keep[n]||function.CompilerValueOperation||!function.Name.Equals(Text("Equles"))||function.ReceiverType.Length()||function.Parameters.Count()!=3)continue;
@@ -1001,7 +1154,7 @@ struct CppGenerator::Backend
             if(!A.IsReference||!B.IsReference||!A.IsReadOnly||!B.IsReadOnly||!result.IsOutput||Resolve(result.Type).Type!=K::Boolean||!Type(A.Type).Equals(Type(B.Type)))continue;
             output.Append("template<> struct vs_source_equality<");output.Append(Type(A.Type));output.Append("> {static void Equles(const ");output.Append(Type(A.Type));output.Append("& A,const ");output.Append(Type(A.Type));output.Append("& B,bool& value){");output.Append(Names[n]);output.Append("(A,B,value);}};\n");
         }
-        if(NeedsGraphReferences)output.Append("struct vs_graph_cleanup { ~vs_graph_cleanup(){vs_graph_storage.Close();} };\nstatic vs_graph_cleanup vs_cleanup;\n");output.Append(declarations.CStr());output.Append("\n");
+        if(NeedsGraphReferences){output.Append("struct vs_graph_cleanup { ~vs_graph_cleanup(){");if(NeedsCallbacks)output.Append("vs_callbacks.Close();");output.Append("vs_graph_storage.Close();} };\nstatic vs_graph_cleanup vs_cleanup;\n");}output.Append(declarations.CStr());output.Append("\n");
         if(NeedsValueTemplates)for(size_t n=0;n<Programs.Count();++n)
         {
             const auto& f=Programs[n];if(!Keep[n]||f.CompilerValueOperation||f.ReceiverType.Length())continue;
@@ -1026,7 +1179,7 @@ struct CppGenerator::Backend
 
             output.Append(" }\n");
         }
-        output.Append(FactoryDefinitions);output.Append(reflection);
+        output.Append(FactoryDefinitions);output.Append(reflection);output.Append(data);
         if(Options.EmitNativeModule&&!EmitNativeModule(output))return false;
         output.Append("}\n");
         if(Options.EmitProgramMain && !Options.EmitNativeModule && Module.ProgramEntryOwner.Length())
@@ -1042,8 +1195,9 @@ struct CppGenerator::Backend
 };
 CppGenerator::Result CppGenerator::Generate(const NodeLowerer::Module& module,const Source& symbols,const Options& options)
 {
-    FunctionLookup::CompilationScope lookupScope(symbols);
-    Backend backend(module,symbols,options);Result result;
+    const auto& resolvedSymbols=module.ExpandedSource?*module.ExpandedSource:symbols;
+    FunctionLookup::CompilationScope lookupScope(resolvedSymbols);
+    Backend backend(module,resolvedSymbols,options);Result result;
     if(!backend.Generate(result.Source)){result.Source.Clear();result.Error=backend.Error;return result;}
     for(size_t i=0;i<backend.Keep.Count();++i)if(!module.Functions[i].IsExternal){if(backend.Keep[i])++result.Functions;else ++result.Removed;}
     result.StructuredBranches=backend.StructuredBranches;result.StructuredLoops=backend.StructuredLoops;result.UnstructuredFunctions=backend.UnstructuredFunctions;

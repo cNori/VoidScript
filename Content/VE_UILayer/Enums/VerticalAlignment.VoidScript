@@ -1,0 +1,10 @@
+// UE5 enum counterpart: EVerticalAlignment. Names omit engine prefixes.
+namespace UI;
+
+enum VerticalAlignment : byte
+{
+    Fill,
+    Top,
+    Center,
+    Bottom,
+}

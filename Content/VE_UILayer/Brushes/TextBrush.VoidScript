@@ -1,0 +1,68 @@
+// Owned UTF-8 bytes with the existing ASCII bitmap-glyph backend.
+// This is a graph, so passing a brush retains graph identity; explicit Copy deep-copies text.
+namespace UI;
+graph TextBrush : UI.IBrush
+{
+    Array<char8> Text;
+    int Length = 0;
+    float Red = 1.0f;
+    float Green = 1.0f;
+    float Blue = 1.0f;
+    float Alpha = 1.0f;
+    float GlyphScale = 2.0f;
+public:
+    node Make(){Text.Make();}
+    node Make(in const char8[count]& text){Text.Make(text);UpdateLength();}
+    node Copy(in const UI.TextBrush& source)
+    {
+        Text.Copy(source.Text);int.Assign(Length,source.Length);
+        SetTint(source.Red,source.Green,source.Blue,source.Alpha);
+        float.Assign(GlyphScale,source.GlyphScale);
+    }
+    node Destroy(){Text.Destroy();}
+    node SetText(in const char8[count]& text)
+    {
+        Text.Destroy();Text.Make(text);UpdateLength();
+    }
+    node UpdateLength()
+    {
+        node size = Text.Length();int.Assign(Length,int.Cast(size.value));
+        Branch(execute,int.Greater(Length,0))
+        {
+            true:
+            {
+                node last = Text.Get(ulong.Cast(int.Sub(Length,1)));
+                Branch(execute,int.Equal(int.Cast(last.value),0)){true:{int.Assign(Length,int.Sub(Length,1));}false:{}}
+            }
+            false:{}
+        }
+    }
+    node SetTint(in float r,in float g,in float b,in float a)
+    {float.Assign(Red,r);float.Assign(Green,g);float.Assign(Blue,b);float.Assign(Alpha,a);}
+    node SetGlyphScale(in float scale){float.Assign(GlyphScale,float.Max(0.25f,scale));}
+    node GetDesiredSize(out FlaxEngine.Float2 size) pure
+    {
+        float.Assign(size.X,float.Mul(float.Cast(Length),float.Mul(6.0f,GlyphScale)));
+        float.Assign(size.Y,float.Mul(7.0f,GlyphScale));
+    }
+    node Draw(in UI.PaintContext context,in FlaxEngine.Rectangle bounds)
+    {
+        FlaxEngine.Render2D.PushClip(context.ClipBounds);
+        FlaxEngine.Render2D.PushClip(bounds);
+        node chars = ForLoop(execute,0,int.Sub(Length,1))
+        {
+            LoopBody:
+            {
+                node code = Text.Get(ulong.Cast(chars.Index));
+                VoidScript.Screen.Glyph(int.Cast(code.value),float.Add(bounds.Location.X,float.Mul(float.Cast(chars.Index),float.Mul(6.0f,GlyphScale))),bounds.Location.Y,GlyphScale,Red,Green,Blue,float.Mul(Alpha,context.Opacity));
+            }
+            Completed: {}
+        }
+        FlaxEngine.Render2D.PopClip();FlaxEngine.Render2D.PopClip();
+    }
+    // Immediate label path used by UI.TextBlock; it avoids copying a label each frame.
+    node DrawGlyph(in int code,in float x,in float y,in float scale)
+    {VoidScript.Screen.Glyph(code,x,y,scale,Red,Green,Blue,Alpha);}
+    node DrawNumber(in int value,in float x,in float y)
+    {VoidScript.Screen.Number(value,x,y,GlyphScale,Red,Green,Blue,Alpha);}
+}

@@ -1,0 +1,15 @@
+// Parent-specific inline slot adapter.
+
+namespace UI;
+
+blueprint ButtonSlot
+{
+    UI.PanelSlot<UI.ButtonSlotData> Slot;
+
+public:
+    node SetSettings(in UI.ButtonSlotData settings)
+    {
+        Slot.SetLayout(settings);
+    }
+}
+

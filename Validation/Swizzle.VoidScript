@@ -1,0 +1,50 @@
+// A real owning graph composes vector properties; vectors themselves stay values.
+graph ValidationPropertyOwner
+{
+public:
+    UI.Vector2Properties Position;
+    UI.Vector2Properties Other;
+    node Make(in float x,in float y)
+    {
+        Position.Initialize(x,y);
+        Other.Initialize(10.0f,20.0f);
+    }
+    node Copy(in const ValidationPropertyOwner& source)
+    {
+        Position.Initialize(source.Position.Value.X,source.Position.Value.Y);
+        Other.Initialize(source.Other.Value.X,source.Other.Value.Y);
+    }
+    node Destroy() { }
+}
+[Export]
+library SwizzleCases
+{
+    ValidationPropertyOwner Owner;
+    node PropertyReadWrite(out int result)
+    {
+        Owner.Make(1.0f,2.0f);
+        node before = Owner.Position.XY.get();
+        Owner.Position.YX.set(before.value);
+        node after = Owner.Position.XY.get();
+        int.Assign(result,0);
+        Branch(execute,bool.And(float.Equal(after.value.X,2.0f),float.Equal(after.value.Y,1.0f)))
+        {
+            true: { int.Assign(result,1); Owner.Destroy(); }
+            false: { Owner.Destroy(); }
+        }
+    }
+    node DistinctGetters(out int result)
+    {
+        Owner.Make(1.0f,2.0f);
+        node xy = Owner.Position.XY.get();
+        node yx = Owner.Position.YX.get();
+        node xx = Owner.Position.XX.get();
+        node other = Owner.Other.XY.get();
+        int.Assign(result,0);
+        Branch(execute,bool.And(bool.And(float.Equal(xy.value.X,1.0f),float.Equal(yx.value.X,2.0f)),bool.And(float.Equal(xx.value.Y,1.0f),float.Equal(other.value.X,10.0f))))
+        {
+            true: { int.Assign(result,1); Owner.Destroy(); }
+            false: { Owner.Destroy(); }
+        }
+    }
+}

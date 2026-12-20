@@ -28,6 +28,7 @@ public:
         VEUtils::String ConstructorName,StorageField;
     };
     VEUtils::SharedObject<Construction> Construct;
+    size_t UnionGroup = 0; // Anonymous field storage group; zero means ordinary storage.
     Kind Type = Kind::Field;
     Direction Flow = Direction::None;
     Access Accessibility = Access::Default;

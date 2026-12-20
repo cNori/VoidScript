@@ -1,0 +1,12 @@
+graph ReadonlySwizzle
+{
+    node Make() { }
+    node Copy(in const ReadonlySwizzle& source) { }
+    node Destroy() { }
+    int XX { get { int.Assign(value,1); } }
+}
+library InvalidUse
+{
+    ReadonlySwizzle Vector;
+    node Run() { Vector.Make(); Vector.XX.set(2); }
+}

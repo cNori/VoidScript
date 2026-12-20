@@ -1,0 +1,18 @@
+// Inline UI state and API skeleton.
+// API/state skeleton: TODO bodies are intentionally unimplemented.
+namespace UI;
+
+blueprint PanelWidget<struct Settings> : UI.Widget
+{
+    UI.PanelChildren<Settings> Children;
+
+public:
+    node MeasureChildren(in UI.MeasureContext context, out FlaxEngine.Float2 desiredSize)
+    {
+        // TODO: implement this operation.
+    }
+    node ArrangeChildren(in FlaxEngine.Rectangle bounds)
+    {
+        // TODO: implement this operation.
+    }
+}

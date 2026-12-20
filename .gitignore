@@ -72,3 +72,4 @@ __pycache__/
 
 # Handwritten standalone editor regression project
 !Tools/EditorSyntaxTests/EditorSyntaxTests.csproj
+/Source/VoidScript/Host/Generated

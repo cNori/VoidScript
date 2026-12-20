@@ -9,7 +9,21 @@ public:
     class IAnchor;
     using Anchor = VEUtils::SharedObject<IAnchor>;
 
-    enum class AttributeTarget { Default, Assembly, Module, Type, Method, Return, Field, Event, Param, Property, TypeVar, Unknown };
+    enum class AttributeTarget
+    {
+        Default,
+        Assembly,
+        Module,
+        Type,
+        Method,
+        Return,
+        Field,
+        Event,
+        Param,
+        Property,
+        TypeVar,
+        Unknown
+    };
     struct Attribute
     {
         VEUtils::String Name;
@@ -21,7 +35,7 @@ public:
     struct AttributeSection
     {
         AttributeTarget Target = AttributeTarget::Default;
-		// Exact explicit target spelling; applicability is defined by the host, not this enum.
+        // Exact explicit target spelling; applicability is defined by the host, not this enum.
         VEUtils::String TargetName;
         VEUtils::Array<Attribute> Attributes;
         VEUtils::Array<Tokenizer::Token> Tokens;
@@ -29,11 +43,21 @@ public:
 
     struct Line
     {
-        enum class TypeKind { Text, AnchorReference };
+        enum class TypeKind
+        {
+            Text,
+            AnchorReference
+        };
         TypeKind Type = TypeKind::Text;
         VEUtils::String Raw;
         // Kept separately so the editor can retain CRLF, LF, CR or no final newline.
-        enum class EndingKind : unsigned char { None, LF, CRLF, CR };
+        enum class EndingKind : unsigned char
+        {
+            None,
+            LF,
+            CRLF,
+            CR
+        };
         EndingKind Ending = EndingKind::None;
         VEUtils::Array<Tokenizer::Token> Tokens;
         Anchor Reference;
@@ -75,10 +99,22 @@ public:
         explicit IAnchor(LineArray&& lines) : Lines(static_cast<LineArray&&>(lines)) {}
         virtual ~IAnchor() = default;
 
-        LineArray& GetLines() noexcept { return Lines; }
-        const LineArray& GetLines() const noexcept { return Lines; }
-        void SetLines(const LineArray& lines) { Lines = lines; }
-        void SetLines(LineArray&& lines) noexcept { Lines = static_cast<LineArray&&>(lines); }
+        LineArray& GetLines() noexcept
+        {
+            return Lines;
+        }
+        const LineArray& GetLines() const noexcept
+        {
+            return Lines;
+        }
+        void SetLines(const LineArray& lines)
+        {
+            Lines = lines;
+        }
+        void SetLines(LineArray&& lines) noexcept
+        {
+            Lines = static_cast<LineArray&&>(lines);
+        }
 
         // Writes current line layout only. Build() is a separate container operation.
         // Placement references form an acyclic source tree; no owning parent backlink is stored.
@@ -94,24 +130,30 @@ public:
     };
 
     // Create a polymorphic handle once, then share it; do not adopt the same raw pointer twice.
-    template<typename T, typename... Args>
-    static Anchor MakeAnchor(Args&&... args)
+    template <typename T, typename... Args> static Anchor MakeAnchor(Args&&... args)
     {
         return Anchor(new T(static_cast<Args&&>(args)...));
     }
 
     // Optional host binder rerun after generators produce concrete declarations.
     // Context is borrowed for the compilation lifetime; source text never stores it.
-    bool (*BindGenerated)(void*,Source&,VEUtils::String&)=nullptr;
-    void* GeneratedContext=nullptr;
-    bool TemplatesExpanded=false; // Internal compilation view, never serialized.
-    struct Import { VEUtils::String Path; size_t Line=0,Column=0; };
+    bool (*BindGenerated)(void*, Source&, VEUtils::String&) = nullptr;
+    void* GeneratedContext = nullptr;
+    bool TemplatesExpanded = false; // Internal compilation view, never serialized.
+    struct Import
+    {
+        VEUtils::String Path;
+        size_t Line = 0, Column = 0;
+    };
     VEUtils::Array<Import> Imports;
     VEUtils::String FileNamespace; // Nonempty only for namespace Name;
     VEUtils::Array<VEUtils::String> FileUsings;
     VEUtils::Array<Anchor> Anchors;
     VEUtils::Array<AttributeSection> GlobalAttributes;
-    bool HasErrors() const noexcept { return _hasErrors; }
+    bool HasErrors() const noexcept
+    {
+        return _hasErrors;
+    }
 
     VEUtils::String Generate() const
     {
@@ -125,7 +167,9 @@ public:
     // Preserves malformed input as file text and reports errors through Diagnostic.
     VOID_SCRIPT_CORE_API void Parshe(VEUtils::String source);
     // Reuse the source attribute grammar for metadata in call/expression bodies.
-    static VOID_SCRIPT_CORE_API bool ParsheAttributeSection(const VEUtils::String&,AttributeSection&,VEUtils::String& error);
+    static VOID_SCRIPT_CORE_API bool ParsheAttributeSection(const VEUtils::String&,
+                                                            AttributeSection&,
+                                                            VEUtils::String& error);
 
 private:
     friend class IContainer;
@@ -149,10 +193,17 @@ inline void Source::IAnchor::AppendTo(VEUtils::String& output) const
             output.Append(line.Raw.CStr(), line.Raw.Length());
             switch (line.Ending)
             {
-            case Line::EndingKind::None: break;
-            case Line::EndingKind::LF: output.Append("\n", 1); break;
-            case Line::EndingKind::CRLF: output.Append("\r\n", 2); break;
-            case Line::EndingKind::CR: output.Append("\r", 1); break;
+            case Line::EndingKind::None:
+                break;
+            case Line::EndingKind::LF:
+                output.Append("\n", 1);
+                break;
+            case Line::EndingKind::CRLF:
+                output.Append("\r\n", 2);
+                break;
+            case Line::EndingKind::CR:
+                output.Append("\r", 1);
+                break;
             }
         }
     }

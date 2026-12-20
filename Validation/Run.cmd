@@ -15,12 +15,14 @@ set "OUT=%REPO%\Cache\Validation"
 if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%OUT%" exit /b 2
 pushd "%OUT%" || exit /b 2
-cl "%REPO%\Validation\Runner.cpp" "%REPO%\Source\VE_Reflect\VE_Reflect.cpp" "%REPO%\Source\VoidScript\Core\Runtime\ModuleInstance.cpp" "%REPO%\Source\VoidScript\Core\Runtime\NativeBindings.cpp" "%REPO%\Source\VoidScript\Core\Runtime\ReflectionServices.cpp" "%REPO%\Source\VoidScript\Core\Runtime\Generated\RuntimeReflection.reflect.cpp" "%REPO%\Source\VoidScript\Core\Graph\Lowering.cpp" "%REPO%\Source\VoidScript\Core\Graph\Lookup.cpp" "%REPO%\Source\VoidScript\Core\Graph\CppGenerator.cpp" "%REPO%\Source\VoidScript\Core\Graph\NodeInstance.cpp" "%REPO%\Source\VoidScript\Core\ASM\Optimizer.cpp" "%REPO%\Source\VoidScript\Core\ASM\Validator.cpp" "%REPO%\Source\VoidScript\Core\ASM\Instructions.cpp" "%REPO%\Source\VoidScript\Core\Text\Source.cpp" "%REPO%\Source\VoidScript\Core\Text\SourceModel.cpp" "%REPO%\Source\VoidScript\Core\Runtime\Interpreter.cpp" "%REPO%\Source\VoidScript\Core\Runtime\CallBindings.cpp" "%REPO%\Source\VoidScript\Core\StandardLibrary.cpp" "%REPO%\Source\VoidScript\Diagnostic.cpp" /I"%REPO%\Source\VE_Reflect" /I"%REPO%\Source\VoidScript" /I"%REPO%\Source" /nologo /std:c++14 /EHsc /utf-8 /W4 /Od /Zi /D_CRT_SECURE_NO_WARNINGS /Fe:LanguageValidator.exe
+call "%REPO%\Tools\BuildCore.cmd" "%REPO%\Cache\Core\Debug" Debug
+if errorlevel 1 exit /b 1
+cl "%REPO%\Validation\Runner.cpp" /I"%REPO%\Source\VE_Reflect" /I"%REPO%\Source\VoidScript" /I"%REPO%\Source" /nologo /std:c++14 /EHsc /utf-8 /W4 /Od /Zi /D_CRT_SECURE_NO_WARNINGS /Fe:LanguageValidator.exe "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
 if errorlevel 1 goto failed
 LanguageValidator.exe "%REPO%"
 if errorlevel 1 goto failed
 for %%F in (LanguageAll LanguageFull) do (
-    cl %%F.cpp Lowering.obj Optimizer.obj ReflectionServices.obj Source.obj SourceModel.obj NodeInstance.obj Diagnostic.obj Validator.obj Lookup.obj Instructions.obj /I"%REPO%\Source\VoidScript" /I"%REPO%\Source" /I"%REPO%" /I"%REPO%\Source\VE_Reflect" /I"%REPO%\Validation" /nologo /std:c++14 /EHsc /utf-8 /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fe:%%F.exe
+cl %%F.cpp /I"%REPO%\Source\VoidScript" /I"%REPO%\Source" /I"%REPO%" /I"%REPO%\Source\VE_Reflect" /I"%REPO%\Validation" /nologo /std:c++14 /EHsc /utf-8 /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fe:%%F.exe "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
     if errorlevel 1 goto failed
     %%F.exe
     if errorlevel 1 goto failed

@@ -19,7 +19,7 @@ struct AssemblyProgram
     {
         Text Name, SourceName;
         TypeInfo Type;
-        bool IsInput = false, IsOutput = false, IsReference = false, IsReadOnly = false, IsAddressTaken=false;
+        bool IsInput = false, IsOutput = false, IsReference = false, IsReadOnly = false, IsAddressTaken = false;
         const VariableDeclaration* Declaration = nullptr;
     };
     struct Callee
@@ -28,10 +28,24 @@ struct AssemblyProgram
         Text Owner;
         bool HasReceiver = false;
         bool IsPure = false;
-        const NodeDeclaration* TargetDeclaration = nullptr; // Original callable identity; never replaced by signature specialization.
-        const NodeDeclaration* Declaration = nullptr; // Concrete call-site signature, borrowed from source/generated metadata.
+        const NodeDeclaration* TargetDeclaration =
+            nullptr; // Original callable identity; never replaced by signature specialization.
+        const NodeDeclaration* Declaration =
+            nullptr; // Concrete call-site signature, borrowed from source/generated metadata.
     };
-    enum class StorageKind { Parameter, Local, InstanceField, LibraryField, Receiver, Register, Label, Callable, Literal, Unresolved };
+    enum class StorageKind
+    {
+        Parameter,
+        Local,
+        InstanceField,
+        LibraryField,
+        Receiver,
+        Register,
+        Label,
+        Callable,
+        Literal,
+        Unresolved
+    };
     struct Parameter
     {
         Text Name;
@@ -45,7 +59,7 @@ struct AssemblyProgram
     struct Field
     {
         Text Name, Owner;
-        bool IsGlobal = false; // Library fields are independent globals, not object members.
+        bool IsGlobal = false;          // Library fields are independent globals, not object members.
         bool IsImplicitLiteral = false; // Compiler-supplied scalar storage, with no source field.
         bool IsInherited = false;
         TypeInfo Type;
@@ -58,12 +72,17 @@ struct AssemblyProgram
         StorageKind Kind = StorageKind::Unresolved;
         const VariableDeclaration* Declaration = nullptr;
     };
-    static Text GlobalName(const Text& owner,const Text& field)
+    static Text GlobalName(const Text& owner, const Text& field)
     {
         Text result;
-        for (size_t i=0;i<owner.Length();++i)
-        { const char ch=VEUtils::IsLetterOrDigit(owner[i]) || owner[i]=='_' ? owner[i] : '_'; result.Append(&ch,1); }
-        result.Append("_"); result.Append(field.CStr()); return result;
+        for (size_t i = 0; i < owner.Length(); ++i)
+        {
+            const char ch = VEUtils::IsLetterOrDigit(owner[i]) || owner[i] == '_' ? owner[i] : '_';
+            result.Append(&ch, 1);
+        }
+        result.Append("_");
+        result.Append(field.CStr());
+        return result;
     }
     // Typed function context survives body optimization. Source declarations are
     // borrowed and must outlive binding; indices refer to this program's tables.
@@ -74,20 +93,27 @@ struct AssemblyProgram
     VEUtils::Array<Operand> Operands;
     VEUtils::Array<Source::Anchor> DeclarationOwners; // Generated type-specialized declarations.
     const NodeDeclaration* Declaration = nullptr;
-    unsigned CompilerValueOperation=0;
+    unsigned CompilerValueOperation = 0;
     TypeInfo CompilerValueType;
-    bool CompilerValueManaged=false;
+    bool CompilerValueManaged = false;
     bool IsExported = false;
     bool IsExternal = false;
     bool IsPure = false;
     bool HasImplicitEntry = false; // Default function entry needs no named label unless referenced.
     size_t PureInlines = 0;
     bool IsAsync = false;
-    Text Target; // Explicit cpu/gpu qualifier, when present in the declaration.
+    Text Target;            // Explicit cpu/gpu qualifier, when present in the declaration.
     Text SpecializationKey; // Compile-time array extent overload; never a runtime argument.
-    struct Constant { Text Name; size_t Value=0; };
+    struct Constant
+    {
+        Text Name;
+        size_t Value = 0;
+    };
     VEUtils::Array<Constant> Constants;
-    struct RegisterValue { size_t Slot=0, Register=0; };
+    struct RegisterValue
+    {
+        size_t Slot = 0, Register = 0;
+    };
     VEUtils::Array<RegisterValue> RegisterValues; // Debug/type metadata, not ASM locals.
     Text Name;
     // Opaque identity of the already-bound receiver/instance context. Empty
@@ -100,14 +126,20 @@ struct AssemblyProgram
     // ExecOutputs identifies targets supplied by the caller. jump transfers
     // without returning; link inserts a body with an inline continuation.
     VEUtils::Array<Text> ExecOutputs;
-    struct Callback { Text Symbol,Owner,Name,Receiver; const NodeDeclaration* Declaration=nullptr; };
+    struct Callback
+    {
+        Text Symbol, Owner, Name, Receiver;
+        const NodeDeclaration* Declaration = nullptr;
+    };
     VEUtils::Array<Callback> Callbacks;
     VEUtils::Array<Callee> Callees;
     bool IsExecOutput(const Text& name) const noexcept
     {
         for (const auto& output : ExecOutputs)
-            if (name.Equals(output) || (name.Length() > output.Length() &&
-                memcmp(name.CStr(), output.CStr(), output.Length()) == 0 && name[output.Length()] == '[')) return true;
+            if (name.Equals(output) ||
+                (name.Length() > output.Length() && memcmp(name.CStr(), output.CStr(), output.Length()) == 0 &&
+                 name[output.Length()] == '['))
+                return true;
         return false;
     }
     Text Generate() const
@@ -116,8 +148,11 @@ struct AssemblyProgram
         for (const auto& instruction : Code)
         {
             auto copy = instruction;
-            if (copy.Kind != AssemblyInstruction::Label) result.Append("    ");
-            const auto line = copy.Generate(); result.Append(line.CStr(), line.Length()); result.Append("\n");
+            if (copy.Kind != AssemblyInstruction::Label)
+                result.Append("    ");
+            const auto line = copy.Generate();
+            result.Append(line.CStr(), line.Length());
+            result.Append("\n");
         }
         return result;
     }

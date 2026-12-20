@@ -6,6 +6,7 @@
 using Text=AssemblyProgram::Text;
 int main()
 {
+    TypeInfo pointer;if(!TypeInfo::TryBuiltin("pointer",pointer)||pointer.Type!=TypeInfo::Kind::Pointer||TypeInfo::TryBuiltin("MemoryAddress",pointer)){fputs("FAIL builtin pointer spelling\n",stderr);return 1;}
     struct Test{const char* Code;bool Valid;};
     const Test tests[]={
         {"library L { const char[] Text = u8\"\\u00ae\"; }",true},
@@ -27,9 +28,9 @@ int main()
         {"library L { int I = 1.5f; }",false},
         {"library L { float F = 1; }",true},
         {"library L { float F = 1.5f; }",true},
-        {"library L { MemoryAddress P = null; }",true},
-        {"library L { MemoryAddress P = 42; }",false},
-        {"library L { MemoryAddress P = \"ptr\"; }",false},
+        {"library L { pointer P = null; }",true},
+        {"library L { pointer P = 42; }",false},
+        {"library L { pointer P = \"ptr\"; }",false},
         {"struct B : const_bool {} library L { B Value = \"true\"; }",false},
         {"struct B : const_bool {} library L { B Value = true; }",true},
         {"struct S { bool Value; } library L { S Value = {\"true\"}; }",false},
@@ -76,7 +77,7 @@ int main()
         {"library L { Event E = \"bad\"; }",false},
         {"enum E : int { A=0 } library L { E Value = \"bad\"; }",false},
         {"library L { bool B = 42bogus; }",false},
-        {"library L { node N(in MemoryAddress P = 42) {} }",false}
+        {"library L { node N(in pointer P = 42) {} }",false}
     };
     Source standard;{FILE* file=fopen("Content/Standard/Standard.VoidScript","rb");if(!file)return 2;Text text;char bytes[4096];size_t n;while((n=fread(bytes,1,sizeof(bytes),file)))text.Append(bytes,n);fclose(file);standard.Parshe(text);if(standard.HasErrors())return 2;}
     for(int withStandard=0;withStandard<2;++withStandard)for(int optimized=0;optimized<2;++optimized)for(const auto& test:tests)

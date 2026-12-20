@@ -55,8 +55,6 @@ namespace VoidScript.Editor
             var parent=menu.GetOrAddChildMenu("New").ContextMenu.GetOrAddChildMenu("VoidScript Asset").ContextMenu;
             foreach(var registration in registrations)
             {
-                // UI blueprints have their own extension and creation proxy.
-                if(registration.GetTypeTag()==UIAssetHost.TypeTag)continue;
                 int handle=registration.GetHandle();string label=registration.GetDisplayName();
                 if(registrations.Count(x=>x.GetDisplayName()==label)>1)label+=" ("+registration.GetTypeTag()+")";
                 parent.AddButton(label,()=>{_editor.Windows.ContentWin.Navigate(folder.Node);BeginCreate(handle);});
@@ -64,13 +62,13 @@ namespace VoidScript.Editor
         }
     }
 
-    /// <summary>Registers source-record assets and exposes UI asset creation in the content browser.</summary>
+    /// <summary>Registers source-record assets in the content browser.</summary>
     public sealed class NativeAssetProxy : ContentProxy
     {
         /// <inheritdoc />
         public override string Name=>"VoidScript asset";
         /// <inheritdoc />
-        public override string NewItemName=>"NewUI";
+        public override string NewItemName=>"NewAsset";
         /// <inheritdoc />
         public override string FileExtension=>"voidasset";
         /// <inheritdoc />
@@ -86,7 +84,7 @@ namespace VoidScript.Editor
         /// <inheritdoc />
         public override void Create(string outputPath,object arg)
         {
-            var registration=arg is int handle?VEEditorContentBridge.Find(handle):VEEditorContentBridge.FindType(UIAssetHost.TypeTag);
+            var registration=arg is int handle?VEEditorContentBridge.Find(handle):null;
             if(registration==null)throw new InvalidOperationException("Select a registered native content type before creating an asset.");
             if(!registration.CreateFile(outputPath))throw new IOException(registration.GetLastError());
         }

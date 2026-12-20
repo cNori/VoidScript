@@ -21,12 +21,11 @@ static bool ValidateInterfaceMetadata(const VE_TypeInfo& contract,const VE_TypeI
     return ValidationRequire(signature&&signature->Parameters.Count==2&&signature->Parameters[0].Flow==VE_TypeInfo::Direction::In&&signature->Parameters[1].Flow==VE_TypeInfo::Direction::Out,"interface.parameter_flow");
 }
 
-static bool ValidateAssetMetadata(const VE_TypeInfo* data,const VE_TypeInfo* brush)
+static bool ValidateAssetMetadata(const VE_TypeInfo* data)
 {
     const auto has=[](VE_TypeInfo::View<VE_TypeInfo::Attribute> attrs,const char* name){for(const auto& item:attrs)if(VE_TypeInfo::Equal(item.Name,name))return true;return false;};
     const auto* saved=data?data->FindField("Saved"):nullptr;const auto* transient=data?data->FindField("Transient"):nullptr;
-    const auto* settings=brush?brush->FindField("Settings"):nullptr;
-    return ValidationRequire(data&&brush&&has(data->Attributes,"Asset")&&has(brush->Attributes,"Asset")&&saved&&transient&&settings&&saved->HasOffset&&settings->HasOffset&&has(saved->Attributes,"Savable")&&has(settings->Attributes,"Savable")&&!has(transient->Attributes,"Savable"),"asset.reflected_type_and_field_attributes");
+    return ValidationRequire(data&&has(data->Attributes,"Asset")&&saved&&transient&&saved->HasOffset&&has(saved->Attributes,"Savable")&&!has(transient->Attributes,"Savable"),"asset.reflected_type_and_field_attributes");
 }
 #include "Core/Runtime/ReflectionServices.h"
 static bool ValidateSourceRecords()

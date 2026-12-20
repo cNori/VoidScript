@@ -430,7 +430,7 @@ namespace VoidScript.Editor
             var compilerInfo = CompilerTargetInfo.Query();
             Need(compilerInfo.Platform == "Windows" && compilerInfo.Architecture == "x64" && compilerInfo.Target.Length > 0 && File.Exists(compilerInfo.BuildToolPath), "Flax build target information is incomplete.");
             Need(compilerInfo.EngineFramework == "net10.0" && compilerInfo.ScriptFramework.Contains("v10.0") && compilerInfo.Runtime.Contains("10.0") && compilerInfo.SdkPolicy.StartsWith("10"), "Compiler/runtime targets disagree: " + compilerInfo.Display);
-            string dropPath=Path.Combine(Globals.ProjectFolder,"Content/VE_UILayer/Window.VoidScript");
+            string dropPath=Path.Combine(Globals.ProjectFolder,"Content/Standard/Standard.VoidScript");
             var dropItem=FlaxEditor.Editor.Instance.ContentDatabase.Find(dropPath);
             Need(dropItem is VoidScriptItem,"VoidScript Content Browser item was not registered.");
             var picker=new VoidScriptSourcePicker();string dropped=null;picker.Selected=path=>dropped=path;

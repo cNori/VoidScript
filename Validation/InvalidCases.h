@@ -62,7 +62,7 @@ static const InvalidValidationCase InvalidValidationCases[] = {
     {"BoolNamedTextInitializer", false, "Initializer expects bool"},
     {"BoolAliasInitializer", false, "Initializer expects bool"},
     {"NestedStructInitializer", false, "Initializer expects bool"},
-    {"AddressInitializer", false, "Initializer expects MemoryAddress"},
+    {"AddressInitializer", false, "Initializer expects pointer"},
     {"ByteRangeInitializer", false, "out of range"},
     {"UnknownInitializer", false, "Cannot resolve initializer expression"},
     {"RecursiveGraphValue", false, "Recursive"},

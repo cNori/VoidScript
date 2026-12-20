@@ -69,7 +69,7 @@ library TetrisScreen
         TetrisHost.SetButtons(buttons);
     }
 
-    asm ReadAlpha(in MemoryAddress data, in int index, out float value) pure
+    asm ReadAlpha(in pointer data, in int index, out float value) pure
     {
         load r0, data;
         load r1, value.Data;
@@ -89,7 +89,7 @@ library TetrisScreen
         Screen.FillRect(float.Add(x, 2.0f), float.Add(y, 2.0f), float.Sub(cell, 4.0f), float.Mul(cell, 0.10f), 1.0f, 1.0f, 1.0f, float.Mul(alpha, 0.22f));
     }
 
-    node Text(in MemoryAddress letters, in int count, in float x, in float y, in float scale)
+    node Text(in pointer letters, in int count, in float x, in float y, in float scale)
     {
         node chars = For(execute, 0, int.Sub(count, 1))
         {

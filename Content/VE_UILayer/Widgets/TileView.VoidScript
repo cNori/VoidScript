@@ -1,7 +1,0 @@
-#include "../Runtime/CollectionView.VoidScript"
-namespace UI;
-blueprint TileView : UI.CollectionView
-{
- node Make(in UI.WidgetTree& tree,in int parent){MakeVirtual(tree,parent,4,32);}
- node SetColumns(in UI.WidgetTree& tree,in int count){int.Assign(Columns,int.Max(1,int.Min(count,32)));Refresh(tree);}
-}

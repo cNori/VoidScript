@@ -4,7 +4,9 @@ A language and source format for visual scripting, with typed Void Assembly, an 
 
 ## Documentation
 
-The maintained documentation lives in [VoidScript wiki](https://github.com/cNori/VoidScript/wiki/Home).
+Read the [local documentation](wiki/Home.md) or the published [VoidScript wiki](https://github.com/cNori/VoidScript/wiki/Home).
+
+For C++ work, start with the [source map](wiki/Source-Map.md) and [development guide](wiki/Development.md).
 
 - [VoidScript language](https://github.com/cNori/VoidScript/wiki/VoidScript)
 - [Void Assembly](https://github.com/cNori/VoidScript/wiki/Void-Assembly)

@@ -69,3 +69,6 @@ __pycache__/
 *.cache.json
 /Tests
 *.ps1
+
+# Handwritten standalone editor regression project
+!Tools/EditorSyntaxTests/EditorSyntaxTests.csproj

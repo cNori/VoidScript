@@ -4,7 +4,7 @@
 int main()
 {
     using namespace VoidScriptGenerated;
-    if(!ValidateSourceRecords()||!ValidateAssetMetadata(&SnapshotData::GetTypeInfo(),&UI_2EScriptableBrush::GetTypeInfo()))return 1;
+    if(!ValidateSourceRecords()||!ValidateAssetMetadata(&SnapshotData::GetTypeInfo()))return 1;
     if(!ValidationRequire(sizeof(ValidationPropertyOwner::Data)==16,"blueprint.native_vector_data_inline"))return 1;
     if(!ValidationRequire(sizeof(ValidationMixedUnion)==12&&offsetof(ValidationMixedUnion,Bits)==4&&offsetof(ValidationMixedUnion,Number)==4&&offsetof(ValidationMixedUnion,Suffix)==8&&sizeof(ValidationTwoUnions)==16&&offsetof(ValidationTwoUnions,C)==8&&offsetof(ValidationTwoUnions,D)==8,"union.native_mixed_groups"))return 1;
     if(!ValidationRequire(sizeof(ValidationWord)==4&&alignof(ValidationWord)==4&&sizeof(ValidationWide)==8&&alignof(ValidationWide)==8&&(ValidationWord::GetTypeInfo().Flags&VE_TypeInfo::Union),"union.native_layout_metadata"))return 1;

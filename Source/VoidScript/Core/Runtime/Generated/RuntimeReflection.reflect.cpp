@@ -464,9 +464,9 @@ static V::Parameter const params96[]={
 {"source",{"void *","void *",8,8,{layers95,2}},""}
 };
 using Result24=void *;
-using N24=Result24 (*)(void *,unsigned long long);
-static const N24 native24=static_cast<N24>(&::VoidScriptRuntime::ReflectionServices::ReadFile);
-static void invoke24(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native24(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
+using N24=Result24 (*)(void *,void *);
+static const N24 native24=static_cast<N24>(&::VoidScriptRuntime::ReflectionServices::PreserveRecordFields);
+static void invoke24(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native24(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers97[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -476,16 +476,17 @@ static V::Layer const layers98[]={
 {V::Kind::Void,0,-1}
 };
 static V::Layer const layers99[]={
-{V::Kind::Unsigned,0,-1}
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
 };
 static V::Parameter const params100[]={
-{"path",{"void *","void *",8,8,{layers98,2}},""},
-{"count",{"uint64_t","unsigned long long",8,8,{layers99,1}},""}
+{"updated",{"void *","void *",8,8,{layers98,2}},""},
+{"previous",{"void *","void *",8,8,{layers99,2}},""}
 };
 using Result25=void *;
-using N25=Result25 (*)(void *,void *);
-static const N25 native25=static_cast<N25>(&::VoidScriptRuntime::ReflectionServices::ReadTextField);
-static void invoke25(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native25(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
+using N25=Result25 (*)(void *,unsigned long long);
+static const N25 native25=static_cast<N25>(&::VoidScriptRuntime::ReflectionServices::ReadFile);
+static void invoke25(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native25(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers101[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -495,16 +496,15 @@ static V::Layer const layers102[]={
 {V::Kind::Void,0,-1}
 };
 static V::Layer const layers103[]={
-{V::Kind::Pointer,0,-1},
-{V::Kind::Void,0,-1}
+{V::Kind::Unsigned,0,-1}
 };
 static V::Parameter const params104[]={
-{"record",{"void *","void *",8,8,{layers102,2}},""},
-{"name",{"void *","void *",8,8,{layers103,2}},""}
+{"path",{"void *","void *",8,8,{layers102,2}},""},
+{"count",{"uint64_t","unsigned long long",8,8,{layers103,1}},""}
 };
 using Result26=void *;
 using N26=Result26 (*)(void *,void *);
-static const N26 native26=static_cast<N26>(&::VoidScriptRuntime::ReflectionServices::ReadValue);
+static const N26 native26=static_cast<N26>(&::VoidScriptRuntime::ReflectionServices::ReadTextField);
 static void invoke26(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native26(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers105[]={
 {V::Kind::Pointer,0,-1},
@@ -519,86 +519,85 @@ static V::Layer const layers107[]={
 {V::Kind::Void,0,-1}
 };
 static V::Parameter const params108[]={
-{"type",{"void *","void *",8,8,{layers106,2}},""},
-{"data",{"void *","void *",8,8,{layers107,2}},""}
+{"record",{"void *","void *",8,8,{layers106,2}},""},
+{"name",{"void *","void *",8,8,{layers107,2}},""}
 };
-static void* construct27(void* const* arguments){(void)arguments;return new ::VoidScriptRuntime::ReflectionServices();}
-static void invoke27(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;::new(result) ::VoidScriptRuntime::ReflectionServices();}
+using Result27=void *;
+using N27=Result27 (*)(void *,void *);
+static const N27 native27=static_cast<N27>(&::VoidScriptRuntime::ReflectionServices::ReadValue);
+static void invoke27(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native27(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers109[]={
-{V::Kind::Record,0,-1}
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
 };
-static void* construct28(void* const* arguments){(void)arguments;using P0=const VoidScriptRuntime::ReflectionServices &;using A0=typename V::RemoveReference<P0>::Type;return new ::VoidScriptRuntime::ReflectionServices(*static_cast<A0*>(arguments[0]));}
-static void invoke28(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=const VoidScriptRuntime::ReflectionServices &;using A0=typename V::RemoveReference<P0>::Type;::new(result) ::VoidScriptRuntime::ReflectionServices(*static_cast<A0*>(arguments[0]));}
+static V::Layer const layers110[]={
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
+};
 static V::Layer const layers111[]={
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
+};
+static V::Parameter const params112[]={
+{"type",{"void *","void *",8,8,{layers110,2}},""},
+{"data",{"void *","void *",8,8,{layers111,2}},""}
+};
+static void* construct28(void* const* arguments){(void)arguments;return new ::VoidScriptRuntime::ReflectionServices();}
+static void invoke28(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;::new(result) ::VoidScriptRuntime::ReflectionServices();}
+static V::Layer const layers113[]={
 {V::Kind::Record,0,-1}
 };
-static V::Layer const layers112[]={
+static void* construct29(void* const* arguments){(void)arguments;using P0=const VoidScriptRuntime::ReflectionServices &;using A0=typename V::RemoveReference<P0>::Type;return new ::VoidScriptRuntime::ReflectionServices(*static_cast<A0*>(arguments[0]));}
+static void invoke29(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=const VoidScriptRuntime::ReflectionServices &;using A0=typename V::RemoveReference<P0>::Type;::new(result) ::VoidScriptRuntime::ReflectionServices(*static_cast<A0*>(arguments[0]));}
+static V::Layer const layers115[]={
+{V::Kind::Record,0,-1}
+};
+static V::Layer const layers116[]={
 {V::Kind::LValueReference,0,-1},
 {V::Kind::Record,1,-1}
 };
-static V::Parameter const params113[]={
-{"source",{"const VoidScriptRuntime::ReflectionServices &","const VoidScriptRuntime::ReflectionServices &",1,1,{layers112,2}},""}
-};
-using Result29=void;
-using N29=Result29 (*)(void *);
-static const N29 native29=static_cast<N29>(&::VoidScriptRuntime::ReflectionServices::ReleasePrepared);
-static void invoke29(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;native29(*static_cast<A0*>(arguments[0]));}
-static V::Layer const layers114[]={
-{V::Kind::Void,0,-1}
-};
-static V::Layer const layers115[]={
-{V::Kind::Pointer,0,-1},
-{V::Kind::Void,0,-1}
-};
-static V::Parameter const params116[]={
-{"prepared",{"void *","void *",8,8,{layers115,2}},""}
+static V::Parameter const params117[]={
+{"source",{"const VoidScriptRuntime::ReflectionServices &","const VoidScriptRuntime::ReflectionServices &",1,1,{layers116,2}},""}
 };
 using Result30=void;
 using N30=Result30 (*)(void *);
-static const N30 native30=static_cast<N30>(&::VoidScriptRuntime::ReflectionServices::ReleaseText);
+static const N30 native30=static_cast<N30>(&::VoidScriptRuntime::ReflectionServices::ReleasePrepared);
 static void invoke30(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;native30(*static_cast<A0*>(arguments[0]));}
-static V::Layer const layers117[]={
-{V::Kind::Void,0,-1}
-};
 static V::Layer const layers118[]={
+{V::Kind::Void,0,-1}
+};
+static V::Layer const layers119[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params119[]={
-{"text",{"void *","void *",8,8,{layers118,2}},""}
+static V::Parameter const params120[]={
+{"prepared",{"void *","void *",8,8,{layers119,2}},""}
 };
-using Result31=bool;
-using N31=Result31 (*)(void *,void *,void *,unsigned long long);
-static const N31 native31=static_cast<N31>(&::VoidScriptRuntime::ReflectionServices::SetTextField);
-static void invoke31(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using P3=unsigned long long;using A3=typename V::RemoveReference<P3>::Type;using R=bool;::new(result) R(native31(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2]),*static_cast<A3*>(arguments[3])));}
-static V::Layer const layers120[]={
-{V::Kind::Boolean,0,-1}
-};
+using Result31=void;
+using N31=Result31 (*)(void *);
+static const N31 native31=static_cast<N31>(&::VoidScriptRuntime::ReflectionServices::ReleaseText);
+static void invoke31(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;native31(*static_cast<A0*>(arguments[0]));}
 static V::Layer const layers121[]={
-{V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
 static V::Layer const layers122[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Layer const layers123[]={
+static V::Parameter const params123[]={
+{"text",{"void *","void *",8,8,{layers122,2}},""}
+};
+using Result32=bool;
+using N32=Result32 (*)(void *,void *,void *,unsigned long long);
+static const N32 native32=static_cast<N32>(&::VoidScriptRuntime::ReflectionServices::SetTextField);
+static void invoke32(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using P3=unsigned long long;using A3=typename V::RemoveReference<P3>::Type;using R=bool;::new(result) R(native32(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2]),*static_cast<A3*>(arguments[3])));}
+static V::Layer const layers124[]={
+{V::Kind::Boolean,0,-1}
+};
+static V::Layer const layers125[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Layer const layers124[]={
-{V::Kind::Unsigned,0,-1}
-};
-static V::Parameter const params125[]={
-{"record",{"void *","void *",8,8,{layers121,2}},""},
-{"name",{"void *","void *",8,8,{layers122,2}},""},
-{"bytes",{"void *","void *",8,8,{layers123,2}},""},
-{"count",{"uint64_t","unsigned long long",8,8,{layers124,1}},""}
-};
-using Result32=void *;
-using N32=Result32 (*)(void *);
-static const N32 native32=static_cast<N32>(&::VoidScriptRuntime::ReflectionServices::TextData);
-static void invoke32(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=void *;::new(result) R(native32(*static_cast<A0*>(arguments[0])));}
 static V::Layer const layers126[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -607,16 +606,19 @@ static V::Layer const layers127[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params128[]={
-{"text",{"void *","void *",8,8,{layers127,2}},""}
+static V::Layer const layers128[]={
+{V::Kind::Unsigned,0,-1}
 };
-using Result33=bool;
-using N33=Result33 (*)(void *,void *,void *,unsigned long long);
-static const N33 native33=static_cast<N33>(&::VoidScriptRuntime::ReflectionServices::TextFieldEquals);
-static void invoke33(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using P3=unsigned long long;using A3=typename V::RemoveReference<P3>::Type;using R=bool;::new(result) R(native33(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2]),*static_cast<A3*>(arguments[3])));}
-static V::Layer const layers129[]={
-{V::Kind::Boolean,0,-1}
+static V::Parameter const params129[]={
+{"record",{"void *","void *",8,8,{layers125,2}},""},
+{"name",{"void *","void *",8,8,{layers126,2}},""},
+{"bytes",{"void *","void *",8,8,{layers127,2}},""},
+{"count",{"uint64_t","unsigned long long",8,8,{layers128,1}},""}
 };
+using Result33=void *;
+using N33=Result33 (*)(void *);
+static const N33 native33=static_cast<N33>(&::VoidScriptRuntime::ReflectionServices::TextData);
+static void invoke33(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=void *;::new(result) R(native33(*static_cast<A0*>(arguments[0])));}
 static V::Layer const layers130[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -625,23 +627,20 @@ static V::Layer const layers131[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Layer const layers132[]={
+static V::Parameter const params132[]={
+{"text",{"void *","void *",8,8,{layers131,2}},""}
+};
+using Result34=bool;
+using N34=Result34 (*)(void *,void *,void *,unsigned long long);
+static const N34 native34=static_cast<N34>(&::VoidScriptRuntime::ReflectionServices::TextFieldEquals);
+static void invoke34(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using P3=unsigned long long;using A3=typename V::RemoveReference<P3>::Type;using R=bool;::new(result) R(native34(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2]),*static_cast<A3*>(arguments[3])));}
+static V::Layer const layers133[]={
+{V::Kind::Boolean,0,-1}
+};
+static V::Layer const layers134[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Layer const layers133[]={
-{V::Kind::Unsigned,0,-1}
-};
-static V::Parameter const params134[]={
-{"record",{"void *","void *",8,8,{layers130,2}},""},
-{"name",{"void *","void *",8,8,{layers131,2}},""},
-{"bytes",{"void *","void *",8,8,{layers132,2}},""},
-{"count",{"uint64_t","unsigned long long",8,8,{layers133,1}},""}
-};
-using Result34=void *;
-using N34=Result34 (*)(void *,unsigned long long);
-static const N34 native34=static_cast<N34>(&::VoidScriptRuntime::ReflectionServices::TextFromBytes);
-static void invoke34(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native34(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers135[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -654,45 +653,48 @@ static V::Layer const layers137[]={
 {V::Kind::Unsigned,0,-1}
 };
 static V::Parameter const params138[]={
+{"record",{"void *","void *",8,8,{layers134,2}},""},
+{"name",{"void *","void *",8,8,{layers135,2}},""},
 {"bytes",{"void *","void *",8,8,{layers136,2}},""},
 {"count",{"uint64_t","unsigned long long",8,8,{layers137,1}},""}
 };
-using Result35=unsigned long long;
-using N35=Result35 (*)(void *);
-static const N35 native35=static_cast<N35>(&::VoidScriptRuntime::ReflectionServices::TextLength);
-static void invoke35(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=unsigned long long;::new(result) R(native35(*static_cast<A0*>(arguments[0])));}
+using Result35=void *;
+using N35=Result35 (*)(void *,unsigned long long);
+static const N35 native35=static_cast<N35>(&::VoidScriptRuntime::ReflectionServices::TextFromBytes);
+static void invoke35(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using R=void *;::new(result) R(native35(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers139[]={
-{V::Kind::Unsigned,0,-1}
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
 };
 static V::Layer const layers140[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params141[]={
-{"text",{"void *","void *",8,8,{layers140,2}},""}
+static V::Layer const layers141[]={
+{V::Kind::Unsigned,0,-1}
 };
-using Result36=void *;
+static V::Parameter const params142[]={
+{"bytes",{"void *","void *",8,8,{layers140,2}},""},
+{"count",{"uint64_t","unsigned long long",8,8,{layers141,1}},""}
+};
+using Result36=unsigned long long;
 using N36=Result36 (*)(void *);
-static const N36 native36=static_cast<N36>(&::VoidScriptRuntime::ReflectionServices::TypeName);
-static void invoke36(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=void *;::new(result) R(native36(*static_cast<A0*>(arguments[0])));}
-static V::Layer const layers142[]={
-{V::Kind::Pointer,0,-1},
-{V::Kind::Void,0,-1}
-};
+static const N36 native36=static_cast<N36>(&::VoidScriptRuntime::ReflectionServices::TextLength);
+static void invoke36(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=unsigned long long;::new(result) R(native36(*static_cast<A0*>(arguments[0])));}
 static V::Layer const layers143[]={
+{V::Kind::Unsigned,0,-1}
+};
+static V::Layer const layers144[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params144[]={
-{"type",{"void *","void *",8,8,{layers143,2}},""}
+static V::Parameter const params145[]={
+{"text",{"void *","void *",8,8,{layers144,2}},""}
 };
-using Result37=bool;
-using N37=Result37 (*)(void *,void *);
-static const N37 native37=static_cast<N37>(&::VoidScriptRuntime::ReflectionServices::ValidateValue);
-static void invoke37(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=bool;::new(result) R(native37(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
-static V::Layer const layers145[]={
-{V::Kind::Boolean,0,-1}
-};
+using Result37=void *;
+using N37=Result37 (*)(void *);
+static const N37 native37=static_cast<N37>(&::VoidScriptRuntime::ReflectionServices::TypeName);
+static void invoke37(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using R=void *;::new(result) R(native37(*static_cast<A0*>(arguments[0])));}
 static V::Layer const layers146[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
@@ -702,13 +704,12 @@ static V::Layer const layers147[]={
 {V::Kind::Void,0,-1}
 };
 static V::Parameter const params148[]={
-{"type",{"void *","void *",8,8,{layers146,2}},""},
-{"source",{"void *","void *",8,8,{layers147,2}},""}
+{"type",{"void *","void *",8,8,{layers147,2}},""}
 };
 using Result38=bool;
-using N38=Result38 (*)(void *,unsigned long long,void *);
-static const N38 native38=static_cast<N38>(&::VoidScriptRuntime::ReflectionServices::WriteFile);
-static void invoke38(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using R=bool;::new(result) R(native38(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2])));}
+using N38=Result38 (*)(void *,void *);
+static const N38 native38=static_cast<N38>(&::VoidScriptRuntime::ReflectionServices::ValidateValue);
+static void invoke38(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using R=bool;::new(result) R(native38(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1])));}
 static V::Layer const layers149[]={
 {V::Kind::Boolean,0,-1}
 };
@@ -717,43 +718,62 @@ static V::Layer const layers150[]={
 {V::Kind::Void,0,-1}
 };
 static V::Layer const layers151[]={
-{V::Kind::Unsigned,0,-1}
-};
-static V::Layer const layers152[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params153[]={
-{"path",{"void *","void *",8,8,{layers150,2}},""},
-{"count",{"uint64_t","unsigned long long",8,8,{layers151,1}},""},
-{"text",{"void *","void *",8,8,{layers152,2}},""}
+static V::Parameter const params152[]={
+{"type",{"void *","void *",8,8,{layers150,2}},""},
+{"source",{"void *","void *",8,8,{layers151,2}},""}
 };
 using Result39=bool;
-using N39=Result39 (*)(void *,void *,void *);
-static const N39 native39=static_cast<N39>(&::VoidScriptRuntime::ReflectionServices::WriteValue);
-static void invoke39(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using R=bool;::new(result) R(native39(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2])));}
-static V::Layer const layers154[]={
+using N39=Result39 (*)(void *,unsigned long long,void *);
+static const N39 native39=static_cast<N39>(&::VoidScriptRuntime::ReflectionServices::WriteFile);
+static void invoke39(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=unsigned long long;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using R=bool;::new(result) R(native39(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2])));}
+static V::Layer const layers153[]={
 {V::Kind::Boolean,0,-1}
 };
-static V::Layer const layers155[]={
+static V::Layer const layers154[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
+};
+static V::Layer const layers155[]={
+{V::Kind::Unsigned,0,-1}
 };
 static V::Layer const layers156[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Layer const layers157[]={
+static V::Parameter const params157[]={
+{"path",{"void *","void *",8,8,{layers154,2}},""},
+{"count",{"uint64_t","unsigned long long",8,8,{layers155,1}},""},
+{"text",{"void *","void *",8,8,{layers156,2}},""}
+};
+using Result40=bool;
+using N40=Result40 (*)(void *,void *,void *);
+static const N40 native40=static_cast<N40>(&::VoidScriptRuntime::ReflectionServices::WriteValue);
+static void invoke40(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;using P0=void *;using A0=typename V::RemoveReference<P0>::Type;using P1=void *;using A1=typename V::RemoveReference<P1>::Type;using P2=void *;using A2=typename V::RemoveReference<P2>::Type;using R=bool;::new(result) R(native40(*static_cast<A0*>(arguments[0]),*static_cast<A1*>(arguments[1]),*static_cast<A2*>(arguments[2])));}
+static V::Layer const layers158[]={
+{V::Kind::Boolean,0,-1}
+};
+static V::Layer const layers159[]={
 {V::Kind::Pointer,0,-1},
 {V::Kind::Void,0,-1}
 };
-static V::Parameter const params158[]={
-{"type",{"void *","void *",8,8,{layers155,2}},""},
-{"data",{"void *","void *",8,8,{layers156,2}},""},
-{"source",{"void *","void *",8,8,{layers157,2}},""}
+static V::Layer const layers160[]={
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
 };
-static void invoke40(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;static_cast<::VoidScriptRuntime::ReflectionServices*>(object)->~ReflectionServices();}
-static V::Layer const layers159[]={
+static V::Layer const layers161[]={
+{V::Kind::Pointer,0,-1},
+{V::Kind::Void,0,-1}
+};
+static V::Parameter const params162[]={
+{"type",{"void *","void *",8,8,{layers159,2}},""},
+{"data",{"void *","void *",8,8,{layers160,2}},""},
+{"source",{"void *","void *",8,8,{layers161,2}},""}
+};
+static void invoke41(void* object,void* const* arguments,void* result){(void)object;(void)arguments;(void)result;static_cast<::VoidScriptRuntime::ReflectionServices*>(object)->~ReflectionServices();}
+static V::Layer const layers163[]={
 {V::Kind::Void,0,-1}
 };
 static V::Function const functions[]={
@@ -778,29 +798,30 @@ static V::Function const functions[]={
 {UINT64_C(7225492694404822168),"GroupMemberValue","VoidScriptRuntime::ReflectionServices::GroupMemberValue","VoidScriptRuntime::ReflectionServices::GroupMemberValue(void *,void *,unsigned long long) -> void * [cc=1]","void *(void *, void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers73,2}},{params77,3},sizeof(void *),alignof(void *),invoke18,&native18,sizeof(native18),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",41,18},"VoidScriptRuntime",nullptr},
 {UINT64_C(12492911601616533461),"HasFieldAttribute","VoidScriptRuntime::ReflectionServices::HasFieldAttribute","VoidScriptRuntime::ReflectionServices::HasFieldAttribute(void *,void *) -> bool [cc=1]","bool (void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers78,1}},{params81,2},sizeof(bool),alignof(bool),invoke19,&native19,sizeof(native19),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",20,17},"VoidScriptRuntime",nullptr},
 {UINT64_C(12573323153351011723),"HasTypeAttribute","VoidScriptRuntime::ReflectionServices::HasTypeAttribute","VoidScriptRuntime::ReflectionServices::HasTypeAttribute(void *,void *) -> bool [cc=1]","bool (void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers82,1}},{params85,2},sizeof(bool),alignof(bool),invoke20,&native20,sizeof(native20),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",19,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(12703237084982305317),"LastError","VoidScriptRuntime::ReflectionServices::LastError","VoidScriptRuntime::ReflectionServices::LastError() -> void * [cc=1]","void *()","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers86,2}},{nullptr,0},sizeof(void *),alignof(void *),invoke21,&native21,sizeof(native21),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",48,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(12703237084982305317),"LastError","VoidScriptRuntime::ReflectionServices::LastError","VoidScriptRuntime::ReflectionServices::LastError() -> void * [cc=1]","void *()","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers86,2}},{nullptr,0},sizeof(void *),alignof(void *),invoke21,&native21,sizeof(native21),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",50,18},"VoidScriptRuntime",nullptr},
 {UINT64_C(10427208586970447176),"ParseRecord","VoidScriptRuntime::ReflectionServices::ParseRecord","VoidScriptRuntime::ReflectionServices::ParseRecord(void *,unsigned long long) -> void * [cc=1]","void *(void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers88,2}},{params91,2},sizeof(void *),alignof(void *),invoke22,&native22,sizeof(native22),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",35,18},"VoidScriptRuntime",nullptr},
 {UINT64_C(15622738295532634013),"PrepareValue","VoidScriptRuntime::ReflectionServices::PrepareValue","VoidScriptRuntime::ReflectionServices::PrepareValue(void *,void *,void *) -> void * [cc=1]","void *(void *, void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers92,2}},{params96,3},sizeof(void *),alignof(void *),invoke23,&native23,sizeof(native23),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",27,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(18428719644902200610),"ReadFile","VoidScriptRuntime::ReflectionServices::ReadFile","VoidScriptRuntime::ReflectionServices::ReadFile(void *,unsigned long long) -> void * [cc=1]","void *(void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers97,2}},{params100,2},sizeof(void *),alignof(void *),invoke24,&native24,sizeof(native24),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",46,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(3200759761966412728),"ReadTextField","VoidScriptRuntime::ReflectionServices::ReadTextField","VoidScriptRuntime::ReflectionServices::ReadTextField(void *,void *) -> void * [cc=1]","void *(void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers101,2}},{params104,2},sizeof(void *),alignof(void *),invoke25,&native25,sizeof(native25),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",36,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(18275005643017699968),"ReadValue","VoidScriptRuntime::ReflectionServices::ReadValue","VoidScriptRuntime::ReflectionServices::ReadValue(void *,void *) -> void * [cc=1]","void *(void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers105,2}},{params108,2},sizeof(void *),alignof(void *),invoke26,&native26,sizeof(native26),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",24,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(4666753760650293560),"ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices() -> VoidScriptRuntime::ReflectionServices [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Constructor,V::Access::Public,16809984,1,0,{"VoidScriptRuntime::ReflectionServices","VoidScriptRuntime::ReflectionServices",1,1,{layers109,1}},{nullptr,0},sizeof(::VoidScriptRuntime::ReflectionServices),alignof(::VoidScriptRuntime::ReflectionServices),invoke27,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",construct27},
-{UINT64_C(14116577024113243229),"ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices(const VoidScriptRuntime::ReflectionServices &) -> VoidScriptRuntime::ReflectionServices [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Constructor,V::Access::Public,16842752,1,0,{"VoidScriptRuntime::ReflectionServices","VoidScriptRuntime::ReflectionServices",1,1,{layers111,1}},{params113,1},sizeof(::VoidScriptRuntime::ReflectionServices),alignof(::VoidScriptRuntime::ReflectionServices),invoke28,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",construct28},
-{UINT64_C(5880351245477749869),"ReleasePrepared","VoidScriptRuntime::ReflectionServices::ReleasePrepared","VoidScriptRuntime::ReflectionServices::ReleasePrepared(void *) -> void [cc=1]","void (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void","void",0,1,{layers114,1}},{params116,1},0,1,invoke29,&native29,sizeof(native29),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",29,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(2211654326406292479),"ReleaseText","VoidScriptRuntime::ReflectionServices::ReleaseText","VoidScriptRuntime::ReflectionServices::ReleaseText(void *) -> void [cc=1]","void (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void","void",0,1,{layers117,1}},{params119,1},0,1,invoke30,&native30,sizeof(native30),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",45,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(14251077595037670909),"SetTextField","VoidScriptRuntime::ReflectionServices::SetTextField","VoidScriptRuntime::ReflectionServices::SetTextField(void *,void *,void *,unsigned long long) -> bool [cc=1]","bool (void *, void *, void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers120,1}},{params125,4},sizeof(bool),alignof(bool),invoke31,&native31,sizeof(native31),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",32,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(13848214817286885532),"TextData","VoidScriptRuntime::ReflectionServices::TextData","VoidScriptRuntime::ReflectionServices::TextData(void *) -> void * [cc=1]","void *(void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers126,2}},{params128,1},sizeof(void *),alignof(void *),invoke32,&native32,sizeof(native32),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",43,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(86126762039688510),"TextFieldEquals","VoidScriptRuntime::ReflectionServices::TextFieldEquals","VoidScriptRuntime::ReflectionServices::TextFieldEquals(void *,void *,void *,unsigned long long) -> bool [cc=1]","bool (void *, void *, void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers129,1}},{params134,4},sizeof(bool),alignof(bool),invoke33,&native33,sizeof(native33),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",37,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(9622876709204921496),"TextFromBytes","VoidScriptRuntime::ReflectionServices::TextFromBytes","VoidScriptRuntime::ReflectionServices::TextFromBytes(void *,unsigned long long) -> void * [cc=1]","void *(void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers135,2}},{params138,2},sizeof(void *),alignof(void *),invoke34,&native34,sizeof(native34),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",42,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(7124420209112372049),"TextLength","VoidScriptRuntime::ReflectionServices::TextLength","VoidScriptRuntime::ReflectionServices::TextLength(void *) -> unsigned long long [cc=1]","uint64_t (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"uint64_t","unsigned long long",8,8,{layers139,1}},{params141,1},sizeof(unsigned long long),alignof(unsigned long long),invoke35,&native35,sizeof(native35),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",44,21},"VoidScriptRuntime",nullptr},
-{UINT64_C(9978508699022780700),"TypeName","VoidScriptRuntime::ReflectionServices::TypeName","VoidScriptRuntime::ReflectionServices::TypeName(void *) -> void * [cc=1]","void *(void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers142,2}},{params144,1},sizeof(void *),alignof(void *),invoke36,&native36,sizeof(native36),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",23,18},"VoidScriptRuntime",nullptr},
-{UINT64_C(11123189181554300158),"ValidateValue","VoidScriptRuntime::ReflectionServices::ValidateValue","VoidScriptRuntime::ReflectionServices::ValidateValue(void *,void *) -> bool [cc=1]","bool (void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers145,1}},{params148,2},sizeof(bool),alignof(bool),invoke37,&native37,sizeof(native37),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",25,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(5527726700130683581),"WriteFile","VoidScriptRuntime::ReflectionServices::WriteFile","VoidScriptRuntime::ReflectionServices::WriteFile(void *,unsigned long long,void *) -> bool [cc=1]","bool (void *, uint64_t, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers149,1}},{params153,3},sizeof(bool),alignof(bool),invoke38,&native38,sizeof(native38),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",47,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(17637052320544155845),"WriteValue","VoidScriptRuntime::ReflectionServices::WriteValue","VoidScriptRuntime::ReflectionServices::WriteValue(void *,void *,void *) -> bool [cc=1]","bool (void *, void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers154,1}},{params158,3},sizeof(bool),alignof(bool),invoke39,&native39,sizeof(native39),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",26,17},"VoidScriptRuntime",nullptr},
-{UINT64_C(12857691673283818264),"~ReflectionServices","VoidScriptRuntime::ReflectionServices::~ReflectionServices","VoidScriptRuntime::ReflectionServices::~ReflectionServices() -> void [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Destructor,V::Access::Public,16777216,1,0,{"void","void",0,1,{layers159,1}},{nullptr,0},0,1,invoke40,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",nullptr}
+{UINT64_C(16054151978729974903),"PreserveRecordFields","VoidScriptRuntime::ReflectionServices::PreserveRecordFields","VoidScriptRuntime::ReflectionServices::PreserveRecordFields(void *,void *) -> void * [cc=1]","void *(void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers97,2}},{params100,2},sizeof(void *),alignof(void *),invoke24,&native24,sizeof(native24),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",43,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(18428719644902200610),"ReadFile","VoidScriptRuntime::ReflectionServices::ReadFile","VoidScriptRuntime::ReflectionServices::ReadFile(void *,unsigned long long) -> void * [cc=1]","void *(void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers101,2}},{params104,2},sizeof(void *),alignof(void *),invoke25,&native25,sizeof(native25),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",48,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(3200759761966412728),"ReadTextField","VoidScriptRuntime::ReflectionServices::ReadTextField","VoidScriptRuntime::ReflectionServices::ReadTextField(void *,void *) -> void * [cc=1]","void *(void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers105,2}},{params108,2},sizeof(void *),alignof(void *),invoke26,&native26,sizeof(native26),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",36,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(18275005643017699968),"ReadValue","VoidScriptRuntime::ReflectionServices::ReadValue","VoidScriptRuntime::ReflectionServices::ReadValue(void *,void *) -> void * [cc=1]","void *(void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers109,2}},{params112,2},sizeof(void *),alignof(void *),invoke27,&native27,sizeof(native27),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",24,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(4666753760650293560),"ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices() -> VoidScriptRuntime::ReflectionServices [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Constructor,V::Access::Public,16809984,1,0,{"VoidScriptRuntime::ReflectionServices","VoidScriptRuntime::ReflectionServices",1,1,{layers113,1}},{nullptr,0},sizeof(::VoidScriptRuntime::ReflectionServices),alignof(::VoidScriptRuntime::ReflectionServices),invoke28,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",construct28},
+{UINT64_C(14116577024113243229),"ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices","VoidScriptRuntime::ReflectionServices::ReflectionServices(const VoidScriptRuntime::ReflectionServices &) -> VoidScriptRuntime::ReflectionServices [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Constructor,V::Access::Public,16842752,1,0,{"VoidScriptRuntime::ReflectionServices","VoidScriptRuntime::ReflectionServices",1,1,{layers115,1}},{params117,1},sizeof(::VoidScriptRuntime::ReflectionServices),alignof(::VoidScriptRuntime::ReflectionServices),invoke29,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",construct29},
+{UINT64_C(5880351245477749869),"ReleasePrepared","VoidScriptRuntime::ReflectionServices::ReleasePrepared","VoidScriptRuntime::ReflectionServices::ReleasePrepared(void *) -> void [cc=1]","void (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void","void",0,1,{layers118,1}},{params120,1},0,1,invoke30,&native30,sizeof(native30),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",29,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(2211654326406292479),"ReleaseText","VoidScriptRuntime::ReflectionServices::ReleaseText","VoidScriptRuntime::ReflectionServices::ReleaseText(void *) -> void [cc=1]","void (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void","void",0,1,{layers121,1}},{params123,1},0,1,invoke31,&native31,sizeof(native31),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",47,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(14251077595037670909),"SetTextField","VoidScriptRuntime::ReflectionServices::SetTextField","VoidScriptRuntime::ReflectionServices::SetTextField(void *,void *,void *,unsigned long long) -> bool [cc=1]","bool (void *, void *, void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers124,1}},{params129,4},sizeof(bool),alignof(bool),invoke32,&native32,sizeof(native32),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",32,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(13848214817286885532),"TextData","VoidScriptRuntime::ReflectionServices::TextData","VoidScriptRuntime::ReflectionServices::TextData(void *) -> void * [cc=1]","void *(void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers130,2}},{params132,1},sizeof(void *),alignof(void *),invoke33,&native33,sizeof(native33),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",45,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(86126762039688510),"TextFieldEquals","VoidScriptRuntime::ReflectionServices::TextFieldEquals","VoidScriptRuntime::ReflectionServices::TextFieldEquals(void *,void *,void *,unsigned long long) -> bool [cc=1]","bool (void *, void *, void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers133,1}},{params138,4},sizeof(bool),alignof(bool),invoke34,&native34,sizeof(native34),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",37,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(9622876709204921496),"TextFromBytes","VoidScriptRuntime::ReflectionServices::TextFromBytes","VoidScriptRuntime::ReflectionServices::TextFromBytes(void *,unsigned long long) -> void * [cc=1]","void *(void *, uint64_t)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers139,2}},{params142,2},sizeof(void *),alignof(void *),invoke35,&native35,sizeof(native35),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",44,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(7124420209112372049),"TextLength","VoidScriptRuntime::ReflectionServices::TextLength","VoidScriptRuntime::ReflectionServices::TextLength(void *) -> unsigned long long [cc=1]","uint64_t (void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"uint64_t","unsigned long long",8,8,{layers143,1}},{params145,1},sizeof(unsigned long long),alignof(unsigned long long),invoke36,&native36,sizeof(native36),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",46,21},"VoidScriptRuntime",nullptr},
+{UINT64_C(9978508699022780700),"TypeName","VoidScriptRuntime::ReflectionServices::TypeName","VoidScriptRuntime::ReflectionServices::TypeName(void *) -> void * [cc=1]","void *(void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"void *","void *",8,8,{layers146,2}},{params148,1},sizeof(void *),alignof(void *),invoke37,&native37,sizeof(native37),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",23,18},"VoidScriptRuntime",nullptr},
+{UINT64_C(11123189181554300158),"ValidateValue","VoidScriptRuntime::ReflectionServices::ValidateValue","VoidScriptRuntime::ReflectionServices::ValidateValue(void *,void *) -> bool [cc=1]","bool (void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers149,1}},{params152,2},sizeof(bool),alignof(bool),invoke38,&native38,sizeof(native38),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",25,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(5527726700130683581),"WriteFile","VoidScriptRuntime::ReflectionServices::WriteFile","VoidScriptRuntime::ReflectionServices::WriteFile(void *,unsigned long long,void *) -> bool [cc=1]","bool (void *, uint64_t, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers153,1}},{params157,3},sizeof(bool),alignof(bool),invoke39,&native39,sizeof(native39),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",49,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(17637052320544155845),"WriteValue","VoidScriptRuntime::ReflectionServices::WriteValue","VoidScriptRuntime::ReflectionServices::WriteValue(void *,void *,void *) -> bool [cc=1]","bool (void *, void *, void *)","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Method,V::Access::Public,1,1,0,{"bool","bool",1,1,{layers158,1}},{params162,3},sizeof(bool),alignof(bool),invoke40,&native40,sizeof(native40),"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",26,17},"VoidScriptRuntime",nullptr},
+{UINT64_C(12857691673283818264),"~ReflectionServices","VoidScriptRuntime::ReflectionServices::~ReflectionServices","VoidScriptRuntime::ReflectionServices::~ReflectionServices() -> void [cc=1]","compiler-supported implicit lifecycle","VoidScriptRuntime::ReflectionServices",V::FunctionKind::Destructor,V::Access::Public,16777216,1,0,{"void","void",0,1,{layers163,1}},{nullptr,0},0,1,invoke41,nullptr,0,"",{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},"VoidScriptRuntime",nullptr}
 };
 static_assert(sizeof(::VoidScriptRuntime::ReflectionServices)==1 && alignof(::VoidScriptRuntime::ReflectionServices)==1,"VE_Reflect layout mismatch: VoidScriptRuntime::ReflectionServices");
-static const V::Function* const methods168[]={
+static const V::Function* const methods172[]={
 &functions[0],
 &functions[1],
 &functions[2],
@@ -841,15 +862,16 @@ static const V::Function* const methods168[]={
 &functions[37],
 &functions[38],
 &functions[39],
-&functions[40]
+&functions[40],
+&functions[41]
 };
-static void delete_object169(void* object){delete static_cast<::VoidScriptRuntime::ReflectionServices*>(object);}
+static void delete_object173(void* object){delete static_cast<::VoidScriptRuntime::ReflectionServices*>(object);}
 static V::Type const types[]={
-{UINT64_C(5783225383467906901),"VoidScriptRuntime::ReflectionServices","ClassDecl",V::Kind::Record,(15728640|(V::TrivialNativeStorage<::VoidScriptRuntime::ReflectionServices>::Value?V::TrivialStorage:0)),1,1,{"","",0,0,{nullptr,0}},{nullptr,0},{nullptr,0},{nullptr,0},{methods168,41},{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},delete_object169,nullptr,nullptr}
+{UINT64_C(5783225383467906901),"VoidScriptRuntime::ReflectionServices","ClassDecl",V::Kind::Record,(15728640|(V::TrivialNativeStorage<::VoidScriptRuntime::ReflectionServices>::Value?V::TrivialStorage:0)),1,1,{"","",0,0,{nullptr,0}},{nullptr,0},{nullptr,0},{nullptr,0},{methods172,42},{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",8,28},delete_object173,nullptr,nullptr}
 };
 static V::Type const scopes[]={
 {UINT64_C(16986480980756361580),"VoidScriptRuntime","Namespace",V::Kind::Namespace,0,0,0,{"","",0,0,{nullptr,0}},{nullptr,0},{nullptr,0},{nullptr,0},{nullptr,0},{"D:/FlaxProjects/FDOS/Plugins/VoidScript/Source/VoidScript/Core/Runtime/ReflectionServices.h",4,11},nullptr,nullptr,nullptr}
 };
-static const V::Module module={"RuntimeReflection","clang version 22.1.3 (https://github.com/llvm/llvm-project e9846648fd6183ee6d8cbdb4502213fcf902a211)","x86_64-pc-windows-msvc19.52.37029","1a4513d085e466e8",{types,1},{functions,41},{scopes,1}};
+static const V::Module module={"RuntimeReflection","clang version 22.1.3 (https://github.com/llvm/llvm-project e9846648fd6183ee6d8cbdb4502213fcf902a211)","x86_64-pc-windows-msvc19.52.37029","cc53616052c6c530",{types,1},{functions,42},{scopes,1}};
 }
 extern "C" const VE_Reflect::Module* VE_Reflect_Get_RuntimeReflection(){return &module;}

@@ -11,7 +11,7 @@ enum TetrisKey : int { Left=0, Right=1, Rotate=2, SoftDrop=3, HardDrop=4, Pause=
 // Internal implementations. No external array signatures or native helper contracts.
 library Pointer
 {
-    asm Assign(in MemoryAddress& target, in MemoryAddress value)
+    asm Assign(in pointer& target, in pointer value)
     {
         load r0, value;
         store r0, target;
@@ -21,20 +21,20 @@ library Pointer
 
 library TetrisBuffer
 {
-    asm Allocate(in int count, out MemoryAddress value)
+    asm Allocate(in int count, out pointer value)
     {
         load r2, count;
         new r0, int[r2];
         store r0, value;
         ret;
     }
-    asm Release(in MemoryAddress data)
+    asm Release(in pointer data)
     {
         load r0, data;
         free r0;
         ret;
     }
-    asm Read(in MemoryAddress data, in int index, out int value) pure
+    asm Read(in pointer data, in int index, out int value) pure
     {
         load r0, data;
         load r1, value.Data;
@@ -43,7 +43,7 @@ library TetrisBuffer
         copy r0, int[r2..r3], r1, int[1];
         ret;
     }
-    asm Write(in MemoryAddress data, in int index, in int value)
+    asm Write(in pointer data, in int index, in int value)
     {
         load r0, value.Data;
         load r1, data;
@@ -52,14 +52,14 @@ library TetrisBuffer
         copy r0, int[1], r1, int[r2..r3];
         ret;
     }
-    asm Clear(in MemoryAddress data, in int count)
+    asm Clear(in pointer data, in int count)
     {
         load r0, data;
         load r2, count;
         fill r0, int[r2], 0;
         ret;
     }
-    asm Copy(in MemoryAddress source, in MemoryAddress target, in int count)
+    asm Copy(in pointer source, in pointer target, in int count)
     {
         load r0, source;
         load r1, target;
@@ -133,7 +133,7 @@ library TetrisHost
         TetrisBuffer.Write(colors.Data, index.value, color);
         WriteAlpha(opacity.Data, index.value, alpha);
     }
-    asm WriteAlpha(in MemoryAddress data, in int index, in float value)
+    asm WriteAlpha(in pointer data, in int index, in float value)
     {
         load r0, value.Data;
         load r1, data;
@@ -153,14 +153,14 @@ library TetrisHost
     }
     node EndFrame() {}
     [Export]
-    asm GetColors(out MemoryAddress value) pure
+    asm GetColors(out pointer value) pure
     {
         load r0, TetrisHost.colors.Data;
         store r0, value;
         ret;
     }
     [Export]
-    asm GetOpacity(out MemoryAddress value) pure
+    asm GetOpacity(out pointer value) pure
     {
         load r0, TetrisHost.opacity.Data;
         store r0, value;
@@ -1178,8 +1178,8 @@ public:
     }
 
 private:
-    MemoryAddress board = null;
-    MemoryAddress bag = null;
+    pointer board = null;
+    pointer bag = null;
     int bagIndex = 7;
     int piece = 0;
     int nextPiece = 0;

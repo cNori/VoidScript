@@ -1,8 +1,7 @@
 #include "VoidScriptEditorPlugin.h"
 #include "Engine/Core/Log.h"
 
-VoidScriptEditorPlugin::VoidScriptEditorPlugin(const SpawnParams& params)
-    : EditorPlugin(params)
+VoidScriptEditorPlugin::VoidScriptEditorPlugin(const SpawnParams& params) : EditorPlugin(params)
 {
     _description.Name = TEXT("VoidScript Editor");
     _description.Category = TEXT("Scripting");

@@ -25,7 +25,7 @@ foreach (string declaration in new[] {"graph", "struct", "enum", "interface", "l
     }
 }
 Console.WriteLine("DECLARATION_COMPLETION_PASS no suggestions while introducing container/function names");
-foreach (string type in new[] {"int", "const int", "in float", "out exec", "MemoryAddress", "const int[10]&", "Wildcard[{int X, float Y}]", "Array<int>", "UI.Widget&", "T"})
+foreach (string type in new[] {"int", "const int", "in float", "out exec", "pointer", "const int[10]&", "Wildcard[{int X, float Y}]", "Array<int>", "UI.Widget&", "T"})
 {
     string source = type + " Fresh";
     var snapshot = new CodeAnalysis { Source = source, Symbols = new[] {new VECodeSymbol {Name="Array",Kind="graph"}, new VECodeSymbol {Name="Widget",Kind="interface"}, new VECodeSymbol {Name="T",Kind="template"}}, Tokens = CodeLanguage.Tokenize(source) };
@@ -242,3 +242,57 @@ var tagDoc=new CodeDocument();tagDoc.SetText("#tag [struct,graph] Asset(const bo
 Need(InkAt(tagDoc,"tag")==CodeInk.Preprocessor,"tag declaration keyword");
 Need(InkAt(tagDoc,"const")==CodeInk.Keyword,"tag shares parameter qualifier highlighting");
 Console.WriteLine("TAG_EDITOR_PASS metadata declaration keyword and parameter qualifiers");
+
+// A deliberately stalled native operation must never become a tab-close wait.
+EditorBackgroundWork.Initialize();
+using (var entered = new ManualResetEventSlim())
+using (var release = new ManualResetEventSlim())
+{
+    VECodeTools.Compile = (source,path) => { entered.Set(); release.Wait(); return new VECodeCompileResult {Success=true}; };
+    var compiler = new CodeCompiler("test.VoidScript");
+    var pending = compiler.Start("graph Test {}");
+    Need(entered.Wait(TimeSpan.FromSeconds(5)), "native compile did not start");
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    compiler.Dispose();
+    Need(timer.ElapsedMilliseconds < 200 && !pending.IsCompleted, "tab close waited for native compile");
+    release.Set();
+    await pending.WaitAsync(TimeSpan.FromSeconds(5));
+}
+using (var entered = new ManualResetEventSlim())
+using (var release = new ManualResetEventSlim())
+{
+    int caller = Environment.CurrentManagedThreadId;
+    VECodeTools.Native = () => Array.Empty<VECodeSymbol>();
+    VECodeTools.Instructions = () => new[] {new VECodeSymbol {Name="move",Kind="instruction"}};
+    VECodeTools.Project = () => { Need(Environment.CurrentManagedThreadId != caller,"project scan ran on UI caller"); entered.Set();release.Wait();return Array.Empty<string>(); };
+    var timer=System.Diagnostics.Stopwatch.StartNew();
+    CodeLanguage.RefreshLibraries();
+    Need(timer.ElapsedMilliseconds < 200,"opening editor waited for project scan");
+    Need(entered.Wait(TimeSpan.FromSeconds(5)),"background project scan did not start");
+    Need(!CodeLanguage.Libraries.IsCompleted,"project scan gate was not tested");
+    release.Set();
+    await CodeLanguage.Libraries.WaitAsync(TimeSpan.FromSeconds(5));
+}
+using (var entered = new ManualResetEventSlim())
+using (var release = new ManualResetEventSlim())
+using (var shuttingDown = new ManualResetEventSlim())
+{
+    var running = EditorBackgroundWork.Run(() => { entered.Set(); release.Wait(); return true; });
+    Need(entered.Wait(TimeSpan.FromSeconds(5)), "tracked native job did not start");
+    var shutdown = Task.Run(() => { shuttingDown.Set(); CodeLanguage.Shutdown(); });
+    Need(shuttingDown.Wait(TimeSpan.FromSeconds(5)), "plugin shutdown did not start");
+    Need(!shutdown.Wait(100), "plugin unload did not wait for a running native call");
+    release.Set();
+    await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+    await running;
+}
+EditorBackgroundWork.Initialize();
+Need(await EditorBackgroundWork.Run(() => true), "jobs did not restart after plugin reload");
+CodeLanguage.Shutdown();
+Console.WriteLine("EDITOR_RESPONSIVENESS_PASS close detaches native compile, project scan stays off UI caller, unload drains work");
+foreach(string path in new[]{"Content/Standard/Standard.VoidScript","Source/VoidScript/Host/Generated/FlaxRender2D.VoidScript"})
+{
+    if(!File.Exists(path))continue;
+    var timer=System.Diagnostics.Stopwatch.StartNew();var large=new CodeDocument();large.SetText(File.ReadAllText(path));
+    Console.WriteLine($"EDITOR_DOCUMENT_TIME {path}: {timer.Elapsed.TotalMilliseconds:F1} ms, {large.Lines.Count} lines");
+}

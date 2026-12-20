@@ -2,7 +2,7 @@
 // storage and must be released; reflected type/field/data views are borrowed.
 library SourceReflection
 {
-    asm Address(in const char8[count]& text, out MemoryAddress value) pure
+    asm Address(in const char8[count]& text, out pointer value) pure
     {
         load r0, text.Data;
         store r0, value;
@@ -47,15 +47,15 @@ library SourceReflection
     }
 }
 
-library MemoryAddress
+library pointer
 {
-    asm Assign(in MemoryAddress& target, in MemoryAddress value)
+    asm Assign(in pointer& target, in pointer value)
     {
         load r0, value;
         store r0, target;
         ret;
     }
-    asm IsNull(in MemoryAddress value, out bool result) pure
+    asm IsNull(in pointer value, out bool result) pure
     {
         load r0, value;
         equal r1, r0, null;
@@ -70,17 +70,17 @@ blueprint ScriptableAsset<T Type>
 {
 public:
     node AssetAttributeSaveSnapshot(in const T& value,
-        out MemoryAddress snapshot, out bool success)
+        out pointer snapshot, out bool success)
     {
         local
         {
             bool binary = false;
             bool okay = true;
         }
-        MemoryAddress.Assign(snapshot, null);
+        pointer.Assign(snapshot, null);
         bool.Assign(success, false);
         node view = T.GetReflection(value);
-        Branch(execute, MemoryAddress.IsNull(view.data))
+        Branch(execute, pointer.IsNull(view.data))
         {
             true: { return; }
             false: { }
@@ -108,7 +108,7 @@ public:
         node tagWritten = VoidScriptRuntime.ReflectionServices.SetTextField(record.value,tagName.value,typeName.value,typeNameCount.value);
         bool.Assign(okay,tagWritten.value);
         node metadata = VoidScriptRuntime.ReflectionServices.AttributeArgument(view.type,assetName.value,1ul);
-        Branch(execute,bool.Not(MemoryAddress.IsNull(metadata.value)))
+        Branch(execute,bool.Not(pointer.IsNull(metadata.value)))
         {
             true:
             {
@@ -136,7 +136,7 @@ public:
                         node fieldTypeName = VoidScriptRuntime.ReflectionServices.TypeName(fieldType.value);
                         node address = VoidScriptRuntime.ReflectionServices.FieldAddress(field.value,view.data);
                         node literal = VoidScriptRuntime.ReflectionServices.ReadValue(fieldType.value,address.value);
-                        Branch(execute,MemoryAddress.IsNull(literal.value))
+                        Branch(execute,pointer.IsNull(literal.value))
                         {
                             true: { bool.Assign(okay,false); }
                             false:
@@ -157,8 +157,8 @@ public:
             true:
             {
                 node built = VoidScriptRuntime.ReflectionServices.BuildRecord(record.value,binary);
-                MemoryAddress.Assign(snapshot,built.value);
-                bool.Assign(success,bool.Not(MemoryAddress.IsNull(built.value)));
+                pointer.Assign(snapshot,built.value);
+                bool.Assign(success,bool.Not(pointer.IsNull(built.value)));
             }
             false: { }
         }
@@ -166,16 +166,16 @@ public:
     }
 
     node AssetAttributeLoadSnapshot(in T& value,
-        in MemoryAddress snapshot, out bool success)
+        in pointer snapshot, out bool success)
     {
         local
         {
             bool okay = true;
-            Array<MemoryAddress> pending;
+            Array<pointer> pending;
         }
         bool.Assign(success,false);
         node view = T.GetReflection(value);
-        Branch(execute,bool.Or(MemoryAddress.IsNull(snapshot),MemoryAddress.IsNull(view.data)))
+        Branch(execute,bool.Or(pointer.IsNull(snapshot),pointer.IsNull(view.data)))
         {
             true: { return; }
             false: { }
@@ -193,7 +193,7 @@ public:
         node bytes = VoidScriptRuntime.ReflectionServices.TextData(snapshot);
         node length = VoidScriptRuntime.ReflectionServices.TextLength(snapshot);
         node record = VoidScriptRuntime.ReflectionServices.ParseRecord(bytes.value,length.value);
-        Branch(execute,MemoryAddress.IsNull(record.value))
+        Branch(execute,pointer.IsNull(record.value))
         {
             true: { return; }
             false: { }
@@ -230,7 +230,7 @@ public:
                                         node address = VoidScriptRuntime.ReflectionServices.FieldAddress(field.value,view.data);
                                         node prepared = VoidScriptRuntime.ReflectionServices.PrepareValue(fieldType.value,address.value,source.value);
                                         VoidScriptRuntime.ReflectionServices.ReleaseText(source.value);
-                                        Branch(execute,MemoryAddress.IsNull(prepared.value))
+                                        Branch(execute,pointer.IsNull(prepared.value))
                                         {
                                             true: { bool.Assign(okay,false); }
                                             false: { pending.AddItem(prepared.value); }
@@ -291,7 +291,7 @@ public:
         node pathAddress = SourceReflection.Address(path);
         node pathCount = SourceReflection.TextCount(path);
         node text = VoidScriptRuntime.ReflectionServices.ReadFile(pathAddress.value,pathCount.value);
-        Branch(execute,bool.Not(MemoryAddress.IsNull(text.value)))
+        Branch(execute,bool.Not(pointer.IsNull(text.value)))
         {
             true:
             {

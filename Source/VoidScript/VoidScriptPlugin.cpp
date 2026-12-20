@@ -1,8 +1,7 @@
 #include "VoidScriptPlugin.h"
 #include "Engine/Core/Log.h"
 
-VoidScriptPlugin::VoidScriptPlugin(const SpawnParams& params)
-    : GamePlugin(params)
+VoidScriptPlugin::VoidScriptPlugin(const SpawnParams& params) : GamePlugin(params)
 {
     _description.Name = TEXT("VoidScript");
     _description.Category = TEXT("Scripting");

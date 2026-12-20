@@ -1,8 +1,0 @@
-// UE5 enum counterpart: EOrientation. Names omit engine prefixes.
-namespace UI;
-
-enum Orientation : byte
-{
-    Horizontal,
-    Vertical,
-}

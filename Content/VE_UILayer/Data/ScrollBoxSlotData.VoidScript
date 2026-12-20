@@ -1,8 +1,0 @@
-// Parent-specific value storage; no methods.
-// API/state skeleton: TODO bodies are intentionally unimplemented.
-namespace UI;
-
-struct ScrollBoxSlotData : UI.ContentSlotData
-{
-
-}

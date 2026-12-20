@@ -570,39 +570,39 @@ library GraphCases
     }
 }
 
-// Regressions exposed by the live retained UI editor.
-blueprint UILiveBase
+// Generic blueprint composition, nullable graph and array regressions.
+blueprint CompositionBase
 {
     int Handle = -1;
     node Attach(in int id) { int.Assign(Handle, id); }
 }
-blueprint UILiveChild : UILiveBase
+blueprint CompositionChild : CompositionBase
 {
     node Make(in int id) { Attach(id); }
     node Update(in int id) { int.Assign(Handle, id); }
 }
-graph UILiveHost
+graph CompositionHost
 {
-    UILiveChild A;
-    UILiveChild B;
+    CompositionChild A;
+    CompositionChild B;
     node Make() { A.Make(7); B.Make(9); }
     node Read(out int result) { A.Update(42); int.Assign(result, int.Add(A.Handle, B.Handle)); }
     node Destroy() { }
 }
-graph UILiveBox
+graph CompositionBox
 {
     int Value;
     node Make(in int value) { int.Assign(Value, value); }
-    node Copy(in const UILiveBox& source) { int.Assign(Value, source.Value); }
+    node Copy(in const CompositionBox& source) { int.Assign(Value, source.Value); }
     node Destroy() { }
     node Read(out int value) pure { int.Assign(value, Value); }
 }
-[Export] library UILiveCases
+[Export] library CompositionCases
 {
-    UILiveHost Host;
-    UILiveBox Box;
-    UILiveBox Empty;
-    Array<UILiveBox> Boxes;
+    CompositionHost Host;
+    CompositionBox Box;
+    CompositionBox Empty;
+    Array<CompositionBox> Boxes;
     Array<uint> Pixels;
     const uint[4] Fixed = [4278190335u,16711935u,65535u,4294967295u];
     node InheritedBlueprint(out int result) { Host.Make(); node value = Host.Read(); int.Assign(result, value.result); Host.Destroy(); }

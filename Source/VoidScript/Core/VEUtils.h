@@ -12,8 +12,16 @@
 /// <summary>
 /// Private utilities shared explicitly with the VoidScript core.
 /// </summary>
-namespace VoidScriptRuntime { class NativeBindings; class ModuleInstance; }
-namespace VoidScriptRuntime { class CompositeValue; class RuntimeTypeRegistry; }
+namespace VoidScriptRuntime
+{
+    class NativeBindings;
+    class ModuleInstance;
+} // namespace VoidScriptRuntime
+namespace VoidScriptRuntime
+{
+    class CompositeValue;
+    class RuntimeTypeRegistry;
+} // namespace VoidScriptRuntime
 
 class VEUtils
 {
@@ -23,7 +31,7 @@ class VEUtils
     friend struct SourceModel;
     friend struct AssemblyInstruction;
     friend struct AssemblyVariable;
-    friend class  Diagnostic;
+    friend class Diagnostic;
     friend class IContainer;
     friend class NodeDeclaration;
     friend class TagDeclaration;
@@ -61,18 +69,35 @@ class VEUtils
     friend class VoidScriptRuntime::RuntimeTypeRegistry;
     friend struct WildcardBinding;
     friend class WildcardSpecializer;
+
 public:
     // Language literals always use '.', independently of the host UI locale.
     static double ParseDouble(const char* text, char** end)
     {
 #if defined(_WIN32)
-        struct NumericLocale { _locale_t Value; NumericLocale() : Value(_create_locale(LC_NUMERIC,"C")) {} ~NumericLocale() { _free_locale(Value); } };
+        struct NumericLocale
+        {
+            _locale_t Value;
+            NumericLocale() : Value(_create_locale(LC_NUMERIC, "C")) {}
+            ~NumericLocale()
+            {
+                _free_locale(Value);
+            }
+        };
         static const NumericLocale locale;
-        return _strtod_l(text,end,locale.Value);
+        return _strtod_l(text, end, locale.Value);
 #else
-        struct NumericLocale { locale_t Value; NumericLocale() : Value(newlocale(LC_NUMERIC_MASK,"C",nullptr)) {} ~NumericLocale() { freelocale(Value); } };
+        struct NumericLocale
+        {
+            locale_t Value;
+            NumericLocale() : Value(newlocale(LC_NUMERIC_MASK, "C", nullptr)) {}
+            ~NumericLocale()
+            {
+                freelocale(Value);
+            }
+        };
         static const NumericLocale locale;
-        return strtod_l(text,end,locale.Value);
+        return strtod_l(text, end, locale.Value);
 #endif
     }
     // ASCII character classification. '_' is an identifier character, not a letter.
@@ -92,8 +117,7 @@ public:
 private:
     /// <summary>Shared object handle. Delete clears the object for all handles; the control block lives until the last release.</summary>
     /// <remarks>Adopt each raw object only once. Distinct handles may copy/release concurrently. Object mutation and Delete require external synchronization.</remarks>
-    template<typename T>
-    class SharedObject
+    template <typename T> class SharedObject
     {
         struct Data
         {
@@ -125,9 +149,9 @@ private:
         static size_t ReadReferences(size_t* value) noexcept
         {
 #if defined(_MSC_VER) && defined(_WIN64)
-            return static_cast<size_t>(_InterlockedCompareExchange64(reinterpret_cast<volatile __int64*>(value),0,0));
+            return static_cast<size_t>(_InterlockedCompareExchange64(reinterpret_cast<volatile __int64*>(value), 0, 0));
 #elif defined(_MSC_VER)
-            return static_cast<size_t>(_InterlockedCompareExchange(reinterpret_cast<volatile long*>(value),0,0));
+            return static_cast<size_t>(_InterlockedCompareExchange(reinterpret_cast<volatile long*>(value), 0, 0));
 #else
             return __atomic_load_n(value, __ATOMIC_RELAXED);
 #endif
@@ -163,8 +187,15 @@ private:
         {
             if (object)
             {
-                try { _data = new Data{ object, 1 }; }
-                catch (...) { delete object; throw; }
+                try
+                {
+                    _data = new Data{object, 1};
+                }
+                catch (...)
+                {
+                    delete object;
+                    throw;
+                }
             }
         }
         SharedObject(const SharedObject& other) noexcept : _data(other._data)
@@ -176,7 +207,10 @@ private:
         {
             other._data = nullptr;
         }
-        ~SharedObject() { Release(); }
+        ~SharedObject()
+        {
+            Release();
+        }
 
         SharedObject& operator=(const SharedObject& other) noexcept
         {
@@ -202,19 +236,49 @@ private:
             return *this;
         }
 
-        T* Get() const noexcept { return _data ? _data->Object : nullptr; }
-        size_t ReferenceCount() const noexcept { return _data ? ReadReferences(&_data->References) : 0; }
-        explicit operator bool() const noexcept { return Get() != nullptr; }
+        T* Get() const noexcept
+        {
+            return _data ? _data->Object : nullptr;
+        }
+        size_t ReferenceCount() const noexcept
+        {
+            return _data ? ReadReferences(&_data->References) : 0;
+        }
+        explicit operator bool() const noexcept
+        {
+            return Get() != nullptr;
+        }
         // Dereferencing a null/deleted object is intentionally unchecked.
-        T* operator->() const noexcept { return Get(); }
-        T& operator*() const noexcept { return *Get(); }
-        bool operator==(decltype(nullptr)) const noexcept { return Get() == nullptr; }
-        bool operator!=(decltype(nullptr)) const noexcept { return Get() != nullptr; }
-        friend bool operator==(decltype(nullptr), const SharedObject& value) noexcept { return value.Get() == nullptr; }
-        friend bool operator!=(decltype(nullptr), const SharedObject& value) noexcept { return value.Get() != nullptr; }
+        T* operator->() const noexcept
+        {
+            return Get();
+        }
+        T& operator*() const noexcept
+        {
+            return *Get();
+        }
+        bool operator==(decltype(nullptr)) const noexcept
+        {
+            return Get() == nullptr;
+        }
+        bool operator!=(decltype(nullptr)) const noexcept
+        {
+            return Get() != nullptr;
+        }
+        friend bool operator==(decltype(nullptr), const SharedObject& value) noexcept
+        {
+            return value.Get() == nullptr;
+        }
+        friend bool operator!=(decltype(nullptr), const SharedObject& value) noexcept
+        {
+            return value.Get() != nullptr;
+        }
 
         /// <summary>Releases only this handle. The last handle destroys the object and control block.</summary>
-        void Reset() noexcept { Release(); }
+        void Reset() noexcept
+        {
+            Release();
+        }
         void Reset(T* object)
         {
             if (object && object == Get())
@@ -235,18 +299,20 @@ private:
         }
     };
 
-
     /// <summary>
     /// Owned contiguous array of copy-constructible values; no default construction of spare capacity.
     /// </summary>
-    template<typename T>
-    class Array
+    template <typename T> class Array
     {
         T* _data = nullptr;
         size_t _count = 0;
         size_t _capacity = 0;
 
-        static size_t Maximum() noexcept { static_assert(alignof(T) <= alignof(max_align_t), "Array requires fundamental alignment in C++14."); return static_cast<size_t>(-1) / sizeof(T); }
+        static size_t Maximum() noexcept
+        {
+            static_assert(alignof(T) <= alignof(max_align_t), "Array requires fundamental alignment in C++14.");
+            return static_cast<size_t>(-1) / sizeof(T);
+        }
         static void Destroy(T* data, size_t count) noexcept
         {
             while (count != 0)
@@ -287,7 +353,10 @@ private:
             _data = data;
             _count = _capacity = other._count;
         }
-        Array(Array&& other) noexcept { Swap(other); }
+        Array(Array&& other) noexcept
+        {
+            Swap(other);
+        }
         ~Array()
         {
             Clear();
@@ -312,18 +381,51 @@ private:
             return *this;
         }
 
-        size_t Count() const noexcept { return _count; }
-        size_t Capacity() const noexcept { return _capacity; }
-        bool IsEmpty() const noexcept { return _count == 0; }
-        T* Data() noexcept { return _data; }
-        const T* Data() const noexcept { return _data; }
+        size_t Count() const noexcept
+        {
+            return _count;
+        }
+        size_t Capacity() const noexcept
+        {
+            return _capacity;
+        }
+        bool IsEmpty() const noexcept
+        {
+            return _count == 0;
+        }
+        T* Data() noexcept
+        {
+            return _data;
+        }
+        const T* Data() const noexcept
+        {
+            return _data;
+        }
         // Index access is intentionally unchecked.
-        T& operator[](size_t index) noexcept { return _data[index]; }
-        const T& operator[](size_t index) const noexcept { return _data[index]; }
-        T* begin() noexcept { return _data; }
-        const T* begin() const noexcept { return _data; }
-        T* end() noexcept { return _count ? _data + _count : _data; }
-        const T* end() const noexcept { return _count ? _data + _count : _data; }
+        T& operator[](size_t index) noexcept
+        {
+            return _data[index];
+        }
+        const T& operator[](size_t index) const noexcept
+        {
+            return _data[index];
+        }
+        T* begin() noexcept
+        {
+            return _data;
+        }
+        const T* begin() const noexcept
+        {
+            return _data;
+        }
+        T* end() noexcept
+        {
+            return _count ? _data + _count : _data;
+        }
+        const T* end() const noexcept
+        {
+            return _count ? _data + _count : _data;
+        }
 
         /// <summary>Geometric growth. False for size overflow; allocation/construction failures throw.</summary>
         /// <remarks>Growth invalidates pointers/references. Copies live values before replacing storage.</remarks>
@@ -461,16 +563,31 @@ private:
         } _storage;
         char* _data = _storage.Small;
         size_t _length = 0;
-        bool IsSmall() const noexcept { return _data==_storage.Small; }
-        void ReleaseHeap() noexcept { if(!IsSmall())delete[] _data; }
+        bool IsSmall() const noexcept
+        {
+            return _data == _storage.Small;
+        }
+        void ReleaseHeap() noexcept
+        {
+            if (!IsSmall())
+                delete[] _data;
+        }
         void MoveFrom(String& other) noexcept
         {
-            _length=other._length;
-            if(other.IsSmall())
-            { _data=_storage.Small;memcpy(_storage.Small,other._data,_length+1); }
+            _length = other._length;
+            if (other.IsSmall())
+            {
+                _data = _storage.Small;
+                memcpy(_storage.Small, other._data, _length + 1);
+            }
             else
-            { _data=other._data;_storage.HeapCapacity=other._storage.HeapCapacity; }
-            other._data=other._storage.Small;other._length=0;other._storage.Small[0]='\0';
+            {
+                _data = other._data;
+                _storage.HeapCapacity = other._storage.HeapCapacity;
+            }
+            other._data = other._storage.Small;
+            other._length = 0;
+            other._storage.Small[0] = '\0';
         }
 
         static size_t Count(const char* text) noexcept
@@ -496,8 +613,10 @@ private:
             // Allocate/copy before releasing the old buffer: text may alias this string.
             char* data = new char[capacity + 1];
             size_t offset = append ? _length : 0;
-            if (append && _length)memcpy(data,_data,_length);
-            if(count)memcpy(data+offset,text,count);
+            if (append && _length)
+                memcpy(data, _data, _length);
+            if (count)
+                memcpy(data + offset, text, count);
             size_t length = offset + count;
             data[length] = '\0';
             ReleaseHeap();
@@ -509,11 +628,26 @@ private:
 
     public:
         String() noexcept = default;
-        explicit String(char value) { Assign(&value, 1); }
-        explicit String(const char* text) { Assign(text); }
-        String(const String& other) { Assign(other.CStr(), other._length); }
-        String(String&& other) noexcept { MoveFrom(other); }
-        ~String() { ReleaseHeap(); }
+        explicit String(char value)
+        {
+            Assign(&value, 1);
+        }
+        explicit String(const char* text)
+        {
+            Assign(text);
+        }
+        String(const String& other)
+        {
+            Assign(other.CStr(), other._length);
+        }
+        String(String&& other) noexcept
+        {
+            MoveFrom(other);
+        }
+        ~String()
+        {
+            ReleaseHeap();
+        }
 
         String& operator=(const String& other)
         {
@@ -532,13 +666,31 @@ private:
         }
 
         /// <summary>Borrowed, always null-terminated. Reallocation/moving/destruction can invalidate it.</summary>
-        const char* CStr() const noexcept { return _data; }
+        const char* CStr() const noexcept
+        {
+            return _data;
+        }
         // Unchecked byte access; index must be less than Length().
-        char& operator[](size_t index) noexcept { return _data[index]; }
-        const char& operator[](size_t index) const noexcept { return _data[index]; }
-        size_t Length() const noexcept { return _length; }
-        size_t Capacity() const noexcept { return IsSmall() ? sizeof(_storage.Small)-1 : _storage.HeapCapacity; }
-        bool IsEmpty() const noexcept { return _length == 0; }
+        char& operator[](size_t index) noexcept
+        {
+            return _data[index];
+        }
+        const char& operator[](size_t index) const noexcept
+        {
+            return _data[index];
+        }
+        size_t Length() const noexcept
+        {
+            return _length;
+        }
+        size_t Capacity() const noexcept
+        {
+            return IsSmall() ? sizeof(_storage.Small) - 1 : _storage.HeapCapacity;
+        }
+        bool IsEmpty() const noexcept
+        {
+            return _length == 0;
+        }
         void Clear() noexcept
         {
             _length = 0;
@@ -552,9 +704,11 @@ private:
             if (capacity <= Capacity())
                 return true;
             return Grow(capacity, CStr(), _length, false);
-
         }
-        bool Assign(const char* text) { return Assign(text, Count(text)); }
+        bool Assign(const char* text)
+        {
+            return Assign(text, Count(text));
+        }
         /// <summary>Copies a valid byte range, including slices of this string. Null is valid only for zero bytes.</summary>
         bool Assign(const char* text, size_t length)
         {
@@ -569,9 +723,18 @@ private:
                 _data[length] = '\0';
             return true;
         }
-        bool Append(const String& text) { return Append(text.CStr(),text.Length()); }
-        bool Append(char value) { return Append(&value,1); }
-        bool Append(const char* text) { return Append(text, Count(text)); }
+        bool Append(const String& text)
+        {
+            return Append(text.CStr(), text.Length());
+        }
+        bool Append(char value)
+        {
+            return Append(&value, 1);
+        }
+        bool Append(const char* text)
+        {
+            return Append(text, Count(text));
+        }
         /// <summary>Appends a valid byte range; self-append and substring append are supported.</summary>
         bool Append(const char* text, size_t length)
         {
@@ -599,7 +762,7 @@ private:
         String Substring(size_t startIndex) const
         {
             if (startIndex > _length)
-                throw SubstringOutOfRange{ startIndex, 0, _length };
+                throw SubstringOutOfRange{startIndex, 0, _length};
             return Substring(startIndex, _length - startIndex);
         }
 
@@ -607,7 +770,7 @@ private:
         String Substring(size_t startIndex, size_t length) const
         {
             if (startIndex > _length || length > _length - startIndex)
-                throw SubstringOutOfRange{ startIndex, length, _length };
+                throw SubstringOutOfRange{startIndex, length, _length};
             String result;
             result.Assign(CStr() + startIndex, length);
             return result;
@@ -617,7 +780,7 @@ private:
         {
             if (_length != other._length)
                 return false;
-            return !_length || memcmp(_data,other._data,_length)==0;
+            return !_length || memcmp(_data, other._data, _length) == 0;
         }
     };
 };

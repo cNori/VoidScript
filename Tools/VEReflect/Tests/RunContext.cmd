@@ -1,20 +1,23 @@
 @echo off
 setlocal
+for %%R in ("%~dp0../../..") do set "REPO=%%~fR"
 where cl >nul 2>nul
 if errorlevel 1 (
  for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
 )
 pushd "%~dp0../../.."
 if not exist Cache\VE_Reflect\FlaxContextTests mkdir Cache\VE_Reflect\FlaxContextTests
-cl Tools\VEReflect\Tests\FlaxBuildContext.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\Adapter.exe /Fo:Cache\VE_Reflect\FlaxContextTests\Adapter.obj
+call "%REPO%\Tools\BuildCore.cmd" "%REPO%\Cache\Core\Debug" Debug
+if errorlevel 1 exit /b 1
+cl Tools\VEReflect\Tests\FlaxBuildContext.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\Adapter.exe /Fo:Cache\VE_Reflect\FlaxContextTests\Adapter.obj "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
 if not "%errorlevel%"=="0" exit /b 1
 Cache\VE_Reflect\FlaxContextTests\Adapter.exe
 if not "%errorlevel%"=="0" exit /b 1
-cl Tools\VEReflect\Tests\ArrayFormatting.cpp Source\VoidScript\Core\Text\Source.cpp Source\VoidScript\Core\Text\SourceModel.cpp Source\VoidScript\Core\Project\Settings.cpp Source\VoidScript\Core\Graph\NodeInstance.cpp Source\VoidScript\Diagnostic.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\ArrayFormatting.exe /Fo:Cache\VE_Reflect\FlaxContextTests\
+cl Tools\VEReflect\Tests\ArrayFormatting.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\ArrayFormatting.exe /Fo:Cache\VE_Reflect\FlaxContextTests\ "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
 if not "%errorlevel%"=="0" exit /b 1
 Cache\VE_Reflect\FlaxContextTests\ArrayFormatting.exe
 if not "%errorlevel%"=="0" exit /b 1
-cl Tools\VEReflect\Tests\ProgramEntries.cpp Source\VoidScript\Core\Graph\Lookup.cpp Source\VoidScript\Core\Text\Source.cpp Source\VoidScript\Core\Graph\NodeInstance.cpp Source\VoidScript\Diagnostic.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\ProgramEntries.exe /Fo:Cache\VE_Reflect\FlaxContextTests\
+cl Tools\VEReflect\Tests\ProgramEntries.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fe:Cache\VE_Reflect\FlaxContextTests\ProgramEntries.exe /Fo:Cache\VE_Reflect\FlaxContextTests\ "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
 if not "%errorlevel%"=="0" exit /b 1
 Cache\VE_Reflect\FlaxContextTests\ProgramEntries.exe
 if not "%errorlevel%"=="0" exit /b 1
@@ -42,7 +45,7 @@ Binaries\Tools\VE_Reflect.exe bind --project Tools\VEReflect\Tests\Folders.VoidP
 if not "%errorlevel%"=="0" exit /b 1
 powershell -NoProfile -Command "$p=Get-Content Cache/VE_Reflect/FolderProbe/FolderProbe.reflect.json -Raw|ConvertFrom-Json;$s=Get-Content Cache/VE_Reflect/FolderProbe/FolderProbe.VoidScript -Raw;if($p.unavailable_sources.Count -ne 1 -or $p.unavailable_sources[0].file -notlike '*Unavailable.h' -or !$s.Contains('struct UnusedData') -or !$s.Contains('enum UnusedEnum') -or $p.types.name -notcontains 'CppOnly'){throw 'Full-source discovery/projection failed'};Write-Output 'FULL_FOLDER_REFLECT_PASS unused types/enums, implementation metadata, generated exclusion and unavailable-unit diagnostics'"
 if not "%errorlevel%"=="0" exit /b 1
-cl Tools\VEReflect\Tests\FolderProbe.cpp Cache\VE_Reflect\FolderProbe\FolderProbe.reflect.cpp Source\VE_Reflect\VE_Reflect.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /ISource\VE_Reflect /Fe:Cache\VE_Reflect\FlaxContextTests\FolderProbe.exe /Fo:Cache\VE_Reflect\FlaxContextTests\
+cl Tools\VEReflect\Tests\FolderProbe.cpp Cache\VE_Reflect\FolderProbe\FolderProbe.reflect.cpp /nologo /std:c++14 /EHsc /utf-8 /W4 /UNDEBUG /D_CRT_SECURE_NO_WARNINGS /ISource\VE_Reflect /Fe:Cache\VE_Reflect\FlaxContextTests\FolderProbe.exe /Fo:Cache\VE_Reflect\FlaxContextTests\ "%REPO%\Cache\Core\Debug\VoidScriptCore.lib"
 if not "%errorlevel%"=="0" exit /b 1
 Cache\VE_Reflect\FlaxContextTests\FolderProbe.exe
 if not "%errorlevel%"=="0" exit /b 1

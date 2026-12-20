@@ -5,8 +5,8 @@
 class Tokenizer
 {
 public:
-	struct Token
-	{
+    struct Token
+    {
         enum Kind
         {
             Invalid,
@@ -28,11 +28,10 @@ public:
         int col;
         bool IsTrivia() const
         {
-            return kind == Tokenizer::Token::Kind::Whitespace ||
-                kind == Tokenizer::Token::Kind::NewLine ||
-                kind == Tokenizer::Token::Kind::Comment;
+            return kind == Tokenizer::Token::Kind::Whitespace || kind == Tokenizer::Token::Kind::NewLine ||
+                   kind == Tokenizer::Token::Kind::Comment;
         }
-	};
+    };
 
     class Stream
     {
@@ -46,11 +45,14 @@ public:
 
         Tokenizer::Token Peek(int offset = 0)
         {
-            if (!Tokens.Count()) return Token{Token::EndOfFile, {}, 0, 0};
+            if (!Tokens.Count())
+                return Token{Token::EndOfFile, {}, 0, 0};
             size_t i = Index;
             const size_t distance = offset < 0 ? size_t(-static_cast<long long>(offset)) : size_t(offset);
-            if (offset < 0) i = distance > i ? 0 : i - distance;
-            else i = distance > Tokens.Count() - 1 - i ? Tokens.Count() - 1 : i + distance;
+            if (offset < 0)
+                i = distance > i ? 0 : i - distance;
+            else
+                i = distance > Tokens.Count() - 1 - i ? Tokens.Count() - 1 : i + distance;
             return Tokens[i];
         }
 
@@ -63,10 +65,16 @@ public:
 
         void Advance(int count = 1)
         {
-            if (!Tokens.Count()) { Index = 0; return; }
+            if (!Tokens.Count())
+            {
+                Index = 0;
+                return;
+            }
             const size_t distance = count < 0 ? size_t(-static_cast<long long>(count)) : size_t(count);
-            if (count < 0) Index = distance > Index ? 0 : Index - distance;
-            else Index = distance > Tokens.Count() - 1 - Index ? Tokens.Count() - 1 : Index + distance;
+            if (count < 0)
+                Index = distance > Index ? 0 : Index - distance;
+            else
+                Index = distance > Tokens.Count() - 1 - Index ? Tokens.Count() - 1 : Index + distance;
         }
 
         bool IsEOF()
@@ -121,8 +129,8 @@ public:
         }
     };
 
-	static VEUtils::Array<Tokenizer::Token> Tokenize(const VEUtils::String& InStringRaw)
-	{
+    static VEUtils::Array<Tokenizer::Token> Tokenize(const VEUtils::String& InStringRaw)
+    {
         VEUtils::Array<Tokenizer::Token> tokens{};
         if (InStringRaw.IsEmpty())
         {
@@ -133,18 +141,16 @@ public:
         int col = 0;
         int i = 0;
 
-
-        auto Peek = [&](int off = 0) -> char
-        {
-            return (i + off < InStringRaw.Length()) ? InStringRaw[i + off] : '\0';
-        };
+        auto Peek = [&](int off = 0) -> char { return (i + off < InStringRaw.Length()) ? InStringRaw[i + off] : '\0'; };
         auto Advance = [&]() -> void
         {
-            if (i >= InStringRaw.Length()) return;
+            if (i >= InStringRaw.Length())
+                return;
 
             if (InStringRaw[i] == '\r' || InStringRaw[i] == '\n')
             {
-                if (InStringRaw[i] == '\r' && static_cast<size_t>(i + 1) < InStringRaw.Length() && InStringRaw[i + 1] == '\n')
+                if (InStringRaw[i] == '\r' && static_cast<size_t>(i + 1) < InStringRaw.Length() &&
+                    InStringRaw[i + 1] == '\n')
                     i++;
                 i++;
                 line++;
@@ -158,28 +164,16 @@ public:
         };
 
         auto Add = [&](Token::Kind kind, VEUtils::String text, int l, int c) -> void
-            {
-                tokens.Add(Tokenizer::Token
-                    {
-                        kind,
-                        text,
-                        l,
-                        c
-                    });
-            };
+        { tokens.Add(Tokenizer::Token{kind, text, l, c}); };
 
-        auto IsNewLine = [&](char c) -> bool
-            {
-                return c == '\r' || c == '\n';
-            };
+        auto IsNewLine = [&](char c) -> bool { return c == '\r' || c == '\n'; };
 
         while (i < InStringRaw.Length())
         {
             char ch = Peek();
 
-            if (i == 0 && InStringRaw.Length() >= 3 &&
-                static_cast<unsigned char>(ch) == 0xEF && static_cast<unsigned char>(Peek(1)) == 0xBB &&
-                static_cast<unsigned char>(Peek(2)) == 0xBF)
+            if (i == 0 && InStringRaw.Length() >= 3 && static_cast<unsigned char>(ch) == 0xEF &&
+                static_cast<unsigned char>(Peek(1)) == 0xBB && static_cast<unsigned char>(Peek(2)) == 0xBF)
             {
                 Add(Token::Kind::Whitespace, InStringRaw.Substring(0, 3), line, col);
                 i += 3;
@@ -210,7 +204,8 @@ public:
                 if (ch == '\r')
                 {
                     i++;
-                    if (Peek() == '\n') i++;
+                    if (Peek() == '\n')
+                        i++;
                     line++;
                     col = 0;
                 }
@@ -241,10 +236,12 @@ public:
                 case '#':
                 case '<':
                 case '>':
-                    Add(Token::Kind::ControlChar, VEUtils::String(ch), l, c); Advance();
+                    Add(Token::Kind::ControlChar, VEUtils::String(ch), l, c);
+                    Advance();
                     continue;
                 case '\n':
-                    Add(Token::Kind::NewLine, VEUtils::String(ch), l, c); Advance();
+                    Add(Token::Kind::NewLine, VEUtils::String(ch), l, c);
+                    Advance();
                     continue;
                 }
             }
@@ -273,7 +270,7 @@ public:
                 Add(Token::Kind::Comment, txt, l, c);
                 continue;
             }
-            
+
             // Delimited comments stay opaque, including any brackets or quotes inside them.
             if (ch == '/' && Peek(1) == '*')
             {
@@ -285,13 +282,17 @@ public:
                 {
                     if (Peek() == '*' && Peek(1) == '/')
                     {
-                        Advance(); Advance();
+                        Advance();
+                        Advance();
                         terminated = true;
                         break;
                     }
                     Advance();
                 }
-                Add(terminated ? Token::Kind::Comment : Token::Kind::Invalid, InStringRaw.Substring(start, i - start), l, c);
+                Add(terminated ? Token::Kind::Comment : Token::Kind::Invalid,
+                    InStringRaw.Substring(start, i - start),
+                    l,
+                    c);
                 continue;
             }
 
@@ -317,7 +318,8 @@ public:
                 int c = col;
 
                 int start = i;
-                if (ch == '-') Advance();
+                if (ch == '-')
+                    Advance();
 
                 bool dot = false;
                 while (true)
@@ -332,7 +334,8 @@ public:
                         dot = true;
                         Advance();
                     }
-                    else break;
+                    else
+                        break;
                 }
 
                 auto num = InStringRaw.Substring(start, i - start);
@@ -361,12 +364,16 @@ public:
                     if (Peek() == '\\')
                     {
                         Advance();
-                        if (i < InStringRaw.Length() && !IsNewLine(Peek())) Advance();
+                        if (i < InStringRaw.Length() && !IsNewLine(Peek()))
+                            Advance();
                     }
                     else
                         Advance();
                 }
-                Add(terminated ? (ch == '"' ? Token::Kind::String : Token::Kind::Character) : Token::Kind::Invalid,InStringRaw.Substring(start, i - start), l, c);
+                Add(terminated ? (ch == '"' ? Token::Kind::String : Token::Kind::Character) : Token::Kind::Invalid,
+                    InStringRaw.Substring(start, i - start),
+                    l,
+                    c);
                 continue;
             }
             // invalid char fallback
@@ -374,5 +381,5 @@ public:
             Advance();
         }
         return tokens;
-	}
+    }
 };

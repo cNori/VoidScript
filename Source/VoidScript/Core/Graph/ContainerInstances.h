@@ -3,10 +3,10 @@
 
 struct GraphInstance
 {
-	GraphDeclaration* Node;
+    GraphDeclaration* Node;
 };
 
 struct StructInstance
 {
-	StructDeclaration* Node;
+    StructDeclaration* Node;
 };

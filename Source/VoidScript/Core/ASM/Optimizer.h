@@ -22,12 +22,21 @@ public:
     // Registers remain shared with the parent; recursive links are rejected.
     static bool ExpandLinks(AssemblyProgram&, AssemblyProgram::Text& error);
     // Transactional: malformed labels/metadata leave the input unchanged.
-    static bool Optimize(AssemblyProgram& program, Stats& stats, AssemblyProgram::Text& error, const AssemblyValidator::Context* context = nullptr);
+    static bool Optimize(AssemblyProgram& program,
+                         Stats& stats,
+                         AssemblyProgram::Text& error,
+                         const AssemblyValidator::Context* context = nullptr);
     // Linear basic-block value tracking. Calls, control flow and memory writes
     // invalidate facts; register state at function exit remains observable.
-    static bool OptimizeMoves(AssemblyProgram&, size_t& removed, size_t& propagated, AssemblyProgram::Text& error, const AssemblyValidator::Context* context = nullptr);
+    static bool OptimizeMoves(AssemblyProgram&,
+                              size_t& removed,
+                              size_t& propagated,
+                              AssemblyProgram::Text& error,
+                              const AssemblyValidator::Context* context = nullptr);
     // Operates on bound bodies, not names guessed from source spelling. Only
     // scalar load/store/ret accessors with the same receiver are eligible.
-    static bool InlineAccessors(AssemblyProgram& program, const Accessors& accessors,
-        size_t& inlined, AssemblyProgram::Text& error);
+    static bool InlineAccessors(AssemblyProgram& program,
+                                const Accessors& accessors,
+                                size_t& inlined,
+                                AssemblyProgram::Text& error);
 };

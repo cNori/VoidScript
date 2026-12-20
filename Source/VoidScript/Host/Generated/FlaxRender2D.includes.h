@@ -8,4 +8,3 @@
 #include "Engine/Platform/Windows/WindowsWindow.h"
 #include "Engine/Platform/CreateWindowSettings.h"
 #include "VoidScript/Host/ScreenHost.h"
-#include "VoidScript/UI/EditorWindowBridge.h"

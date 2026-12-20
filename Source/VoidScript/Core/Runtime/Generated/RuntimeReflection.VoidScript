@@ -13,85 +13,88 @@ namespace VoidScriptRuntime
 library ReflectionServices
 {
     [External("C++", "VoidScriptRuntime::ReflectionServices::AddGroupMember(void *,void *,void *,void *,void *) -> bool [cc=1]")]
-    event AddGroupMember(in MemoryAddress record, in MemoryAddress group, in MemoryAddress type, in MemoryAddress name, in MemoryAddress in_value, out bool value);
+    event AddGroupMember(in pointer record, in pointer group, in pointer type, in pointer name, in pointer in_value, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::AttributeArgument(void *,void *,unsigned long long) -> void * [cc=1]")]
-    event AttributeArgument(in MemoryAddress type, in MemoryAddress name, in ulong index, out MemoryAddress value);
+    event AttributeArgument(in pointer type, in pointer name, in ulong index, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::AttributeBoolean(void *,void *,unsigned long long,bool &) -> bool [cc=1]")]
-    event AttributeBoolean(in MemoryAddress type, in MemoryAddress name, in ulong index, in bool& in_value, out bool value);
+    event AttributeBoolean(in pointer type, in pointer name, in ulong index, in bool& in_value, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::BuildRecord(void *,bool) -> void * [cc=1]")]
-    event BuildRecord(in MemoryAddress record, in bool binary, out MemoryAddress value);
+    event BuildRecord(in pointer record, in bool binary, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::CStringLength(void *) -> unsigned long long [cc=1]")]
-    event CStringLength(in MemoryAddress text, out ulong value);
+    event CStringLength(in pointer text, out ulong value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::CommitValue(void *) -> void [cc=1]")]
-    event CommitValue(in MemoryAddress prepared);
+    event CommitValue(in pointer prepared);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::CreateRecord() -> void * [cc=1]")]
-    event CreateRecord(out MemoryAddress value);
+    event CreateRecord(out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::DestroyRecord(void *) -> void [cc=1]")]
-    event DestroyRecord(in MemoryAddress record);
+    event DestroyRecord(in pointer record);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldAddress(void *,void *) -> void * [cc=1]")]
-    event FieldAddress(in MemoryAddress field, in MemoryAddress data, out MemoryAddress value);
+    event FieldAddress(in pointer field, in pointer data, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldAt(void *,unsigned long long) -> void * [cc=1]")]
-    event FieldAt(in MemoryAddress type, in ulong index, out MemoryAddress value);
+    event FieldAt(in pointer type, in ulong index, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldCount(void *) -> unsigned long long [cc=1]")]
-    event FieldCount(in MemoryAddress type, out ulong value);
+    event FieldCount(in pointer type, out ulong value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldName(void *) -> void * [cc=1]")]
-    event FieldName(in MemoryAddress field, out MemoryAddress value);
+    event FieldName(in pointer field, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldType(void *) -> void * [cc=1]")]
-    event FieldType(in MemoryAddress field, out MemoryAddress value);
+    event FieldType(in pointer field, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FieldWritable(void *) -> bool [cc=1]")]
-    event FieldWritable(in MemoryAddress field, out bool value);
+    event FieldWritable(in pointer field, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::FindField(void *,void *) -> void * [cc=1]")]
-    event FindField(in MemoryAddress type, in MemoryAddress name, out MemoryAddress value);
+    event FindField(in pointer type, in pointer name, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::GroupMemberCount(void *,void *) -> unsigned long long [cc=1]")]
-    event GroupMemberCount(in MemoryAddress record, in MemoryAddress group, out ulong value);
+    event GroupMemberCount(in pointer record, in pointer group, out ulong value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::GroupMemberName(void *,void *,unsigned long long) -> void * [cc=1]")]
-    event GroupMemberName(in MemoryAddress record, in MemoryAddress group, in ulong index, out MemoryAddress value);
+    event GroupMemberName(in pointer record, in pointer group, in ulong index, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::GroupMemberTypeEquals(void *,void *,unsigned long long,void *) -> bool [cc=1]")]
-    event GroupMemberTypeEquals(in MemoryAddress record, in MemoryAddress group, in ulong index, in MemoryAddress type, out bool value);
+    event GroupMemberTypeEquals(in pointer record, in pointer group, in ulong index, in pointer type, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::GroupMemberValue(void *,void *,unsigned long long) -> void * [cc=1]")]
-    event GroupMemberValue(in MemoryAddress record, in MemoryAddress group, in ulong index, out MemoryAddress value);
+    event GroupMemberValue(in pointer record, in pointer group, in ulong index, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::HasFieldAttribute(void *,void *) -> bool [cc=1]")]
-    event HasFieldAttribute(in MemoryAddress field, in MemoryAddress name, out bool value);
+    event HasFieldAttribute(in pointer field, in pointer name, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::HasTypeAttribute(void *,void *) -> bool [cc=1]")]
-    event HasTypeAttribute(in MemoryAddress type, in MemoryAddress name, out bool value);
+    event HasTypeAttribute(in pointer type, in pointer name, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::LastError() -> void * [cc=1]")]
-    event LastError(out MemoryAddress value);
+    event LastError(out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ParseRecord(void *,unsigned long long) -> void * [cc=1]")]
-    event ParseRecord(in MemoryAddress bytes, in ulong count, out MemoryAddress value);
+    event ParseRecord(in pointer bytes, in ulong count, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::PrepareValue(void *,void *,void *) -> void * [cc=1]")]
-    event PrepareValue(in MemoryAddress type, in MemoryAddress data, in MemoryAddress source, out MemoryAddress value);
+    event PrepareValue(in pointer type, in pointer data, in pointer source, out pointer value);
+
+    [External("C++", "VoidScriptRuntime::ReflectionServices::PreserveRecordFields(void *,void *) -> void * [cc=1]")]
+    event PreserveRecordFields(in pointer updated, in pointer previous, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReadFile(void *,unsigned long long) -> void * [cc=1]")]
-    event ReadFile(in MemoryAddress path, in ulong count, out MemoryAddress value);
+    event ReadFile(in pointer path, in ulong count, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReadTextField(void *,void *) -> void * [cc=1]")]
-    event ReadTextField(in MemoryAddress record, in MemoryAddress name, out MemoryAddress value);
+    event ReadTextField(in pointer record, in pointer name, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReadValue(void *,void *) -> void * [cc=1]")]
-    event ReadValue(in MemoryAddress type, in MemoryAddress data, out MemoryAddress value);
+    event ReadValue(in pointer type, in pointer data, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReflectionServices() -> VoidScriptRuntime::ReflectionServices [cc=1]")]
     event Make(out VoidScriptRuntime.ReflectionServices value);
@@ -100,37 +103,37 @@ library ReflectionServices
     event Make(in const VoidScriptRuntime.ReflectionServices& source, out VoidScriptRuntime.ReflectionServices value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReleasePrepared(void *) -> void [cc=1]")]
-    event ReleasePrepared(in MemoryAddress prepared);
+    event ReleasePrepared(in pointer prepared);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ReleaseText(void *) -> void [cc=1]")]
-    event ReleaseText(in MemoryAddress text);
+    event ReleaseText(in pointer text);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::SetTextField(void *,void *,void *,unsigned long long) -> bool [cc=1]")]
-    event SetTextField(in MemoryAddress record, in MemoryAddress name, in MemoryAddress bytes, in ulong count, out bool value);
+    event SetTextField(in pointer record, in pointer name, in pointer bytes, in ulong count, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::TextData(void *) -> void * [cc=1]")]
-    event TextData(in MemoryAddress text, out MemoryAddress value);
+    event TextData(in pointer text, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::TextFieldEquals(void *,void *,void *,unsigned long long) -> bool [cc=1]")]
-    event TextFieldEquals(in MemoryAddress record, in MemoryAddress name, in MemoryAddress bytes, in ulong count, out bool value);
+    event TextFieldEquals(in pointer record, in pointer name, in pointer bytes, in ulong count, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::TextFromBytes(void *,unsigned long long) -> void * [cc=1]")]
-    event TextFromBytes(in MemoryAddress bytes, in ulong count, out MemoryAddress value);
+    event TextFromBytes(in pointer bytes, in ulong count, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::TextLength(void *) -> unsigned long long [cc=1]")]
-    event TextLength(in MemoryAddress text, out ulong value);
+    event TextLength(in pointer text, out ulong value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::TypeName(void *) -> void * [cc=1]")]
-    event TypeName(in MemoryAddress type, out MemoryAddress value);
+    event TypeName(in pointer type, out pointer value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::ValidateValue(void *,void *) -> bool [cc=1]")]
-    event ValidateValue(in MemoryAddress type, in MemoryAddress source, out bool value);
+    event ValidateValue(in pointer type, in pointer source, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::WriteFile(void *,unsigned long long,void *) -> bool [cc=1]")]
-    event WriteFile(in MemoryAddress path, in ulong count, in MemoryAddress text, out bool value);
+    event WriteFile(in pointer path, in ulong count, in pointer text, out bool value);
 
     [External("C++", "VoidScriptRuntime::ReflectionServices::WriteValue(void *,void *,void *) -> bool [cc=1]")]
-    event WriteValue(in MemoryAddress type, in MemoryAddress data, in MemoryAddress source, out bool value);
+    event WriteValue(in pointer type, in pointer data, in pointer source, out bool value);
 
 }
 

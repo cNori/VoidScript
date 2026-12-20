@@ -1,9 +1,65 @@
+namespace ValidationMath
+{
+struct Vector2 { float X; float Y; }
+}
+
+// Compile-time composition only: vector data is Flax Float2, with no shared vector object.
+namespace ValidationMath
+{
+blueprint Vector2Properties
+{
+    ValidationMath.Vector2 Value;
+public:
+    node Initialize(in float x, in float y)
+    {
+        float.Assign(Value.X,x);
+        float.Assign(Value.Y,y);
+    }
+    ValidationMath.Vector2 XY
+    {
+        get
+        {
+            float.Assign(value.X,Value.X);
+            float.Assign(value.Y,Value.Y);
+        }
+        set
+        {
+            float.Assign(Value.X,value.X);
+            float.Assign(Value.Y,value.Y);
+        }
+    }
+    ValidationMath.Vector2 YX
+    {
+        get
+        {
+            float.Assign(value.X,Value.Y);
+            float.Assign(value.Y,Value.X);
+        }
+        set
+        {
+            float.Assign(Value.Y,value.X);
+            float.Assign(Value.X,value.Y);
+        }
+    }
+    // Repeated components have a getter only; no ambiguous write ordering.
+    ValidationMath.Vector2 XX
+    {
+        get
+        {
+            float.Assign(value.X,Value.X);
+            float.Assign(value.Y,Value.X);
+        }
+    }
+}
+
+}
+
 // A real owning graph composes vector properties; vectors themselves stay values.
 graph ValidationPropertyOwner
 {
 public:
-    UI.Vector2Properties Position;
-    UI.Vector2Properties Other;
+    ValidationMath.Vector2Properties Position;
+    ValidationMath.Vector2Properties Other;
     node Make(in float x,in float y)
     {
         Position.Initialize(x,y);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace VoidScript.Editor
 {
@@ -93,14 +94,23 @@ namespace VoidScript.Editor
         private static readonly Dictionary<string, CachedFile> Files = new Dictionary<string, CachedFile>(StringComparer.OrdinalIgnoreCase);
         private static Entry[] _nativeEntries;
         private static volatile HashSet<string> _instructions = new HashSet<string>(StringComparer.Ordinal);
-        internal static volatile int SyntaxRevision;
-        private static volatile HashSet<string> _types = new HashSet<string>(new[] { "Wildcard", "MemoryAddress" }, StringComparer.Ordinal);
+        private static int _syntaxRevision;
+        internal static int SyntaxRevision => Volatile.Read(ref _syntaxRevision);
+        private static readonly object IndexGate = new object();
+        private static CancellationTokenSource _indexLifetime;
+        private static Task<bool> _syntaxTask;
+        private static volatile HashSet<string> _types = new HashSet<string>(new[] { "Wildcard", "pointer" }, StringComparer.Ordinal);
         internal static bool IsTypeName(string word) => _types.Contains(word);
         internal static bool IsInstruction(string word) => _instructions.Contains(word);
         internal static void EnsureSyntax()
         {
-            if (_instructions.Count != 0) return;
-            _instructions = new HashSet<string>(VECodeTools.GetInstructionSymbols().Select(s => s.Name), StringComparer.Ordinal); SyntaxRevision++;
+            if (_instructions.Count != 0 || _syntaxTask != null) return;
+            _syntaxTask = EditorBackgroundWork.Run(() =>
+            {
+                _instructions = new HashSet<string>(VECodeTools.GetInstructionSymbols().Select(s => s.Name), StringComparer.Ordinal);
+                Interlocked.Increment(ref _syntaxRevision);
+                return true;
+            });
         }
         internal static Task<Entry[]> Libraries
         {
@@ -112,39 +122,60 @@ namespace VoidScript.Editor
         }
         internal static void RefreshLibraries()
         {
-            var files = VECodeTools.GetProjectSourceFiles();
-            
-            var previous = _libraries;
-            _libraries = Task.Run(() =>
+            _indexLifetime?.Cancel();
+            var lifetime = new CancellationTokenSource();
+            _indexLifetime = lifetime;
+            var cancellation = lifetime.Token;
+            _libraries = EditorBackgroundWork.Run(() =>
             {
-                if (previous != null) { try { previous.Wait(); } catch (AggregateException) { } }
-                if (_nativeEntries == null) _nativeEntries = VECodeTools.GetNativeSymbols().Concat(VECodeTools.GetInstructionSymbols()).Select(symbol => new Entry { Symbol = symbol }).ToArray();
-                if (_instructions.Count == 0) { _instructions = new HashSet<string>(_nativeEntries.Where(e => e.Symbol.Kind == "instruction").Select(e => e.Symbol.Name), StringComparer.Ordinal); SyntaxRevision++; }
-                var result = new List<Entry>(_nativeEntries);
-                foreach (var path in files)
+                // Serialize cache access on workers; the window thread never
+                // scans project folders or waits for an older refresh.
+                lock (IndexGate)
                 {
-                    try
+                    cancellation.ThrowIfCancellationRequested();
+                    if (_nativeEntries == null)
+                        _nativeEntries = VECodeTools.GetNativeSymbols().Concat(VECodeTools.GetInstructionSymbols()).Select(symbol => new Entry { Symbol = symbol }).ToArray();
+                    cancellation.ThrowIfCancellationRequested();
+                    if (_instructions.Count == 0)
                     {
-                        var info = new FileInfo(path);
-                        if (!Files.TryGetValue(path, out var cached) || cached.Stamp != info.LastWriteTimeUtc.Ticks || cached.Length != info.Length)
-                        {
-                            cached = new CachedFile { Stamp = info.LastWriteTimeUtc.Ticks, Length = info.Length, Entries = VECodeTools.ParseSymbols(File.ReadAllText(path)).Select(symbol => new Entry { Symbol = symbol, Path = path }).ToArray() };
-                            Files[path] = cached;
-                        }
-                        result.AddRange(cached.Entries);
+                        _instructions = new HashSet<string>(_nativeEntries.Where(e => e.Symbol.Kind == "instruction").Select(e => e.Symbol.Name), StringComparer.Ordinal);
+                        Interlocked.Increment(ref _syntaxRevision);
                     }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    var files = VECodeTools.GetProjectSourceFiles();
+                    cancellation.ThrowIfCancellationRequested();
+                    var result = new List<Entry>(_nativeEntries);
+                    foreach (var path in files)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var info = new FileInfo(path);
+                            if (!Files.TryGetValue(path, out var cached) || cached.Stamp != info.LastWriteTimeUtc.Ticks || cached.Length != info.Length)
+                            {
+                                cached = new CachedFile { Stamp = info.LastWriteTimeUtc.Ticks, Length = info.Length, Entries = VECodeTools.ParseSymbols(File.ReadAllText(path)).Select(symbol => new Entry { Symbol = symbol, Path = path }).ToArray() };
+                                Files[path] = cached;
+                            }
+                            result.AddRange(cached.Entries);
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                    cancellation.ThrowIfCancellationRequested();
+                    var types = new HashSet<string>(result.Where(e => Container(e.Symbol.Kind)).Select(e => e.Symbol.Name).Concat(new[] {"Wildcard", "pointer"}), StringComparer.Ordinal);
+                    if (!_types.SetEquals(types)) { _types = types; Interlocked.Increment(ref _syntaxRevision); }
+                    return result.ToArray();
                 }
-                var types = new HashSet<string>(result.Where(e => Container(e.Symbol.Kind)).Select(e => e.Symbol.Name).Concat(new[] {"Wildcard", "MemoryAddress"}), StringComparer.Ordinal);
-                if (!_types.SetEquals(types)) { _types = types; SyntaxRevision++; }
-                return result.ToArray();
-            });
+            }, cancellation);
         }
         internal static void Shutdown()
         {
-            try { _libraries?.Wait(); } catch (AggregateException) { }
-            _libraries = null; _nativeEntries = null; Files.Clear();
+            _indexLifetime?.Cancel();
+            EditorBackgroundWork.Shutdown();
+            lock (IndexGate)
+            {
+                _indexLifetime?.Dispose(); _indexLifetime = null;
+                _libraries = null; _nativeEntries = null; _syntaxTask = null; Files.Clear();
+            }
         }
         internal static CodeAnalysis Analyze(string source)
         {
@@ -495,7 +526,7 @@ namespace VoidScript.Editor
                 foreach (var word in MemberKeywords(declarationKind)) add(word == "public" || word == "private" || word == "protected" || word == "internal" ? word + ":" : word, "keyword", null);
                 if (declarationKind != "enum")
                 {
-                    add("Wildcard", "compiler runtime type", null); add("MemoryAddress", "compiler pointer type", null);
+                    add("Wildcard", "compiler runtime type", null); add("pointer", "compiler pointer type", null);
                     bool literal = doc.Tokens.LastOrDefault(t => !t.Trivia && t.End <= completionStart)?.Text == "const";
                     if (literal) foreach (var type in LiteralTypes) add(type, "compiler literal type: const " + type, null);
                     foreach (var e in all.Where(e => TypeSymbol(e.Symbol)))
@@ -515,7 +546,7 @@ namespace VoidScript.Editor
                     for (int n = 0; n < 100; n++) add("r" + n, "assembly register", null);
                 }
                 else foreach (var word in Keywords) add(word, "keyword", null);
-                add("Wildcard", "compiler runtime type", null); add("MemoryAddress", "compiler pointer type", null);
+                add("Wildcard", "compiler runtime type", null); add("pointer", "compiler pointer type", null);
                 if (doc.Source.Substring(0, replaceStart).TrimEnd().EndsWith("const", StringComparison.Ordinal)) foreach (var type in LiteralTypes) add(type, "compiler literal type: const " + type, null);
                 foreach (var alias in aliases) add(alias.Key, alias.Value, null);
                 foreach (var e in all)

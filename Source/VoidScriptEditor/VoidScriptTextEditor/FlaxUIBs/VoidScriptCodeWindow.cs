@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 using FlaxEditor;
 using FlaxEditor.GUI.Docking;
 using FlaxEditor.GUI;
@@ -35,6 +36,7 @@ namespace VoidScript.Editor
         private Encoding _encoding = Encoding.UTF8;
         private byte[] _preamble = new byte[0];
         private CodeAnalysis _analysis, _completionAnalysis;
+        private readonly CancellationTokenSource _analysisLifetime = new CancellationTokenSource();
         private Task<CodeAnalysis> _pending;
         private CodeCompiler _compiler;
         private Task<CodeCompileResult> _compileJob;
@@ -358,7 +360,7 @@ namespace VoidScript.Editor
                 _pending = null;
             }
             if (_pending == null && DateTime.UtcNow >= _analyzeAt && (_analysis == null || _analysis.Source != _code.Text))
-            { string source = _code.Text; _pendingVersion = _version; _pending = Task.Run(() => CodeLanguage.Analyze(source)); }
+            { string source = _code.Text; _pendingVersion = _version; _pending = EditorBackgroundWork.Run(() => CodeLanguage.Analyze(source), _analysisLifetime.Token); }
             if (_compileJob != null && _compileJob.IsCompleted)
             {
                 if (_compileJobVersion == _version)
@@ -388,7 +390,9 @@ namespace VoidScript.Editor
         public override void OnDestroy()
         {
             _destroyed = true;
-            try { _pending?.Wait(); } catch (AggregateException) { }
+            _analysisLifetime.Cancel();
+            _analysisLifetime.Dispose();
+            _pending = null;
             _compiler?.Dispose(); _compiler = null;
             if (_path != null)
             {

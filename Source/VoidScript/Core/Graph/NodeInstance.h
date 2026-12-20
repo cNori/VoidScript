@@ -14,7 +14,11 @@ struct PinInstance
     // Supplied by the typed graph/callback binder, not a runtime argument.
     WildcardBinding Wildcard;
     bool BindType(const TypeInfo& actual)
-    { const auto* pin=GetDeclaration(); Wildcard.Pin=pin ? pin->Name : decltype(Wildcard.Pin)(); return pin && WildcardBinding::Resolve(pin->DeclaredType,actual,Wildcard); }
+    {
+        const auto* pin = GetDeclaration();
+        Wildcard.Pin = pin ? pin->Name : decltype(Wildcard.Pin)();
+        return pin && WildcardBinding::Resolve(pin->DeclaredType, actual, Wildcard);
+    }
     bool HasArrayCount = false;
     size_t ArrayCount = 0;
 
@@ -34,7 +38,7 @@ struct NodeInstance : Source::IAnchor
     // Non-owning: the symbol/declaration owner must outlive its instances.
     // Keeping this non-owning also allows recursive calls without ownership cycles.
     NodeDeclaration* Node = nullptr;
-    bool ErasedWildcardCall=false; // Readonly type-independent query; no payload specialization.
+    bool ErasedWildcardCall = false;                      // Readonly type-independent query; no payload specialization.
     const NodeDeclaration* OriginalDeclaration = nullptr; // Compilation specialization origin; borrowed.
     VEUtils::String Name;
     // Optional qualified spelling, e.g. Math.Add. Empty uses the declaration name.

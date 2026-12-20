@@ -7,10 +7,35 @@
 class VariableDeclaration : public Source::IAnchor
 {
 public:
-    enum class Kind { Field, Parameter, Local, EnumValue, Property };
-    enum class Direction { None, In, Out };
-    enum class Access { Default, Public, Private, Protected, Internal };
-    enum class TypeBinding { Unresolved, Concrete, CompileTimeWildcard, RuntimeWildcard };
+    enum class Kind
+    {
+        Field,
+        Parameter,
+        Local,
+        EnumValue,
+        Property
+    };
+    enum class Direction
+    {
+        None,
+        In,
+        Out
+    };
+    enum class Access
+    {
+        Default,
+        Public,
+        Private,
+        Protected,
+        Internal
+    };
+    enum class TypeBinding
+    {
+        Unresolved,
+        Concrete,
+        CompileTimeWildcard,
+        RuntimeWildcard
+    };
 
     struct Value
     {
@@ -25,7 +50,7 @@ public:
     {
         TypeInfo BufferType;
         VEUtils::SharedObject<Value> Initializer;
-        VEUtils::String ConstructorName,StorageField;
+        VEUtils::String ConstructorName, StorageField;
     };
     VEUtils::SharedObject<Construction> Construct;
     size_t UnionGroup = 0; // Anonymous field storage group; zero means ordinary storage.
@@ -36,8 +61,8 @@ public:
     // Assigned by compilation/type resolution, never guessed from a type's spelling by the parser.
     TypeBinding Binding = TypeBinding::Unresolved;
     // Compiler-derived native field metadata; not serialized into editable source.
-    bool HasNativeField=false,NativeFieldAccessible=false,NativeFieldStatic=false,NativeFieldBit=false;
-    int64_t NativeFieldOffsetBits=-1;
+    bool HasNativeField = false, NativeFieldAccessible = false, NativeFieldStatic = false, NativeFieldBit = false;
+    int64_t NativeFieldOffsetBits = -1;
     TypeInfo DeclaredType;
     VEUtils::String Name;
     VEUtils::Array<Source::AttributeSection> Attributes;
@@ -53,8 +78,6 @@ public:
     VEUtils::SharedObject<Value> Default;
 };
 
-
 struct Variable
 {
-
 };

@@ -24,51 +24,6 @@ static bool Read(const char* root,const char* relative,Text& output)
     char bytes[4096];size_t n;while((n=fread(bytes,1,sizeof(bytes),file)))output.Append(bytes,n);
     const bool okay=!ferror(file);fclose(file);return okay;
 }
-// Standalone math tests deliberately mirror the generated public data fields.
-// They do not claim to test Flax's native ABI or native call adapters.
-static bool UILayoutTypes(const char* root,Text& output)
-{
-    Text generated;if(!Read(root,"Source/VoidScript/Host/Generated/FlaxRender2D.VoidScript",generated))return false;
-    output.Append("namespace FlaxEngine\n{\n");
-    const char* names[]={"Float2","Rectangle"};
-    for(const char* name:names)
-    {
-        char needle[80];snprintf(needle,sizeof(needle),"struct %s\n",name);
-        const char* start=strstr(generated.CStr(),needle);
-        if(!start){fprintf(stderr,"Missing generated Flax math type: %s\n",name);return false;}
-        const char* body=strchr(start,'{');if(!body)return false;
-        int depth=1;const char* end=body+1;
-        for(;*end&&depth;++end){if(*end=='{')++depth;else if(*end=='}')--depth;}
-        if(depth)return false;
-        output.Append(start,size_t(end-start));output.Append("\n");
-    }
-    output.Append("}\n");
-    output.Append(R"VS(
-namespace FlaxEngine
-{
-    struct Color { float R; float G; float B; float A; }
-    library Color
-    {
-        asm Make(in float r,in float g,in float b,in float a,out FlaxEngine.Color value) pure
-        { load r0,r;store r0,value.R;load r0,g;store r0,value.G;load r0,b;store r0,value.B;load r0,a;store r0,value.A;ret; }
-    }
-    library Render2D
-    {
-        asm PushClip(in FlaxEngine.Rectangle bounds){ret;}
-        asm PopClip(){ret;}
-        asm FillRectangle(in FlaxEngine.Rectangle bounds,in FlaxEngine.Color color){ret;}
-        asm DrawRectangle(in FlaxEngine.Rectangle bounds,in FlaxEngine.Color color,in float thickness){ret;}
-    }
-}
-namespace VoidScript
-{
-    library Screen
-    {
-        asm Glyph(in int code,in float x,in float y,in float scale,in float r,in float g,in float b,in float a){ret;}
-        asm Number(in int number,in float x,in float y,in float scale,in float r,in float g,in float b,in float a){ret;}
-    }
-})VS");return true;
-}
 static bool Write(const char* path,const Text& value)
 {
     FILE* file=fopen(path,"wb");if(!file){fprintf(stderr,"Cannot write %s\n",path);return false;}
@@ -169,14 +124,8 @@ int main(int argc,char** argv)
     const IContainer* recovered=nullptr;for(const auto& item:namespaceProbe.Anchors)if(const auto* value=dynamic_cast<const IContainer*>(item.Get()))recovered=value;
     if(!ValidationRequire(recovered&&DeclarationNames::Qualify(*recovered,Text()).Equals(Text("Services.Data")),"source.namespace_recovery_before_incomplete_using"))return 1;
     Text text,standard;if(!Read(argv[1],"Validation/Language.VoidScript",text)||!Read(argv[1],"Content/Standard/Standard.VoidScript",standard))return 2;
-    Text mathTypes;if(!UILayoutTypes(argv[1],mathTypes))return 2;mathTypes.Append(text);text=mathTypes;
-    Text layout,layoutCases;if(!Read(argv[1],"Content/VE_UILayer/Layout.VoidScript",layout)||!Read(argv[1],"Validation/UILayout.VoidScript",layoutCases))return 2;
-    text.Append("\n");text.Append(layout);text.Append("\n");text.Append(layoutCases);
     Text unions;if(!Read(argv[1],"Validation/Union.VoidScript",unions))return 2;text.Append("\n");text.Append(unions);
-    Text vectorProperties,swizzleCases;if(!Read(argv[1],"Content/VE_UILayer/Blueprints/Vector2Properties.VoidScript",vectorProperties)||!Read(argv[1],"Validation/Swizzle.VoidScript",swizzleCases))return 2;text.Append("\n");text.Append(vectorProperties);text.Append("\n");text.Append(swizzleCases);
-    const char* brushFiles[]={"Content/VE_UILayer/Data/Margin.VoidScript","Content/VE_UILayer/Data/PaintContext.VoidScript","Content/VE_UILayer/Interfaces/IBrush.VoidScript","Content/VE_UILayer/Brushes/BrushSettings.VoidScript","Content/VE_UILayer/Brushes/ScriptableBrush.VoidScript","Content/VE_UILayer/Assets/EditorBrushes.VoidScript","Validation/BrushAssets.VoidScript"};
-    // Keep file-scoped namespaces scoped to their physical asset/source file.
-    for(const char* path:brushFiles){Text input;if(!Read(argv[1],path,input))return 2;Source file;file.Parshe(input);if(file.HasErrors()){Diagnostics();return 1;}Text content=input;if(!file.FileNamespace.IsEmpty()){Text header("namespace ");header.Append(file.FileNamespace);header.Append(";");const char* declaration=strstr(input.CStr(),header.CStr());if(!declaration)return 2;const char* begin=declaration+header.Length()-1;content=Text("namespace ");content.Append(file.FileNamespace);content.Append("\n{\n");content.Append(begin+1);content.Append("\n}\n");}text.Append("\n");text.Append(content);}
+    Text swizzleCases;if(!Read(argv[1],"Validation/Swizzle.VoidScript",swizzleCases))return 2;text.Append("\n");text.Append(swizzleCases);
     const char* assetFiles[]={"Source/VoidScript/Core/Runtime/Generated/RuntimeReflection.VoidScript","Content/Standard/ScriptableAsset.VoidScript","Validation/ScriptableAssets.VoidScript"};
     for(const char* path:assetFiles){Text input;if(!Read(argv[1],path,input))return 2;text.Append("\n");text.Append(input);}
     Text attributeUses;if(!Read(argv[1],"Validation/AttributeUsage.VoidScript",attributeUses))return 2;text.Append("\n");text.Append(attributeUses);
@@ -196,7 +145,7 @@ int main(int argc,char** argv)
         if(!Write(optimized?"LanguageOptimized.VoidAssembly":"LanguageRaw.VoidAssembly",module.Generate()))return 2;
         ModuleInstance vm;if(!vm.Bind(module,source,ValidationNativeResolver)){fprintf(stderr,"BIND FAIL: %s\n",vm.Error().CStr());return 1;}
         const auto* propertyOwner=vm.FindType("ValidationPropertyOwner");if(!ValidationRequire(propertyOwner&&propertyOwner->PayloadSize==16&&propertyOwner->Fields.Count==2,"blueprint.vector_data_inline_no_extra_graph"))return 1;
-        if(!ValidateAssetMetadata(vm.FindType("SnapshotData"),vm.FindType("UI.ScriptableBrush")))return 1;
+        if(!ValidateAssetMetadata(vm.FindType("SnapshotData")))return 1;
         const auto* word=vm.FindType("ValidationWord");const auto* wide=vm.FindType("ValidationWide");
         if(!ValidationRequire(word&&wide&&(word->Flags&VE_TypeInfo::Union)&&(wide->Flags&VE_TypeInfo::Union)&&word->Size==4&&word->Alignment==4&&wide->Size==8&&wide->Alignment==8,"union.layout_metadata"))return 1;
         const auto fieldOffset=[](const VE_TypeInfo* type,const char* name,size_t expected){const auto* field=type?type->FindField(name):nullptr;return field&&field->HasOffset&&field->Offset==expected;};

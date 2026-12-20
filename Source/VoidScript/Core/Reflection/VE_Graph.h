@@ -9,18 +9,17 @@
 // The final owning release (1 -> 0) calls user Destroy exactly once.
 struct VE_GraphHeader
 {
-    uint64_t RefCount=0;
+    uint64_t RefCount = 0;
     VE_EventTable __Events;
 };
 
-template<typename Data>
-struct VE_Graph
+template <typename Data> struct VE_Graph
 {
     // Uses the outer Data parameter; no shadowing nested template is necessary.
     struct Sharded : VE_GraphHeader
     {
         Data __this;
-        template<class... Args> explicit Sharded(Args&&... args) : __this(static_cast<Args&&>(args)...) {}
+        template <class... Args> explicit Sharded(Args&&... args) : __this(static_cast<Args&&>(args)...) {}
     };
-    Sharded** __Sharded=nullptr;
+    Sharded** __Sharded = nullptr;
 };

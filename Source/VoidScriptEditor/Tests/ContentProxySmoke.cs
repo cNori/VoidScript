@@ -3,9 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using FlaxEngine;
-using System.Reflection;
 using FlaxEditor.Content;
-using FlaxEditor.GUI.ContextMenu;
 
 namespace VoidScript.Editor
 {
@@ -37,29 +35,11 @@ namespace VoidScript.Editor
             string one=Path.Combine(Globals.ProjectFolder,"Content","__NativeProxy_"+suffix+"_A.VoidAsset");
             string two=Path.Combine(Globals.ProjectFolder,"Content","__NativeProxy_"+suffix+"_B.VoidAsset");
             string three=Path.Combine(Globals.ProjectFolder,"Content","__NativeProxy_"+suffix+"_Callback.VoidAsset");
-            string ui=Path.Combine(Globals.ProjectFolder,"Content","__NativeProxy_"+suffix+"_UI.VEUIBlueprint");
             string status;
             try
             {
                 Need(VEEditorContentBridge.IsHostAvailable()&&NativeContentHost.Proxy!=null,"Managed content adapter is unavailable.");
-                var uiType=VEEditorContentBridge.FindType(UIAssetHost.TypeTag);
-                Need(uiType!=null&&uiType.CanCreate(),"UI asset type or default template is missing.");
-                Need(editor.CodeEditing.All.Get().Any(x=>x.Type==typeof(UIBlueprintProxy)),"The asset proxy is hidden from Flax's creation-menu type collection.");
-                var folder=editor.ContentDatabase.Find(Path.Combine(Globals.ProjectFolder,"Content")) as ContentFolder;
-                Need(folder!=null,"Project Content folder was not found.");
-                var menu=new ContextMenu();
-                try
-                {
-                    var build=editor.Windows.ContentWin.GetType().GetMethod("CreateNewContentItemMenu",BindingFlags.Instance|BindingFlags.NonPublic);
-                    Need(build!=null,"Flax creation-menu builder was not found.");
-                    build.Invoke(editor.Windows.ContentWin,new object[]{menu,folder,true,false});
-                    var newMenu=menu.Items.OfType<ContextMenuChildMenu>().First(x=>x.Text=="New").ContextMenu;
-                    var assetMenu=newMenu;
-                    Need(assetMenu.Items.OfType<ContextMenuButton>().Any(x=>x.Text=="UI Blueprint"&&x.Enabled),"Empty-space New menu has no enabled User Interface entry.");
-                }
-                finally{menu.Dispose();}
-                new UIBlueprintProxy().Create(ui,null);
-                Need(VEEditorContentBridge.GetFileTypeTag(ui)==UIAssetHost.TypeTag,"Default creation did not produce a UI asset.");                Need(first.Register("ProxySmoke.A","Native snapshot A","NativeA"),first.GetLastError());
+                Need(first.Register("ProxySmoke.A","Native snapshot A","NativeA"),first.GetLastError());
                 Need(second.Register("ProxySmoke.B","Native snapshot B","NativeB"),second.GetLastError());
                 Need(!duplicate.Register("ProxySmoke.A","Duplicate","Duplicate"),"Duplicate tag replaced the original registration.");
                 int oldHandle=first.GetHandle();
@@ -89,14 +69,14 @@ namespace VoidScript.Editor
                 first.Unregister();Need(VEEditorContentBridge.Find(oldHandle)==null&&VEEditorContentBridge.FindType("ProxySmoke.A")==null,"Unregistered handles remain live.");
                 Need(second.IsRegistered()&&second.OpenFile(two)&&opened==2,"Removing one registration broke another.");
                 Need(first.Register("ProxySmoke.A","Native snapshot A","NativeA")&&first.GetHandle()!=oldHandle,"Registration identifiers were reused.");
-                status="CONTENT_PROXY_PASS empty-space UI Blueprint creation menu, default UI asset creation, native registration, duplicate rejection, text/binary creation, no overwrite, content database items, native Open/Create callbacks, host detach/reattach, independent removal and stale handles";
+                status="CONTENT_PROXY_PASS native registration, duplicate rejection, text/binary creation, no overwrite, content database items, native Open/Create callbacks, host detach/reattach, independent removal and stale handles";
             }
             catch(Exception e){status=e.ToString();}
             finally
             {
                 first.Unregister();second.Unregister();duplicate.Unregister();
                 FlaxEngine.Object.Destroy(first);FlaxEngine.Object.Destroy(second);FlaxEngine.Object.Destroy(duplicate);
-                foreach(var path in new[]{one,two,three,ui})if(File.Exists(path))File.Delete(path);
+                foreach(var path in new[]{one,two,three})if(File.Exists(path))File.Delete(path);
                 editor.ContentDatabase.Rebuild(true);
             }
             Directory.CreateDirectory(_folder);File.WriteAllText(Path.Combine(_folder,"result.txt"),status);Debug.Log(status);

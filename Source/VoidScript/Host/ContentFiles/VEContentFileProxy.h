@@ -5,16 +5,17 @@
 
 /// Native registration for the .VoidAsset source-record file format.
 /// The caller owns this object. Register/unregister and callbacks run on the editor thread.
-API_CLASS(Namespace="VoidScript") class VOIDSCRIPT_API VEContentFileProxy : public ScriptingObject
+API_CLASS(Namespace = "VoidScript") class VOIDSCRIPT_API VEContentFileProxy : public ScriptingObject
 {
     DECLARE_SCRIPTING_TYPE(VEContentFileProxy);
-    int32 _handle=0;
-    String _typeTag,_displayName,_newItemName,_lastError;
+    int32 _handle = 0;
+    String _typeTag, _displayName, _newItemName, _lastError;
     Array<byte> _defaultSnapshot;
+
 public:
     ~VEContentFileProxy() override;
     /// Register the exact saved Tag value. Duplicate tags are rejected; registration survives managed-host detachment.
-    API_FUNCTION() bool Register(const String& typeTag,const String& displayName,const String& newItemName);
+    API_FUNCTION() bool Register(const String& typeTag, const String& displayName, const String& newItemName);
     /// Remove this registration; existing files are retained and become unregistered content items.
     API_FUNCTION() void Unregister();
     /// Get whether this object owns a registration.
@@ -46,9 +47,10 @@ public:
 };
 
 /// Managed content database boundary; data parsing and registered handlers stay native.
-API_CLASS(Static,Namespace="VoidScript") class VOIDSCRIPT_API VEEditorContentBridge
+API_CLASS(Static, Namespace = "VoidScript") class VOIDSCRIPT_API VEEditorContentBridge
 {
     DECLARE_SCRIPTING_TYPE_NO_SPAWN(VEEditorContentBridge);
+
 public:
     /// Notify the adapter to refresh its content browser views.
     API_EVENT() static Delegate<> RegistrationsChanged;

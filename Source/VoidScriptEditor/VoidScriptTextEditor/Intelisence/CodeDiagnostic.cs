@@ -41,7 +41,7 @@ namespace VoidScript.Editor
             if (string.IsNullOrWhiteSpace(text)) return null;
             var diagnostic = new CodeDiagnostic { File = defaultFile, Raw = text, Message = text };
             int marker = -1; string severity = "error";
-            foreach (var candidate in new[] {"error", "warning", "info"})
+            foreach (var candidate in new[] {"error", "warning", "info", "note"})
             {
                 int found = text.IndexOf(": " + candidate + " ", StringComparison.OrdinalIgnoreCase);
                 if (found >= 0 && (marker < 0 || found < marker)) { marker = found; severity = candidate; }
@@ -82,7 +82,7 @@ namespace VoidScript.Editor
                 foreach (var line in (message ?? "").Replace("\r", "").Split('\n'))
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;
-                    if (result.Count > 0 && line.IndexOf(": error ", StringComparison.OrdinalIgnoreCase) < 0 && line.IndexOf(": warning ", StringComparison.OrdinalIgnoreCase) < 0 && line.IndexOf(": info ", StringComparison.OrdinalIgnoreCase) < 0 && !line.StartsWith("error ", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("warning ", StringComparison.OrdinalIgnoreCase))
+                    if (result.Count > 0 && line.IndexOf(": error ", StringComparison.OrdinalIgnoreCase) < 0 && line.IndexOf(": warning ", StringComparison.OrdinalIgnoreCase) < 0 && line.IndexOf(": info ", StringComparison.OrdinalIgnoreCase) < 0 && line.IndexOf(": note ", StringComparison.OrdinalIgnoreCase) < 0 && !line.StartsWith("error ", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("warning ", StringComparison.OrdinalIgnoreCase))
                     { result[result.Count - 1].Message += "\n" + line; continue; }
                     var diagnostic = Parse(line, defaultFile); if (diagnostic != null) result.Add(diagnostic);
                 }

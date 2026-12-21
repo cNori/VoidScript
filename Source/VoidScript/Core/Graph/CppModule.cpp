@@ -38,23 +38,25 @@ auto CppGenerator::Backend::Fail(const char* message) -> bool
     return false;
 }
 
-auto CppGenerator::Backend::FindCall(const AssemblyProgram& caller, const Text& symbol) const -> size_t
+auto CppGenerator::Backend::FindCall(const AssemblyProgram& caller,
+                                     const Text& symbol,
+                                     const NodeDeclaration* resolved) const -> size_t
 {
-    const NodeDeclaration* resolved = nullptr;
-    for (const auto& op : caller.Code)
-        if (op.Kind == I::Call && op.Paramiters.Count() && op.Paramiters[0].ParamiterText.Equals(symbol) &&
-            op.Paramiters[0].CallableDeclaration)
-        {
-            resolved = op.Paramiters[0].CallableDeclaration;
-            break;
-        }
+    if (!resolved)
+        for (const auto& op : caller.Code)
+            if (op.Kind == I::Call && op.Paramiters.Count() && op.Paramiters[0].ParamiterText.Equals(symbol) &&
+                op.Paramiters[0].CallableDeclaration)
+            {
+                resolved = op.Paramiters[0].CallableDeclaration;
+                break;
+            }
     if (resolved)
         for (size_t n = 0; n < Module.Functions.Count(); ++n)
             if (Module.Functions[n].Declaration == resolved)
                 return n;
     const AssemblyProgram::Callee* callee = nullptr;
     for (const auto& c : caller.Callees)
-        if (c.Symbol.Equals(symbol))
+        if (c.Symbol.Equals(symbol) && (!resolved || c.Declaration == resolved))
         {
             callee = &c;
             break;
@@ -105,8 +107,7 @@ auto CppGenerator::Backend::Select() -> bool
         Names[i] = Name(id);
         if (f.ReceiverType.Length())
         {
-            const auto* owner = Container(f.Owner);
-            MemberNames[i] = owner && GenericArray(*owner) && GraphConstructor(f) ? Text("Make") : Name(f.Name);
+            MemberNames[i] = Name(f.Name);
             Names[i] = RecordName(f.Owner);
             Names[i].Append("::");
             Names[i].Append(MemberNames[i]);
@@ -237,7 +238,8 @@ auto CppGenerator::Backend::Select() -> bool
                 for (const auto& op : Module.Functions[i].Code)
                     if (op.Kind == I::Call)
                     {
-                        const auto called = FindCall(Module.Functions[i], op.Paramiters[0].ParamiterText);
+                        const auto called = FindCall(
+                            Module.Functions[i], op.Paramiters[0].ParamiterText, op.Paramiters[0].CallableDeclaration);
                         if (called != None && !Module.Functions[called].IsExternal && !Keep[called])
                         {
                             Keep[called] = 1;
@@ -642,6 +644,13 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
         output.Append("#include \"Core/Runtime/GraphObjectStorage.h\"\n");
     if (NeedsCallbacks)
         output.Append("#include \"Core/Runtime/CompiledCallbacks.h\"\n");
+    for (const auto& header : Symbols.CppIncludes)
+    {
+        output.Append("#include \"");
+        for (size_t n = 0; n < header.Length(); ++n)
+            output.Append(header[n] == '\\' ? "/" : header.CStr() + n, 1);
+        output.Append("\"\n");
+    }
     for (const auto& h : Headers)
         output.Append(h.CStr());
     output.Append(
@@ -769,7 +778,7 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
             for (const auto& name : DefinedRecords)
                 if (name.Equals(d.Name))
                     emitted = true;
-            if (!emitted || GenericArray(d))
+            if (!emitted)
                 continue;
             output.Append(RecordName(d.Name));
             output.Append("::");

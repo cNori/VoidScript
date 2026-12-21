@@ -67,8 +67,8 @@ namespace LLMLink
             }
             Text result;
             if (method.Equals(Text("ping")))
-                result = Text("{\"protocol\":\"LLMLink\",\"version\":1}");
-            else if (method.Equals(Text("shutdown")))
+                result = _mcp ? Text("{}") : Text("{\"protocol\":\"LLMLink\",\"version\":2}");
+            else if (!_mcp && method.Equals(Text("shutdown")))
             {
                 _stopped = true;
                 result = Text("{\"stopped\":true}");
@@ -95,6 +95,12 @@ namespace LLMLink
             response.Append(result.CStr(), result.Length());
             response.Append("}");
         }
+        catch (const RpcError& error)
+        {
+            if (notification)
+                return false;
+            Error(response, id, error.Code, error.Message.CStr());
+        }
         catch (...)
         {
             if (notification)
@@ -104,11 +110,11 @@ namespace LLMLink
         return true;
     }
 
-    int Run(Host& host, FILE* input, FILE* output)
+    int Run(Host& host, FILE* input, FILE* output, bool mcp)
     {
         if (!input || !output)
             return 1;
-        Session session(host);
+        Session session(host, mcp);
         constexpr size_t limit = 4 * 1024 * 1024;
         while (!session.IsStopped())
         {
@@ -130,14 +136,14 @@ namespace LLMLink
             if (line.Length() && line[line.Length() - 1] == '\r')
                 line = line.Substring(0, line.Length() - 1);
             // Other stdout/log lines are not commands. They must never reach the host.
-            if (line.Length() < 10 || memcmp(line.CStr(), "VECommand:", 10))
+            if (!mcp && (line.Length() < 10 || memcmp(line.CStr(), "VECommand:", 10)))
                 continue;
             Text response;
             if (oversized)
                 Error(response, Text("null"), -32600, "Request exceeds 4 MiB line limit");
-            else if (!session.Process(line.Substring(10), response))
+            else if (!session.Process(mcp ? line : line.Substring(10), response))
                 continue;
-            if (fwrite("VERresponce:", 1, 12, output) != 12 ||
+            if ((!mcp && fwrite("VERresponce:", 1, 12, output) != 12) ||
                 fwrite(response.CStr(), 1, response.Length(), output) != response.Length() ||
                 fputc('\n', output) == EOF || fflush(output) != 0)
                 return 1;

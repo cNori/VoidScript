@@ -9,7 +9,7 @@ API_STRUCT(Namespace = "VoidScript.Editor") struct VOIDSCRIPTEDITOR_API VECodeSy
     DECLARE_SCRIPTING_TYPE_STRUCTURE(VECodeSymbol);
     /// <summary>Declared spelling.</summary>
     API_FIELD() String Name;
-    /// <summary>Logical qualified name, including Namespace attributes.</summary>
+    /// <summary>Logical qualified name, including lexical namespaces.</summary>
     API_FIELD() String QualifiedName;
     /// <summary>Containing declaration.</summary>
     API_FIELD() String Owner;
@@ -56,6 +56,8 @@ API_CLASS(Static, Namespace = "VoidScript.Editor") class VOIDSCRIPTEDITOR_API VE
 public:
     /// <summary>Extracts declarations from complete or partially written source without lowering or execution.</summary>
     API_FUNCTION() static Array<VECodeSymbol> ParseSymbols(const String& source);
+    /// <summary>Worker-safe symbol transport: 0 source, 1 native bindings, 2 instructions. Returns JSON without marshalling custom managed structs.</summary>
+    API_FUNCTION() static String GetSymbolsJson(const String& source, int kind);
     /// <summary>Returns parser diagnostics for source without executing it.</summary>
     API_FUNCTION() static Array<String> ParseDiagnostics(const String& source);
     /// <summary>Returns source files selected by the loaded VoidProjectInfo.</summary>
@@ -66,6 +68,6 @@ public:
     API_FUNCTION() static Array<VECodeSymbol> GetNativeSymbols();
     /// <summary>Returns mnemonics and operand roles from the locked VASM instruction contracts.</summary>
     API_FUNCTION() static Array<VECodeSymbol> GetInstructionSymbols();
-    /// <summary>Compiles an unsaved buffer with project dependencies without executing code or writing files.</summary>
+    /// <summary>Compiles an unsaved buffer without executing VoidScript; native includes may generate cached binding files.</summary>
     API_FUNCTION() static VECodeCompileResult CompileBuffer(const String& source, const String& path);
 };

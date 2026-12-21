@@ -39,7 +39,8 @@ if exist "%OUT%\CoreInputs.txt" (
     echo "%REPO%\Source\VoidScript\Diagnostic.cpp"
     echo "%REPO%\Source\VoidScript\Core\StandardLibrary.cpp"
     for %%D in (ASM Graph Text Runtime Project) do for %%F in ("%REPO%\Source\VoidScript\Core\%%D\*.cpp") do if exist "%%~fF" echo "%%~fF"
-    echo "%REPO%\Source\VoidScript\Core\Runtime\Generated\RuntimeReflection.reflect.cpp"
+    rem The reflection tool must bootstrap before its own catalogue exists.
+    if exist "%REPO%\Source\VoidScript\Core\Runtime\Generated\RuntimeReflection.reflect.cpp" echo "%REPO%\Source\VoidScript\Core\Runtime\Generated\RuntimeReflection.reflect.cpp"
 )
 cl @"%OUT%\CoreSources.rsp" /c /nologo /std:c++14 /EHsc /utf-8 /W4 %CORE_OPTIMIZATION% /Zi /D_CRT_SECURE_NO_WARNINGS /I"%REPO%\Source\VE_Reflect" /I"%REPO%\Source\VoidScript" /I"%REPO%\Source" /Fo:"%OUT%\\" /Fd:"%OUT%\Core.pdb"
 if errorlevel 1 exit /b 1

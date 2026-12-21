@@ -315,9 +315,9 @@ namespace VoidScriptHost
         return true;
 #endif
     }
-    bool NativeCompilation::Load(void* heap, String& diagnostic)
+    bool NativeCompilation::OpenLibrary(String& diagnostic)
     {
-        if (Ready())
+        if (_library)
             return true;
         if (_binary.IsEmpty())
             return false;
@@ -336,6 +336,18 @@ namespace VoidScriptHost
             Close();
             return false;
         }
+        return true;
+    }
+    void* NativeCompilation::Symbol(const char* name) const
+    {
+        return _library ? Platform::GetProcAddress(_library, name) : nullptr;
+    }
+    bool NativeCompilation::Load(void* heap, String& diagnostic)
+    {
+        if (Ready())
+            return true;
+        if (!OpenLibrary(diagnostic))
+            return false;
         auto getter = reinterpret_cast<VE_GetNativeModule>(Platform::GetProcAddress(_library, "VE_GetNativeModule_v2"));
         const VE_NativeModule* api = getter ? getter() : nullptr;
         if (!VE_NativeModule::Valid(api))

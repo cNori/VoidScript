@@ -7,6 +7,23 @@ namespace VE_Reflect
 {
     // Generated native delegates retain this revocable target. Unloading an interpreted
     // module revokes the target before its methods or receiver storage are destroyed.
+    // Per-invocation values keep native references intact. Object pointers are
+    // normalized into actual void* storage rather than aliasing a T** as void**.
+    class CallbackArgument
+    {
+        void* _address = nullptr;
+        void* _pointer = nullptr;
+        bool _isPointer = false;
+    public:
+        CallbackArgument() = default;
+        template<class T> explicit CallbackArgument(T& value)
+            : _address(const_cast<void*>(static_cast<const void*>(&value))) {}
+        template<class T> explicit CallbackArgument(T*& value)
+            : _pointer(const_cast<void*>(static_cast<const void*>(value))), _isPointer(true) {}
+        template<class T> explicit CallbackArgument(T* const& value)
+            : _pointer(const_cast<void*>(static_cast<const void*>(value))), _isPointer(true) {}
+        void* Address() { return _isPointer ? static_cast<void*>(&_pointer) : _address; }
+    };
     class Callback
     {
     public:
@@ -63,6 +80,13 @@ namespace VE_Reflect
                 c->Context = nullptr;
                 Drop(c);
             }
+        }
+        template<class... T> bool InvokeValues(T&&... values) const
+        {
+            CallbackArgument copies[] = {CallbackArgument(),CallbackArgument(values)...};
+            void* args[sizeof...(T)+1] = {};
+            for (size_t n = 0; n < sizeof...(T); ++n) args[n] = copies[n+1].Address();
+            return Invoke(args,sizeof...(T));
         }
         bool Invoke(void* const* args, size_t count) const
         {

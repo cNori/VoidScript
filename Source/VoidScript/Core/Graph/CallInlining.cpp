@@ -9,7 +9,7 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
 {
     handled = false;
     const auto& node = *instance.Node;
-    if (node.Type != NodeDeclaration::Node && node.Type != NodeDeclaration::Macro)
+    if (ExternalSignature::IsCpp(node) || (node.Type != NodeDeclaration::Node && node.Type != NodeDeclaration::Macro))
         return true;
     // A graph value input invokes user Copy and destroys its temporary on
     // return. Scalar register remapping cannot implement that ownership.
@@ -98,7 +98,17 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
         if (!child.Build(body, error))
         {
             _failurePosition = child._failurePosition;
-            return Fail("Cannot lower node body: ", error);
+            RelatedPosition related;
+            related.Declaration = _cursorPosition.Declaration;
+            related.Line = _cursorPosition.Line;
+            related.Column = _cursorPosition.Column;
+            related.Message = Text("While lowering call to '");
+            related.Message.Append(
+                QualifiedContainer(_symbols, instance.OriginalDeclaration ? *instance.OriginalDeclaration : node));
+            related.Message.Append("' here.");
+            _failurePosition.Related.Add(related);
+            // Preserve the actual error; represent the call chain as located notes.
+            return Fail("", error);
         }
         // Resolve nested pure link exits before redirecting this node's ret.
         if (!AssemblyOptimizer::ExpandLinks(body, error))
@@ -182,15 +192,12 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
     }
     for (const auto& callee : body.Callees)
     {
-        auto copy = callee;
-        copy.Symbol = prefix;
-        copy.Symbol.Append("_");
-        copy.Symbol.Append(callee.Symbol.CStr());
-        Remap binding;
-        binding.From = callee.Symbol;
-        binding.To = copy.Symbol;
-        remap.Add(binding);
-        _program.Callees.Add(copy);
+        bool known = false;
+        for (const auto& old : _program.Callees)
+            if (old.Declaration == callee.Declaration && old.Symbol.Equals(callee.Symbol))
+                known = true;
+        if (!known)
+            _program.Callees.Add(callee);
     }
     // A node placement owns its parameter bindings and label namespace.
     // Pure placements link; implicit exec placements transfer to their entry.
@@ -250,8 +257,8 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
     for (size_t i = 0; i < body.Code.Count(); ++i)
     {
         auto instruction = body.Code[i];
-        for (auto& argument : instruction.Paramiters)
-            argument.ParamiterText = mapped(argument.ParamiterText);
+        for (size_t p = instruction.Kind == I::Call ? 1 : 0; p < instruction.Paramiters.Count(); ++p)
+            instruction.Paramiters[p].ParamiterText = mapped(instruction.Paramiters[p].ParamiterText);
         if (!pure && instruction.Kind == I::Return)
         {
             instruction.Kind = I::Jump;
@@ -565,10 +572,10 @@ auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) ->
             if (!symbol.Length())
             {
                 AssemblyProgram::Callee callee;
-                callee.Symbol = NumberName("__vs_callee", _program.Callees.Count());
                 callee.Declaration = &node;
                 callee.TargetDeclaration = instance.OriginalDeclaration ? instance.OriginalDeclaration : &node;
-                callee.DisplayName = instance.CallName.Length() ? instance.CallName : node.Name;
+                callee.Symbol = QualifiedContainer(_symbols, *callee.TargetDeclaration);
+                callee.DisplayName = callee.Symbol;
                 callee.IsPure = node.IsPure;
                 const auto* calleeOwner =
                     _symbols ? NodeLowerer::FindOwner(*_symbols, *callee.TargetDeclaration) : _owner;
@@ -587,7 +594,7 @@ auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) ->
             Text call("call ");
             call.Append(symbol.CStr());
             for (const auto& callee : _program.Callees)
-                if (callee.Symbol.Equals(symbol) && callee.HasReceiver)
+                if (callee.Symbol.Equals(symbol) && callee.Declaration == &node && callee.HasReceiver)
                 {
                     call.Append(", ");
                     call.Append(instance.Receiver.Length() ? instance.Receiver.CStr() : "this");
@@ -599,6 +606,12 @@ auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) ->
             }
             call.Append(";");
             Emit(call.CStr(), origin);
+            if (_program.Code.Count())
+            {
+                auto& target = _program.Code[_program.Code.Count() - 1].Paramiters[0];
+                target.CallableDeclaration = &node;
+                target.ResolvedText = symbol;
+            }
         }
     }
     for (const auto& output : outputs)

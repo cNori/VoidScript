@@ -71,6 +71,7 @@ public:
         to.IsCompilerDefault = from.IsCompilerDefault;
         to.NativeLayout = from.NativeLayout;
         to.NativeDescriptor = from.NativeDescriptor;
+        to.NativeCatalogue = from.NativeCatalogue;
         to.NativeBases = from.NativeBases;
         for (const auto& anchor : to.Fields)
         {

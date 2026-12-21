@@ -140,10 +140,18 @@ public:
     bool (*BindGenerated)(void*, Source&, VEUtils::String&) = nullptr;
     void* GeneratedContext = nullptr;
     bool TemplatesExpanded = false; // Internal compilation view, never serialized.
+    struct NativeResource
+    {
+        virtual ~NativeResource() = default;
+    };
+    using NativeOwner = VEUtils::SharedObject<NativeResource>;
+    VEUtils::Array<NativeOwner> NativeResources;
+    VEUtils::Array<VEUtils::String> CppIncludes;
     struct Import
     {
         VEUtils::String Path;
         size_t Line = 0, Column = 0;
+        bool IsCpp = false, IsSystem = false;
     };
     VEUtils::Array<Import> Imports;
     VEUtils::String FileNamespace; // Nonempty only for namespace Name;

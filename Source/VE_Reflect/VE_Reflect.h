@@ -85,7 +85,9 @@ namespace VE_Reflect
         MoveConstructible = 4194304,
         Destructible = 8388608,
         Implicit = 16777216,
-        DelegateBinding = 33554432
+        DelegateBinding = 33554432,
+        StaticValueGetter = 67108864,
+        DelegateEvent = 134217728
     };
     enum class FunctionKind : uint8_t
     {

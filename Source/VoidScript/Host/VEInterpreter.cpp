@@ -54,7 +54,8 @@ namespace
         }
         return module;
     }
-    template <class Files> bool ComposeApplication(::Source& source, const Files& files, String& error)
+    template <class Files>
+    bool ComposeApplication(::Source& source, const Files& files, const ProjectConfig::Snapshot& config, String& error)
     {
         // Parse snapshots separately: namespace/using directives never cross files.
         for (const auto& file : files)
@@ -67,6 +68,13 @@ namespace
                 error = EngineText(SourceDiagnostics::Format(
                     SourceDiagnostics::FirstError(diagnosticStart), LanguageText(file.Path), Text(file.Text.Get())));
                 return false;
+            }
+            if (parsed.Imports.Count())
+            {
+                Array<String> imported;
+                if (!ProjectConfig::LoadSource(
+                        config, EngineText(Text(file.Text.Get())), file.Path, parsed, imported, error))
+                    return false;
             }
             source = StandardLibrary::Compose(source, parsed, false);
         }
@@ -574,13 +582,22 @@ struct VEInterpreter::Runtime
                 return false;
         }
         else
+        {
             SourceFile.Parshe(Text(source.Get()));
+            if (SourceFile.Imports.Count())
+            {
+                Array<String> imported;
+                if (!ProjectConfig::LoadSource(
+                        config, EngineText(Text(source.Get())), String::Empty, SourceFile, imported, Error))
+                    return false;
+            }
+        }
         if (SourceFile.HasErrors())
         {
             Error = Diagnostic::Count() ? EngineText(Diagnostic::Get(0)) : TEXT("VoidScript source parse failed.");
             return false;
         }
-        if (!ComposeApplication(SourceFile, application, Error))
+        if (!ComposeApplication(SourceFile, application, config, Error))
             return false;
         Text nativeLibrary(library.Get());
         nativeLibrary.Append("\n");
@@ -1524,7 +1541,21 @@ bool VEInterpreter::CompileCpp(bool fullyOptimized)
         }
     }
     else
+    {
         parsed.Parshe(Text(source.Get()));
+        if (parsed.Imports.Count())
+        {
+            Array<String> imported;
+            String failure;
+            if (!ProjectConfig::LoadSource(
+                    config, EngineText(Text(source.Get())), String::Empty, parsed, imported, failure))
+            {
+                ScopeLock lock(_mutex);
+                _lastError = failure;
+                return false;
+            }
+        }
+    }
     if (parsed.HasErrors())
     {
         ScopeLock lock(_mutex);
@@ -1532,7 +1563,7 @@ bool VEInterpreter::CompileCpp(bool fullyOptimized)
         return false;
     }
     String applicationError;
-    if (!ComposeApplication(parsed, application, applicationError))
+    if (!ComposeApplication(parsed, application, config, applicationError))
     {
         ScopeLock lock(_mutex);
         _lastError = applicationError;

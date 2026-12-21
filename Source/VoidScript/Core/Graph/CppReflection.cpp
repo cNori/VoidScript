@@ -370,7 +370,8 @@ auto CppGenerator::Backend::ReflectNodes(const Text& owner) -> Text
             rows.Append(Quote(node->Name));
             rows.Append(",");
             rows.Append(Quote(signature));
-            rows.Append(",VE_TypeInfo::NodeKind::Event,static_cast<VE_TypeInfo::Execution>(");
+            rows.Append(node->Type == NodeDeclaration::Event ? ",VE_TypeInfo::NodeKind::Event,static_cast<VE_TypeInfo::Execution>("
+                                                          : ",VE_TypeInfo::NodeKind::Node,static_cast<VE_TypeInfo::Execution>(");
             rows.Append(Number(size_t(node->GetExecutionKind())));
             rows.Append("),static_cast<VE_TypeInfo::Access>(");
             rows.Append(Number(size_t(node->Accessibility)));
@@ -797,7 +798,7 @@ auto CppGenerator::Backend::EmitReflection(Text& output) -> bool
         for (const auto& name : DefinedRecords)
             if (name.Equals(type.Name))
                 associated = true;
-        if (!associated || GenericArray(*record))
+        if (!associated)
             continue;
         definitions.Append("const VE_TypeInfo& ");
         definitions.Append(RecordName(type.Name));

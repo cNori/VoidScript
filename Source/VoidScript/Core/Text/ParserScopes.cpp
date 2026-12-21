@@ -315,23 +315,46 @@ auto Source::Parser::ParseFile(VEUtils::Array<Anchor>& anchors,
             size_t name = Skip(significant + 1), literal = Skip(name + 1);
             if (name >= _tokens.Count() || !_tokens[name].text.Equals(VEUtils::String("include")))
             {
-                Report("Expected #include \"file.VoidScript\".", significant);
-                break;
-            }
-            if (literal >= _tokens.Count() || _tokens[literal].kind != Token::String ||
-                _tokens[literal].text.Length() < 2)
-            {
-                Report("#include requires a quoted VoidScript file path.", name);
+                Report("Expected #include \"file.VoidScript\" or <C/C++ header>.", significant);
                 break;
             }
             Import import;
-            const auto& value = _tokens[literal].text;
-            for (size_t n = 1; n + 1 < value.Length(); ++n)
+            if (literal < _tokens.Count() && Symbol(literal, '<'))
             {
-                if (value[n] == '\\' && n + 2 < value.Length() && (value[n + 1] == '\\' || value[n + 1] == '"'))
-                    ++n;
-                import.Path.Append(value.CStr() + n, 1);
+                import.IsSystem = true;
+                size_t end = literal + 1;
+                for (; end < _tokens.Count() && !Symbol(end, '>') && _tokens[end].kind != Token::NewLine; ++end)
+                    import.Path.Append(_tokens[end].text);
+                if (end == _tokens.Count() || !Symbol(end, '>'))
+                {
+                    Report("Unterminated C/C++ include path; expected '>'.", literal);
+                    break;
+                }
+                literal = end;
             }
+            else if (literal < _tokens.Count() && _tokens[literal].kind == Token::String &&
+                     _tokens[literal].text.Length() >= 2)
+            {
+                const auto& value = _tokens[literal].text;
+                for (size_t n = 1; n + 1 < value.Length(); ++n)
+                {
+                    if (value[n] == '\\' && n + 2 < value.Length() && (value[n + 1] == '\\' || value[n + 1] == '"'))
+                        ++n;
+                    import.Path.Append(value.CStr() + n, 1);
+                }
+            }
+            else
+            {
+                Report("#include requires a quoted path or <C/C++ header>.", name);
+                break;
+            }
+            auto extension = import.Path;
+            for (size_t n = 0; n < extension.Length(); ++n)
+                if (extension[n] >= 'A' && extension[n] <= 'Z')
+                    extension[n] = char(extension[n] - 'A' + 'a');
+            const VEUtils::String suffix(".voidscript");
+            import.IsCpp = import.IsSystem || extension.Length() < suffix.Length() ||
+                           !extension.Substring(extension.Length() - suffix.Length()).Equals(suffix);
             if (import.Path.IsEmpty())
             {
                 Report("#include path cannot be empty.", literal);

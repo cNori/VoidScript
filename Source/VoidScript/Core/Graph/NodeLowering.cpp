@@ -1,4 +1,5 @@
 #include "Internal/LoweringBuilder.h"
+#include "ExternalSignature.h"
 
 auto NodeLowerer::Builder::Dependency(const NodeDeclaration* node) -> void
 {
@@ -21,7 +22,35 @@ auto NodeLowerer::Builder::ImmediateValue(const Text& value) const -> bool
 auto NodeLowerer::Builder::Fail(const char* message, const Text& detail) -> bool
 {
     if (!_failurePosition.Declaration)
+    {
         _failurePosition = _cursorPosition;
+        // A child can report an error inside a specialization owned by an ancestor.
+        // Retain those anchors before either builder or its body cache is destroyed.
+        for (const Builder* builder = this; builder; builder = builder->_parent)
+        {
+            for (const auto& owner : builder->_program.DeclarationOwners)
+                _failurePosition.GeneratedOwners.Add(owner);
+            for (const auto& owner : builder->_bodies.DeclarationOwners)
+                _failurePosition.GeneratedOwners.Add(owner);
+        }
+    }
+    const auto original = [&](const IContainer* declaration) -> const IContainer*
+    {
+        for (const Builder* builder = this; builder; builder = builder->_parent)
+        {
+            for (const auto& placement : builder->_flowPlacements)
+                if (placement.Declaration == declaration && placement.Original)
+                    return placement.Original;
+            if (&builder->_root == declaration && builder->_sourceRoot)
+                return builder->_sourceRoot;
+        }
+        return declaration;
+    };
+    if (!_failurePosition.SourceDeclaration)
+        _failurePosition.SourceDeclaration = original(_failurePosition.Declaration);
+    for (auto& related : _failurePosition.Related)
+        if (!related.SourceDeclaration)
+            related.SourceDeclaration = original(related.Declaration);
     _error.Assign(message);
     _error.Append(detail.CStr());
     return false;
@@ -211,8 +240,10 @@ auto NodeLowerer::Builder::Build(AssemblyProgram& output, Text& error) -> bool
     else if ((_root.Type == NodeDeclaration::Assembly || _root.Type == NodeDeclaration::Macro) &&
              !_root.HasValidExecutionPins())
         Fail("Invalid explicit execution signature.");
+    else if (ExternalSignature::IsCpp(_root))
+        Fail("Native C++ declarations have no VoidAssembly body to lower.");
     else if (_root.Type == NodeDeclaration::Event)
-        Fail("External event signatures have no body to lower.");
+        Fail("Event signatures have no body to lower.");
     else if (_root.IsAutomaticAccessor)
         Fail("Bind automatic property backing storage before lowering.");
     else if (!SetupSlots())

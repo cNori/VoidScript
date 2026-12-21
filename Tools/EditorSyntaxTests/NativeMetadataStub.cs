@@ -12,6 +12,11 @@ internal static class VECodeTools
     internal static Func<VECodeSymbol[]> Instructions;
     internal static Func<VECodeSymbol[]> Native;
     internal static Func<string[]> Project;
+    internal static string GetNativeSource()=>"";
+    internal static string GetSymbolsJson(string source,int kind) => System.Text.Json.JsonSerializer.Serialize(
+        (kind==1?GetNativeSymbols():kind==2?GetInstructionSymbols():ParseSymbols(source)).Select(s=>new {
+            s.Name,s.QualifiedName,s.Owner,s.Kind,s.Type,s.Direction,s.Signature,s.Bases,s.Imports,s.NativeInfo,s.StartLine,s.EndLine,s.Global
+        }));
     internal static Func<string,string,VECodeCompileResult> Compile;
     internal static VECodeSymbol[] GetInstructionSymbols()=>Instructions!=null?Instructions():throw new NotSupportedException();
     internal static VECodeSymbol[] GetNativeSymbols()=>Native!=null?Native():throw new NotSupportedException();

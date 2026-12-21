@@ -8,7 +8,7 @@ namespace VoidScript.Editor
     {
         internal int Offset;
         internal string Text;
-        internal bool Active;
+        internal bool Active, ExpectsNext;
     }
     internal static partial class CodeLanguage
     {
@@ -39,8 +39,28 @@ namespace VoidScript.Editor
             }
             return result;
         }
+        // A completed argument (accepted completion or space) can add a separator. A dot or letter
+        // must never split an expression that is still being written.
+        internal static bool ShouldAppendArgumentSeparator(CodeAnalysis doc,string path,int caret,Entry[] librarySnapshot=null)
+        {
+            if(caret<=0||caret>doc.Source.Length||!IsIdentifier(doc.Source[caret-1]))return false;
+            int next=caret;while(next<doc.Source.Length&&char.IsWhiteSpace(doc.Source[next]))next++;
+            if(next>=doc.Source.Length||doc.Source[next]!=')')return false;
+            if(!doc.Tokens.Any(t=>!t.Trivia&&t.End==caret&&t.Text.All(IsIdentifier)))return false;
+            string word=doc.Tokens.Last(t=>!t.Trivia&&t.End==caret).Text;
+            if(Complete(doc,path,caret,out _,librarySnapshot).Any(item=>item.Text==word&&item.IsCallable))return false;
+            return ParameterHints(doc,path,caret,librarySnapshot,true).Any(h=>h.Active&&h.ExpectsNext);
+        }
+        internal static bool TryFinishArgument(CodeAnalysis doc,string path,int caret,out DeclarationEdit edit,Entry[] librarySnapshot=null)
+        {
+            edit=null;
+            if(caret<=0||caret>doc.Source.Length||doc.Source[caret-1]!=' '||
+                !ShouldAppendArgumentSeparator(doc,path,caret-1,librarySnapshot))return false;
+            edit=new DeclarationEdit{Start=caret-1,End=caret,Text=", ",Caret=caret+1};
+            return true;
+        }
         // Hints describe the innermost active call. They never become source tokens.
-        internal static List<CodeParameterHint> ParameterHints(CodeAnalysis doc,string path,int caret,Entry[] librarySnapshot=null)
+        internal static List<CodeParameterHint> ParameterHints(CodeAnalysis doc,string path,int caret,Entry[] librarySnapshot=null, bool allowMissingArguments=false)
         {
             var result=new List<CodeParameterHint>();caret=Math.Max(0,Math.Min(caret,doc.Source.Length));
             if(doc.Tokens.Any(t=>t.Trivia&&(t.Text.StartsWith("//",StringComparison.Ordinal)||t.Text.StartsWith("/*",StringComparison.Ordinal))&&caret>t.Start&&caret<t.End))return result;
@@ -87,12 +107,12 @@ namespace VoidScript.Editor
                 if(n==tokens.Count-1){int offset=begin;while(offset<doc.Source.Length&&char.IsWhiteSpace(doc.Source[offset]))offset++;positions.Add(offset);finalized=true;}
             }
             if(!finalized){int offset=begin;while(offset<doc.Source.Length&&char.IsWhiteSpace(doc.Source[offset]))offset++;positions.Add(offset);}
-            var signatures=candidates.Select(e=>HintParameters(e.Symbol.Signature)).Where(p=>p.Count>=positions.Count&&( !closed||p.Skip(positions.Count).All(v=>v.Optional))).ToArray();
+            var signatures=candidates.Select(e=>HintParameters(e.Symbol.Signature)).Where(p=>p.Count>=positions.Count&&( allowMissingArguments||!closed||p.Skip(positions.Count).All(v=>v.Optional))).ToArray();
             if(signatures.Length==0)return result;
             for(int n=0;n<positions.Count;n++)
             {
                 var names=signatures.Select(p=>p[n].Name).Distinct(StringComparer.Ordinal).ToArray();
-                if(names.Length==1)result.Add(new CodeParameterHint{Offset=n==active?Math.Min(positions[n],caret):positions[n],Text=names[0]+": ",Active=n==active});
+                if(names.Length==1)result.Add(new CodeParameterHint{Offset=n==active?Math.Min(positions[n],caret):positions[n],Text=names[0]+": ",Active=n==active,ExpectsNext=signatures.All(p=>p.Skip(n+1).Any(parameter=>!parameter.Optional))});
             }
             return result;
         }

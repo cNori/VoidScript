@@ -50,7 +50,7 @@ public:
     {
         TypeInfo BufferType;
         VEUtils::SharedObject<Value> Initializer;
-        VEUtils::String ConstructorName, StorageField;
+        VEUtils::String ConstructorName;
     };
     VEUtils::SharedObject<Construction> Construct;
     size_t UnionGroup = 0; // Anonymous field storage group; zero means ordinary storage.

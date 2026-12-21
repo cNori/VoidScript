@@ -133,7 +133,8 @@ namespace VoidScriptRuntime
                               const char* entry,
                               const CallParameter* parameters,
                               size_t count,
-                              void* instance = nullptr);
+                              void* instance = nullptr,
+                              const NodeDeclaration* declaration = nullptr);
         // Borrowed exact signature for the instruction resolver/validator.
         bool Describe(const char* symbol, const CallParameter*& parameters, size_t& count, bool& native) const;
         // Failed binding leaves 'output' untouched. Native return is the last operand.

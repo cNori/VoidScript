@@ -127,44 +127,6 @@ struct DeclarationValidation
                 if (qualifiedMatch.Equals(shortName))
                     issue.Message.Append(" in the global namespace");
                 issue.Message.Append(".");
-                if (dot)
-                    for (const auto& section : match->Attributes)
-                        for (const auto& attribute : section.Attributes)
-                        {
-                            Text value;
-                            if (attribute.Name.Equals(Text("Namespace")) || !DeclarationNames::Read(attribute, value) ||
-                                !value.Equals(name.Substring(0, dot - 1)))
-                                continue;
-                            // A hint only: host-defined attributes remain legal.
-                            const char* expected = "Namespace";
-                            if (attribute.Name.Length() > 16)
-                                continue;
-                            size_t previous[17], next[17];
-                            for (size_t n = 0; n <= 9; ++n)
-                                previous[n] = n;
-                            for (size_t a = 0; a < attribute.Name.Length(); ++a)
-                            {
-                                next[0] = a + 1;
-                                for (size_t b = 0; b < 9; ++b)
-                                {
-                                    size_t add = previous[b + 1] + 1, remove = next[b] + 1,
-                                           replace = previous[b] + (attribute.Name[a] != expected[b]);
-                                    next[b + 1] = add < remove ? add : remove;
-                                    if (replace < next[b + 1])
-                                        next[b + 1] = replace;
-                                }
-                                for (size_t b = 0; b <= 9; ++b)
-                                    previous[b] = next[b];
-                            }
-                            if (previous[9] <= 2)
-                            {
-                                issue.Message.Append(" Attribute '");
-                                issue.Message.Append(attribute.Name);
-                                issue.Message.Append("' does not set the namespace. Did you mean [Namespace(\"");
-                                issue.Message.Append(value);
-                                issue.Message.Append("\")]?");
-                            }
-                        }
             }
             else
                 issue.Message.Append(count > 1 ? ". Multiple declarations have this name; qualify or rename them."
@@ -233,8 +195,28 @@ struct DeclarationValidation
                         return true;
                 return false;
             };
+            const auto libraryType = [&](Text name, const IContainer* scope) -> Text
+            {
+                for (size_t depth = 0; depth < 64; ++depth)
+                {
+                    const IContainer* declaration = nullptr; size_t matches = 0;
+                    if (!FunctionLookup::CachedContainer(source,name,scope,declaration,matches) || matches != 1 || !declaration) return Text();
+                    if (declaration->GetKind() == IContainer::ContainerKind::Library)
+                        return DeclarationNames::Qualified(&source,*declaration);
+                    if (declaration->TypeAliasTarget.Name.IsEmpty()) return Text();
+                    name = declaration->TypeAliasTarget.Name; scope = declaration;
+                }
+                return Text();
+            };
             const auto type = [&](auto&& resolve, const TypeInfo& input) -> bool
             {
+                const auto library = libraryType(input.Template ? input.Template->Name : input.Name, container);
+                if (!library.IsEmpty() && !contains(parameters,input.Name))
+                {
+                    fail("Library is a static scope and cannot be used as a value type: ",library,*container);
+                    issue.Token = input.Name;
+                    return false;
+                }
                 if (input.Template)
                 {
                     TypeInfo base = TypeInfo::FromName(input.Template->Name.CStr()), resolved;

@@ -1,4 +1,5 @@
 #include "VECodeTools.h"
+#include "../../LLMLink/Json.h"
 #include "Core/Text/SourceDiagnostics.h"
 #include "Core/Text/TypeFormatParser.h"
 #include "Core/Graph/Names.h"
@@ -286,14 +287,6 @@ namespace
             if (base.Length())
                 symbol.Bases += Host(base) + TEXT("\n");
         }
-        for (const auto& section : container.Attributes)
-            for (const auto& attribute : section.Attributes)
-                if (attribute.Name.Equals(Text("Using")))
-                {
-                    Text imported;
-                    if (DeclarationNames::Read(attribute, imported))
-                        symbol.Imports += Host(imported) + TEXT("\n");
-                }
         output.Add(symbol);
         if (container.CompilerLiteralExtension.IsArray())
         {
@@ -516,13 +509,17 @@ Array<VECodeSymbol> VECodeTools::GetInstructionSymbols()
 #include "Engine/Threading/JobSystem.h"
 namespace
 {
-    String VisualError(
-        const String& path, int line, int column, const String& message, const Char* code = TEXT("VS0400"))
+    String VisualError(const String& path,
+                       int line,
+                       int column,
+                       const String& message,
+                       const Char* code = TEXT("VS0400"),
+                       const Char* severity = TEXT("error"))
     {
         if (line > 0)
             return String::Format(
-                TEXT("{0}({1},{2}): error {3}: {4}"), path, line, column > 0 ? column : 1, code, message);
-        return String::Format(TEXT("{0}: error {1}: {2}"), path, code, message);
+                TEXT("{0}({1},{2}): {3} {4}: {5}"), path, line, column > 0 ? column : 1, severity, code, message);
+        return String::Format(TEXT("{0}: {1} {2}: {3}"), path, severity, code, message);
     }
     bool MapAnchorPoint(const Source::IAnchor& anchor, size_t wantedLine, size_t wantedColumn, int& line, int& column)
     {
@@ -659,102 +656,135 @@ namespace
                                 const String& path,
                                 const Array<String>& files)
     {
-        const auto& position = module.Position;
-        const auto message = Host(module.Error);
-        if (!position.Declaration || !position.Line)
-            return VisualError(path, 0, 0, message);
-        const auto qualified = DeclarationNames::Qualified(&module.Symbols(symbols), *position.Declaration);
-        const auto locate = [&](const Source& document, const Text& text, const String& file, String& output) -> bool
+        const auto render =
+            [&](const NodeLowerer::ErrorPosition& position, const String& message, const Char* severity) -> String
         {
-            const auto* declaration = FindDiagnosticDeclaration(document, qualified, *position.Declaration);
-            if (!declaration)
-                return false;
-            // Expansion may rebuild whitespace. Map through meaningful tokens before
-            // consulting the original source anchors, rather than reusing rebuilt columns.
-            auto sourceTokens = Tokenizer::Tokenize(declaration->Generate());
-            auto compiledTokens = Tokenizer::Tokenize(position.Declaration->Generate());
-            decltype(sourceTokens) original, compiled;
-            for (const auto& token : sourceTokens)
-                if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
-                    original.Add(token);
-            for (const auto& token : compiledTokens)
-                if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
-                    compiled.Add(token);
-            size_t selected = SIZE_MAX;
-            for (size_t n = 0; n < compiled.Count(); ++n)
-                if (size_t(compiled[n].line) + 1 == position.Line && size_t(compiled[n].col) + 1 >= position.Column)
-                {
-                    selected = n;
-                    break;
-                }
-            size_t originalIndex = SIZE_MAX;
-            bool equal = original.Count() == compiled.Count();
-            if (equal)
-                for (size_t n = 0; n < original.Count(); ++n)
-                    if (!original[n].text.Equals(compiled[n].text))
+            if (!position.Declaration || !position.Line)
+                return VisualError(path, 0, 0, message, TEXT("VS0400"), severity);
+            const auto* original = position.SourceDeclaration ? position.SourceDeclaration : position.Declaration;
+            const auto qualified = DeclarationNames::Qualified(&module.Symbols(symbols), *original);
+            const auto locate =
+                [&](const Source& document, const Text& text, const String& file, String& output) -> bool
+            {
+                const auto* declaration = FindDiagnosticDeclaration(document, qualified, *original);
+                if (!declaration)
+                    return false;
+                // Expansion may rebuild whitespace. Map through meaningful tokens before
+                // consulting the original source anchors, rather than reusing rebuilt columns.
+                auto sourceTokens = Tokenizer::Tokenize(declaration->Generate());
+                auto compiledTokens = Tokenizer::Tokenize(position.Declaration->Generate());
+                decltype(sourceTokens) original, compiled;
+                for (const auto& token : sourceTokens)
+                    if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
+                        original.Add(token);
+                for (const auto& token : compiledTokens)
+                    if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
+                        compiled.Add(token);
+                size_t selected = SIZE_MAX;
+                for (size_t n = 0; n < compiled.Count(); ++n)
+                    if (size_t(compiled[n].line) + 1 == position.Line && size_t(compiled[n].col) + 1 >= position.Column)
                     {
-                        equal = false;
+                        selected = n;
                         break;
                     }
-            if (equal && selected < original.Count())
-                originalIndex = selected;
-            else if (selected < compiled.Count())
-            {
-                size_t matches = 0;
-                for (size_t n = 0; n < original.Count(); ++n)
-                {
-                    bool match = true;
-                    for (int offset = -2; offset <= 2; ++offset)
-                    {
-                        const auto a = static_cast<long long>(selected) + offset,
-                                   b = static_cast<long long>(n) + offset;
-                        if (a < 0 || b < 0 || a >= static_cast<long long>(compiled.Count()) ||
-                            b >= static_cast<long long>(original.Count()))
-                            continue;
-                        if (!compiled[size_t(a)].text.Equals(original[size_t(b)].text))
+                size_t originalIndex = SIZE_MAX;
+                bool equal = original.Count() == compiled.Count();
+                if (equal)
+                    for (size_t n = 0; n < original.Count(); ++n)
+                        if (!original[n].text.Equals(compiled[n].text))
                         {
-                            match = false;
+                            equal = false;
                             break;
                         }
-                    }
-                    if (match)
+                if (equal && selected < original.Count())
+                    originalIndex = selected;
+                else if (selected < compiled.Count())
+                {
+                    size_t matches = 0;
+                    for (size_t n = 0; n < original.Count(); ++n)
                     {
-                        originalIndex = n;
-                        ++matches;
+                        bool match = true;
+                        for (int offset = -2; offset <= 2; ++offset)
+                        {
+                            const auto a = static_cast<long long>(selected) + offset,
+                                       b = static_cast<long long>(n) + offset;
+                            if (a < 0 || b < 0 || a >= static_cast<long long>(compiled.Count()) ||
+                                b >= static_cast<long long>(original.Count()))
+                                continue;
+                            if (!compiled[size_t(a)].text.Equals(original[size_t(b)].text))
+                            {
+                                match = false;
+                                break;
+                            }
+                        }
+                        if (match)
+                        {
+                            originalIndex = n;
+                            ++matches;
+                        }
                     }
+                    if (matches != 1)
+                        originalIndex = SIZE_MAX;
                 }
-                if (matches != 1)
-                    originalIndex = SIZE_MAX;
-            }
-            if (originalIndex == SIZE_MAX)
-                return false;
-            int line = 0, column = 0;
-            if (!MapAnchorPoint(*declaration,
-                                size_t(original[originalIndex].line) + 1,
-                                size_t(original[originalIndex].col) + 1,
-                                line,
-                                column))
-                return false;
-            output = VisualError(file, line, Utf16Column(text, line, column), message);
-            return true;
-        };
-        String result;
-        if (locate(entry, entryText, path, result))
-            return result;
-        for (const auto& file : files)
-        {
-            if (file.ToLower() == path.ToLower())
-                continue;
-            StringAnsi input;
-            if (File::ReadAllText(file, input))
-                continue;
-            Text text(input.Get());
-            Source document;
-            document.Parshe(text);
-            if (!document.HasErrors() && locate(document, text, file, result))
+                if (originalIndex == SIZE_MAX)
+                    return false;
+                int line = 0, column = 0;
+                if (!MapAnchorPoint(*declaration,
+                                    size_t(original[originalIndex].line) + 1,
+                                    size_t(original[originalIndex].col) + 1,
+                                    line,
+                                    column))
+                    return false;
+                const int utf16Column = Utf16Column(text, line, column);
+                output = VisualError(file, line, utf16Column, message, TEXT("VS0400"), severity);
+                size_t begin = 0;
+                for (int row = 1; row < line && begin < text.Length(); ++row)
+                {
+                    while (begin < text.Length() && text[begin] != '\n')
+                        ++begin;
+                    if (begin < text.Length())
+                        ++begin;
+                }
+                size_t end = begin;
+                while (end < text.Length() && text[end] != '\r' && text[end] != '\n')
+                    ++end;
+                const String sourceLine = Host(text.Substring(begin, end - begin));
+                output += String::Format(TEXT("\n {0} | {1}\n   | "), line, sourceLine);
+                for (int n = 0; n + 1 < utf16Column && n < sourceLine.Length(); ++n)
+                    output += sourceLine[n] == '\t' ? TEXT("\t") : TEXT(" ");
+                output += TEXT("^");
+                return true;
+            };
+            String result;
+            if (locate(entry, entryText, path, result))
                 return result;
+            for (const auto& file : files)
+            {
+                if (file.ToLower() == path.ToLower())
+                    continue;
+                StringAnsi input;
+                if (File::ReadAllText(file, input))
+                    continue;
+                Text text(input.Get());
+                Source document;
+                document.Parshe(text);
+                if (!document.HasErrors() && locate(document, text, file, result))
+                    return result;
+            }
+            return VisualError(path, 0, 0, message, TEXT("VS0400"), severity);
+        };
+        String output = render(module.Position, Host(module.Error), TEXT("error"));
+        for (const auto& related : module.Position.Related)
+        {
+            NodeLowerer::ErrorPosition position;
+            position.Declaration = related.Declaration;
+            position.SourceDeclaration = related.SourceDeclaration;
+            position.Line = related.Line;
+            position.Column = related.Column;
+            output += TEXT("\n");
+            output += render(position, Host(related.Message), TEXT("note"));
         }
-        return VisualError(path, 0, 0, message);
+        return output;
     }
     String LocatedParseError(const Text& text, const String& path, const Text& source)
     {
@@ -813,8 +843,14 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
             dependency.Parshe(dependencyText);
             if (dependency.HasErrors())
                 return finish(false, LocatedParseError(SourceDiagnostics::FirstError(), file, dependencyText));
-            for (const auto& anchor : dependency.Anchors)
-                dependencies.Anchors.Add(anchor);
+            if (dependency.Imports.Count())
+            {
+                Array<String> imported;
+                if (!VoidScriptHost::ProjectConfiguration::LoadSource(
+                        config, String(input), file, dependency, imported, error))
+                    return finish(false, error);
+            }
+            dependencies = StandardLibrary::Compose(dependencies, dependency, false);
         }
         if (dependencies.Anchors.Count())
             parsed = StandardLibrary::Compose(parsed, dependencies, false);
@@ -857,4 +893,29 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
         return finish(false, TEXT("Project settings changed during compilation; compile again."));
     result.Assembly = Host(module.Generate());
     return finish(true, String::Empty);
+}
+
+String VECodeTools::GetSymbolsJson(const String& source, int kind)
+{
+    const auto symbols = kind == 1 ? GetNativeSymbols() : kind == 2 ? GetInstructionSymbols() : ParseSymbols(source);
+    Text json("["); bool first = true;
+    for (const auto& symbol : symbols)
+    {
+        if (!first) json.Append(","); first = false;
+        json.Append("{"); bool fieldFirst = true;
+        const auto field = [&](const char* name, const String& value)
+        {
+            if (!fieldFirst) json.Append(","); fieldFirst = false;
+            LLMLink::String(json,name); json.Append(":");
+            StringAsUTF8<> utf8(*value); LLMLink::String(json,Text(utf8.Get()));
+        };
+        field("Name",symbol.Name); field("QualifiedName",symbol.QualifiedName);
+        field("Owner",symbol.Owner); field("Kind",symbol.Kind); field("Type",symbol.Type);
+        field("Direction",symbol.Direction); field("Signature",symbol.Signature);
+        field("Bases",symbol.Bases); field("Imports",symbol.Imports); field("NativeInfo",symbol.NativeInfo);
+        json.Append(",\"StartLine\":"); LLMLink::Number(json,symbol.StartLine);
+        json.Append(",\"EndLine\":"); LLMLink::Number(json,symbol.EndLine);
+        json.Append(symbol.Global ? ",\"Global\":true}" : ",\"Global\":false}");
+    }
+    json.Append("]"); return Host(json);
 }

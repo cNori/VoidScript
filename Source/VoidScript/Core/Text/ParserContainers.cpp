@@ -68,16 +68,11 @@ auto Source::Parser::ReadMembers(IContainer& container,
                 Report("Child declaration extends outside its container.", keyword);
                 return;
             }
-            const auto* structure = dynamic_cast<const StructDeclaration*>(&container);
-            const bool literalMethod =
-                structure && structure->HasLiteralBase &&
-                (childKind == IContainer::ContainerKind::Node || childKind == IContainer::ContainerKind::Assembly ||
-                 childKind == IContainer::ContainerKind::Event);
-            if (container.GetKind() == IContainer::ContainerKind::Struct && !literalMethod)
+            if (container.GetKind() == IContainer::ContainerKind::Struct &&
+                childKind != IContainer::ContainerKind::Node && childKind != IContainer::ContainerKind::Assembly &&
+                childKind != IContainer::ContainerKind::Event)
             {
-                Report(
-                    "Plain structs contain fields only; compiler-literal structs may also declare node/asm/event methods.",
-                    keyword);
+                Report("Structs accept fields, nonvirtual node/asm functions and function-pointer events; nested containers and macros are not supported here.", keyword);
                 cursor = next;
                 continue;
             }
@@ -542,9 +537,26 @@ auto Source::Parser::ParseHeader(IContainer& container) -> bool
                 return false;
             }
             const bool bodyless = Symbol(body, ';');
-            // Interface accessors are function-pointer signatures, not
-            // automatic properties that request generated backing storage.
-            node->IsAutomaticAccessor = bodyless && node->Type != NodeDeclaration::Event;
+            // Only interface accessors are signatures. Implemented properties
+            // must contain real code, including accessors emitted by bindings.
+            node->IsAutomaticAccessor = false;
+            if (bodyless && node->Type != NodeDeclaration::Event)
+            {
+                Report(node->Accessor == NodeDeclaration::AccessorKind::Get
+                           ? "Property getter requires an implementation body; 'get;' is allowed only in interfaces."
+                           : "Property setter requires an implementation body; 'set;' is allowed only in interfaces.", body);
+                return false;
+            }
+            if (!bodyless && node->Accessor == NodeDeclaration::AccessorKind::Get)
+            {
+                size_t statement = Skip(body + 1);
+                while (Symbol(statement, ';')) statement = Skip(statement + 1);
+                if (statement == _matches[body])
+                {
+                    Report("Property getter body is empty; provide code that produces 'value'.", body);
+                    return false;
+                }
+            }
             node->Fields.Clear();
             node->Declarations.Clear();
             node->Properties.Clear();
@@ -685,6 +697,19 @@ auto Source::Parser::ParseHeader(IContainer& container) -> bool
     }
     if (!_errors)
         ReadFields(container);
+
+    container.TypeAliasTarget = TypeInfo();
+    if (kind == IContainer::ContainerKind::Blueprint && !container.TemplateParameters.Count() &&
+        !container.Fields.Count() && !container.Declarations.Count() && !container.Properties.Count())
+    {
+        size_t base = Skip(cursor + 1);
+        if (Symbol(base, ':'))
+        {
+            TypeInfo target; VEUtils::String failure; size_t finish = 0;
+            if (TypeFormatParser::Prefix(_tokens, Skip(base + 1), target, finish, failure) && Symbol(Skip(finish), '{'))
+                container.TypeAliasTarget = target;
+        }
+    }
 
     if (const auto* structure = dynamic_cast<const StructDeclaration*>(&container))
         if (structure->HasLiteralBase && structure->Fields.Count())

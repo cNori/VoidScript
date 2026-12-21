@@ -388,6 +388,18 @@ FunctionLookup::Candidates FunctionLookup::Collect(const char* name) const
             }
     if (direct.Count())
         return direct;
+    // Static calls through a transparent alias use the original declaration.
+    for (size_t dot = target.Length(); dot; --dot)
+        if (target[dot - 1] == '.')
+        {
+            const Text prefix = target.Substring(0, dot - 1);
+            auto type = ResolveType(TypeInfo::FromName(prefix.CStr()));
+            if (type.Type != TypeInfo::Kind::Unresolved && !type.Name.Equals(prefix))
+            {
+                auto members = Exact(N::Join(type.Name, target.Substring(dot)));
+                if (members.Count()) return members;
+            }
+        }
     Candidates imported;
     if (_context)
         for (const auto* source : _sources)
@@ -456,9 +468,12 @@ bool FunctionLookup::TryResolveType(const TypeInfo& input,
         }
     format->Rebuild();
     output = format->Nodes[format->Root].Type;
-    output.Format = format;
-    output.NativeSize = input.NativeSize;
-    output.NativeAlignment = input.NativeAlignment;
+    // A named alias is the underlying type, not a one-node structural wrapper.
+    if (format->Nodes[format->Root].Form != TypeFormat::Kind::Named) output.Format = format;
+    // A named/alias format already resolved its compiler-native layout. An
+    // unresolved input has zero sizes and must not erase that information.
+    if (input.NativeSize) output.NativeSize = input.NativeSize;
+    if (input.NativeAlignment) output.NativeAlignment = input.NativeAlignment;
     return true;
 }
 TypeInfo FunctionLookup::ResolveType(const TypeInfo& input, const IContainer* context) const
@@ -478,6 +493,9 @@ TypeInfo FunctionLookup::ResolveNamedType(const TypeInfo& input, const IContaine
 {
     using N = DeclarationNames;
     using Text = N::Text;
+    static thread_local unsigned aliasDepth = 0;
+    if (aliasDepth >= 64) return input;
+    struct AliasDepthGuard { unsigned& Depth; AliasDepthGuard(unsigned& d):Depth(d){++Depth;} ~AliasDepthGuard(){--Depth;} } aliasGuard(aliasDepth);
     if (input.IsBuiltin() || input.IsGenericCategory() || input.SymbolId || input.Name.IsEmpty())
         return input;
     const IContainer* scope = context ? context : _context;
@@ -496,8 +514,8 @@ TypeInfo FunctionLookup::ResolveNamedType(const TypeInfo& input, const IContaine
                   container->SpecializationName.Equals(target))) &&
                 container->TryGetTypeInfo(type, reinterpret_cast<size_t>(container)))
             {
-                result = type;
-                result.Name = name;
+                result = container->TypeAliasTarget.Name.IsEmpty() ? type : ResolveType(container->TypeAliasTarget, container);
+                if (container->TypeAliasTarget.Name.IsEmpty()) result.Name = name;
                 result.ArrayShape = input.ArrayShape;
                 ++matches;
             }
@@ -516,8 +534,8 @@ TypeInfo FunctionLookup::ResolveNamedType(const TypeInfo& input, const IContaine
                     TypeInfo type;
                     if (entry.Node->TryGetTypeInfo(type, reinterpret_cast<size_t>(entry.Node)))
                     {
-                        result = type;
-                        result.Name = entry.Qualified;
+                        result = entry.Node->TypeAliasTarget.Name.IsEmpty() ? type : ResolveType(entry.Node->TypeAliasTarget, entry.Node);
+                        if (entry.Node->TypeAliasTarget.Name.IsEmpty()) result.Name = entry.Qualified;
                         result.ArrayShape = input.ArrayShape;
                         matches += entry.Matches;
                     }

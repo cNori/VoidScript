@@ -1,3 +1,5 @@
+using System;
+using System.Diagnostics;
 using System.IO;
 using FlaxEditor;
 using FlaxEditor.Content;
@@ -10,6 +12,7 @@ namespace VoidScript.Editor
     public sealed class VoidScriptContentPlugin : EditorPlugin
     {
         private VoidScriptProxy _proxy;
+        private bool _stopping;
 
         /// <inheritdoc />
         public override void InitializeEditor()
@@ -20,6 +23,10 @@ namespace VoidScript.Editor
             Editor.ContentDatabase.AddProxy(_proxy, true);
             NativeContentHost.Initialize(Editor);
             TextEditorHost.Initialize(Editor);
+            LLMLinkEditor.Initialize(Editor);
+            _stopping = false;
+            Editor.Windows.MainWindowClosing += BeginShutdown;
+            ScriptsBuilder.ScriptsReloadBegin += BeginShutdown;
             TemplateRuntimeSmoke.RunIfRequested();
             NativeRuntimeSmoke.RunIfRequested();
             HLTetrisBenchmark.RunIfRequested();
@@ -29,16 +36,37 @@ namespace VoidScript.Editor
         /// <inheritdoc />
         public override void DeinitializeEditor()
         {
-            if (_proxy != null)
+            Editor.Windows.MainWindowClosing -= BeginShutdown;
+            ScriptsBuilder.ScriptsReloadBegin -= BeginShutdown;
+            BeginShutdown();
+            Phase("text windows and background jobs", TextEditorHost.Dispose);
+            Phase("LLMLink requests", LLMLinkEditor.Dispose);
+            Phase("native content proxy", NativeContentHost.Dispose);
+            Phase("source content proxy", () =>
             {
-                Editor.ContentDatabase.RemoveProxy(_proxy, true);
-                _proxy.Dispose();
-                _proxy = null;
-            }
-            NativeContentHost.Dispose();
-            TextEditorHost.Dispose();
-            VoidScriptProject.Unload();
+                var proxy = _proxy; _proxy = null;
+                if (proxy == null) return;
+                try { Editor.ContentDatabase.RemoveProxy(proxy, true); }
+                finally { proxy.Dispose(); }
+            });
+            Phase("project settings", VoidScriptProject.Unload);
             base.DeinitializeEditor();
+        }
+        private void BeginShutdown()
+        {
+            if (_stopping) return;
+            _stopping = true;
+            FlaxEngine.Debug.Log("VoidScript shutdown: stop accepting work.");
+            LLMLinkEditor.BeginShutdown();
+            TextEditorHost.BeginShutdown();
+        }
+        private static void Phase(string name, Action action)
+        {
+            var elapsed = Stopwatch.StartNew();
+            FlaxEngine.Debug.Log("VoidScript shutdown: begin " + name);
+            try { action(); }
+            catch (Exception error) { FlaxEngine.Debug.LogException(error); }
+            finally { FlaxEngine.Debug.Log("VoidScript shutdown: finished " + name + " (" + elapsed.ElapsedMilliseconds + " ms)"); }
         }
     }
     

@@ -9,7 +9,7 @@ if not exist "%~dp0bin" mkdir "%~dp0bin"
 pushd "%~dp0bin"
 call "%REPO%\Tools\BuildCore.cmd" "%REPO%\Cache\Core\Release" Release
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++14 /EHsc /utf-8 /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /DVOID_SCRIPT_LLMLINK_STANDALONE /I"%~dp0..\..\VE_Reflect" "%~dp0Main.cpp" "%~dp0Link.cpp" "%~dp0GeneratorHost.cpp" /Fe:LLMLink.exe "%REPO%\Cache\Core\Release\VoidScriptCore.lib"
+cl /nologo /std:c++14 /EHsc /utf-8 /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /DVOID_SCRIPT_LLMLINK_STANDALONE /I"%~dp0..\..\VE_Reflect" "%~dp0Main.cpp" "%~dp0MCP.cpp" "%~dp0Link.cpp" "%~dp0GeneratorHost.cpp" /Fe:LLMLink.exe "%REPO%\Cache\Core\Release\VoidScriptCore.lib"
 set "buildResult=%errorlevel%"
 popd
 exit /b %buildResult%

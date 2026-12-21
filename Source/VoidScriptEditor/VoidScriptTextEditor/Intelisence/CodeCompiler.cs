@@ -11,9 +11,11 @@ namespace VoidScript.Editor
         internal double Milliseconds;
     }
     // Compiler snapshots use the real project/type/lowering pipeline. No runtime
-    // is created, lifecycle node invoked, native module loaded or file written.
+    // is created or lifecycle node invoked. Native includes build/load cached reflection bridges.
     internal sealed class CodeCompiler : IDisposable
     {
+        private static int _activeCount;
+        internal static int ActiveCount => Volatile.Read(ref _activeCount);
         private readonly string _path;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private bool _disposed;
@@ -25,9 +27,14 @@ namespace VoidScript.Editor
             if (Pending != null && !Pending.IsCompleted) throw new InvalidOperationException("Compiler is already working.");
             Pending = EditorBackgroundWork.Run(() =>
             {
-                var result = VECodeTools.CompileBuffer(source, _path);
-                return new CodeCompileResult { Success = result.Success, Error = result.Error ?? "", Assembly = result.Assembly ?? "", Milliseconds = result.Milliseconds };
-            }, _lifetime.Token);
+                Interlocked.Increment(ref _activeCount);
+                try
+                {
+                    var result = VECodeTools.CompileBuffer(source, _path);
+                    return new CodeCompileResult { Success = result.Success, Error = result.Error ?? "", Assembly = result.Assembly ?? "", Milliseconds = result.Milliseconds };
+                }
+                finally { Interlocked.Decrement(ref _activeCount); }
+            }, _lifetime.Token, "compile " + _path);
             return Pending;
         }
         public void Dispose()

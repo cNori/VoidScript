@@ -133,7 +133,10 @@ namespace VoidScriptLoweringDetail
 
     auto TypeName(const TypeInfo& type) -> Text
     {
-        Text result = type.Name;
+        Text result;
+        if (type.IsLiteralType && (type.Name.Length() < 6 || !type.Name.Substring(0, 6).Equals(Text("const_"))))
+            result.Append("const_");
+        result.Append(type.Name);
         result.Append(type.ArrayShape.CStr());
         return result;
     }

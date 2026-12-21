@@ -23,8 +23,8 @@ library TetrisScreen
                 {
                     true:
                     {
-                        float.Assign(timer, float.Sub(timer, deltaTime));
-                        Branch(execute, float.LessEqual(timer, 0.0f))
+                        node n = float.Assign(timer, float.Sub(timer, deltaTime));
+                        Branch(n.then, float.LessEqual(timer, 0.0f))
                         {
                             true:
                             {

@@ -62,9 +62,6 @@ namespace VoidScriptRuntime
             bool IsSourceMember = false, IsArrayElement = false, InlineArray = false;
             size_t MemberOffset = 0;
             Operand ElementIndex;
-            Text GraphArrayField, GraphArrayCountField;
-            TypeInfo GraphArrayType;
-            FormatArrayData GraphArrayView;
             bool IsValidity = false, IsWildcardValidity = false, Validity = false, WildcardCopy = false;
             uint64_t GraphCount = 0;
             uintptr_t GraphElementHandle = 0;

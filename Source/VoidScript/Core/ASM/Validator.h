@@ -25,7 +25,7 @@ public:
     {
         const Source* Symbols = nullptr;
         const IContainer* Owner = nullptr;
-        const IContainer* Scope = nullptr; // Lexical declaration for Namespace/Using lookup.
+        const IContainer* Scope = nullptr; // Lexical declaration for namespace/using lookup.
         ResolveTypeInfo Types = nullptr;
         ResolveSymbol Symbol = nullptr;
         ResolveSignature Signature = nullptr;

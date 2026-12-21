@@ -56,6 +56,11 @@ namespace ReflectTool
     X(CXType, getCanonicalType, (CXType)) \
     X(CXString, getTypeKindSpelling, (unsigned)) \
     X(CXType, getPointeeType, (CXType)) \
+    X(CXType, getResultType, (CXType)) \
+    X(int, getNumArgTypes, (CXType)) \
+    X(CXType, getArgType, (CXType, unsigned)) \
+    X(int, Type_getNumTemplateArguments, (CXType)) \
+    X(CXType, Type_getTemplateArgumentAsType, (CXType, unsigned)) \
     X(void*, Cursor_Evaluate, (CXCursor)) \
     X(long long, EvalResult_getAsLongLong, (void*)) \
     X(void, EvalResult_dispose, (void*)) \

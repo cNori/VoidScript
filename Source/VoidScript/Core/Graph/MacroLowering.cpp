@@ -10,7 +10,19 @@ auto NodeLowerer::Builder::FlowMacro(const FlowTask& task) -> bool
                 return Fail("Recursive macro/node expansion is not allowed: ", call.Original->Name);
         const auto syntax = FlowParse(*call.Declaration);
         if (syntax == SIZE_MAX)
+        {
+            const auto& site = _flowSyntax[call.Syntax];
+            RelatedPosition related;
+            related.Declaration = site.SourceNode;
+            related.SourceDeclaration = site.SourceNode;
+            related.Line = site.Line;
+            related.Column = site.Column;
+            related.Message = Text("While expanding macro '");
+            related.Message.Append(call.Original->Name);
+            related.Message.Append("' at this call.");
+            _failurePosition.Related.Add(related);
             return false;
+        }
         const auto environment = FlowClone(call.Environment);
         _flowEnvironments[environment].Values.Clear();
         _flowEnvironments[environment].Execs.Clear();

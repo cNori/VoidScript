@@ -12,13 +12,21 @@ namespace LLMLink
         virtual bool Invoke(const Text& method, const Text& paramsJson, Text& resultJson) = 0;
     };
 
+    struct RpcError
+    {
+        int Code;
+        Text Message;
+        RpcError(int code, const char* message) : Code(code), Message(message) {}
+    };
+
     class Session
     {
         Host& _host;
         bool _stopped = false;
+        bool _mcp = false;
 
     public:
-        explicit Session(Host& host) : _host(host) {}
+        explicit Session(Host& host, bool mcp = false) : _host(host), _mcp(mcp) {}
         bool IsStopped() const
         {
             return _stopped;
@@ -29,5 +37,5 @@ namespace LLMLink
 
     // Blocking loop on the calling thread. EOF exits cleanly. Use a dedicated host
     // thread and marshal editor operations to its main thread in a live plugin.
-    int Run(Host& host, FILE* input, FILE* output);
+    int Run(Host& host, FILE* input, FILE* output, bool mcp = false);
 } // namespace LLMLink

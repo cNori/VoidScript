@@ -35,38 +35,6 @@ namespace VoidScriptRuntime
                 if (cell.IsArrayElement)
                 {
                     RuntimeStorage arrayStorage = receiver;
-                    if (!cell.GraphArrayField.IsEmpty())
-                    {
-                        uintptr_t identity = 0;
-                        if (!receiver.Address || receiver.Size != sizeof(GraphLifetime::Reference) ||
-                            !Host.ResolveMember)
-                            return {};
-                        identity = static_cast<const GraphLifetime::Reference*>(receiver.Address)->Identity();
-                        RuntimeStorage pointerStorage, countStorage;
-                        TypeInfo pointerType = TypeInfo::FromName("pointer"), countType = TypeInfo::FromName("ulong");
-                        if (!identity ||
-                            !Host.ResolveMember(Host.Context,
-                                                reinterpret_cast<void*>(identity),
-                                                cell.GraphArrayField.CStr(),
-                                                &pointerType,
-                                                pointerStorage) ||
-                            !Host.ResolveMember(Host.Context,
-                                                reinterpret_cast<void*>(identity),
-                                                cell.GraphArrayCountField.CStr(),
-                                                &countType,
-                                                countStorage))
-                            return {};
-                        if (!pointerStorage.Address || !countStorage.Address)
-                            return {};
-                        memcpy(&cell.GraphArrayView.Data, pointerStorage.Address, sizeof(void*));
-                        uint64_t count = 0;
-                        memcpy(&count, countStorage.Address, sizeof(count));
-                        if (count > SIZE_MAX)
-                            return {};
-                        cell.GraphArrayView.Count = size_t(count);
-                        arrayStorage = {
-                            &cell.GraphArrayView, sizeof(FormatArrayData), Scalar::Opaque, receiver.ReadOnly};
-                    }
                     if (!arrayStorage.Address)
                         return {};
                     RegisterWord index;
@@ -92,20 +60,6 @@ namespace VoidScriptRuntime
                 if (cell.IsSourceMember)
                 {
                     RuntimeStorage backing = receiver;
-                    if (!cell.GraphArrayField.IsEmpty())
-                    {
-                        uintptr_t identity = 0;
-                        if (!receiver.Address || receiver.Size != sizeof(GraphLifetime::Reference) ||
-                            !Host.ResolveMember)
-                            return {};
-                        identity = static_cast<const GraphLifetime::Reference*>(receiver.Address)->Identity();
-                        if (!identity || !Host.ResolveMember(Host.Context,
-                                                             reinterpret_cast<void*>(identity),
-                                                             cell.GraphArrayField.CStr(),
-                                                             &cell.GraphArrayType,
-                                                             backing))
-                            return {};
-                    }
                     if (!backing.Address || cell.MemberOffset > backing.Size ||
                         cell.Storage.Size > backing.Size - cell.MemberOffset)
                         return {};

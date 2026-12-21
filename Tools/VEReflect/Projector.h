@@ -54,6 +54,17 @@ namespace ReflectTool
                    One((*type)["underlying"]["layers"].Items[0].S("kind"), "Signed|Unsigned") &&
                    !Scalar((*type)["underlying"]).IsEmpty();
         }
+        const Json* ActiveAlias(const Text& native, bool last = false) const
+        {
+            const Json* result = nullptr;
+            for (const auto& alias : Data["types"].Items)
+                if (Eq(alias.S("kind"),"Alias") && alias.B("accessible") &&
+                    BaseType(alias["underlying"]).Equals(native) && Ident(ShortName(Replace(alias.S("name"),Text("::"),Text(".")))))
+                {
+                    if (!result || last && alias["source"].I("line") > (*result)["source"].I("line")) result = &alias;
+                }
+            return result;
+        }
         Text Logical(const Text& native, const Json& decl) const
         {
             Text ns = decl.S("cpp_namespace");
@@ -69,6 +80,9 @@ namespace ReflectTool
                 if (concrete)
                     suffix = concrete->S("script_alias");
             }
+            if (suffix.IsEmpty() && strchr(native.CStr(), '<'))
+                if (const auto* alias = ActiveAlias(native))
+                    return Logical(alias->S("name"), *alias);
             if (suffix.IsEmpty())
                 suffix = ns.IsEmpty() ? native : native.Substring(ns.Length() + 2);
             suffix = Replace(suffix, Text("::"), Text("."));
@@ -119,7 +133,7 @@ namespace ReflectTool
             }
             return Text();
         }
-        Text Type(const Json& ref, bool ignoreVolatile = false) const
+        Text Type(const Json& ref, bool ignoreVolatile = false, bool useAlias = true) const
         {
             if (!ref["layers"].Items.Count())
                 return Text();
@@ -132,7 +146,10 @@ namespace ReflectTool
                     return Text();
             Text native = BaseType(ref), name = Scalar(ref);
             if (name.IsEmpty() && (UsableRecord(native) || UsableEnum(native)))
-                name = Logical(native, *Record(native));
+            {
+                const auto* alias = useAlias ? ActiveAlias(native, true) : nullptr;
+                name = alias ? Logical(alias->S("name"),*alias) : Logical(native, *Record(native));
+            }
             if (name.IsEmpty())
                 return name;
             Text result =
@@ -150,6 +167,27 @@ namespace ReflectTool
         {
             const char* p = strrchr(logical.CStr(), '.');
             return p ? Text(p + 1) : logical;
+        }
+        Text CallbackType(const Json& type) const
+        {
+            if (type["layers"].Items.Count() && Eq(type["layers"].Items[0].S("kind"),"Pointer")) return Text("pointer");
+            return Type(type);
+        }
+        Text CallbackAttribute(const Json& function) const
+        {
+            if (!function.Has("delegate_field") || function.B("delegate_event")) return Text();
+            Array<Text> parameters;
+            for (size_t n = 0; n < function["callback_params"].Items.Count(); ++n)
+                parameters.Add("in " + CallbackType(function["callback_params"].Items[n]) + " arg" + Num(n));
+            return "[NativeCallback(" + Quote(Join(parameters,",")) + ")]\n";
+        }
+        static bool IsEvent(const Json& function)
+        {
+            return (function.I("flags") & (V::Virtual | V::PureVirtual)) != 0 || function.B("function_pointer") || function.B("delegate_event");
+        }
+        static Text CallableKeyword(const Json& function)
+        {
+            return Text(IsEvent(function) ? "event " : "node ");
         }
         void Prepare()
         {
@@ -175,7 +213,7 @@ namespace ReflectTool
                 for (size_t p = 0; p < f["params"].Items.Count(); ++p)
                 {
                     const auto& parameter = f["params"].Items[p];
-                    Text type = f.Has("delegate_field") ? Text("Event") : Type(parameter["type"]),
+                    Text type = f.Has("delegate_field") && !f.B("delegate_event") ? Text("Event") : f.B("delegate_event") ? CallbackType(parameter["type"]) : Type(parameter["type"]),
                          name = parameter.S("name");
                     if (type.IsEmpty())
                     {
@@ -213,6 +251,9 @@ namespace ReflectTool
                             AddUnique(needed, base);
                     }
                 }
+                if (f.Has("callback_params"))
+                    for (const auto& type : f["callback_params"].Items)
+                        if (CallbackType(type).IsEmpty() && reason.IsEmpty()) reason = Text("Callback parameter native storage is not projected");
                 Text name = constructor ? Text("Make") : f.S("name");
                 if (!Ident(name) && reason.IsEmpty())
                     reason = Text("Operator projection unavailable");
@@ -232,12 +273,103 @@ namespace ReflectTool
                     else
                         AddUnique(Used, type);
                 }
+                if (!owner.IsEmpty()) AddUnique(Used, owner);
                 Declaration item{n, name, Join(pins, ", "), Text(), Join(receiverless, ", "), Join(ctorPins, ", ")};
-                item.Body = CallbackAttribute(f) + "[External(\"C++\", " + Quote(f.S("signature")) + ")]\nevent " +
-                            name + "(" + item.Pins + ");";
+                item.Body = CallbackAttribute(f) + "[External(\"C++\", " + Quote(f.S("signature")) + ")]\n" + CallableKeyword(f) +
+                            name + "(" + item.Pins + ")" + Text(f.B("static_value") ? " pure;" : ";");
                 Accepted.Add(item);
             }
             Report["projected"] = Json::Int(Accepted.Count());
+        }
+        struct PropertyPair { size_t Get, Set; Text Name, Type; };
+        Array<PropertyPair> Properties(const Text& owner) const
+        {
+            Array<PropertyPair> result;
+            const auto* record = Record(owner);
+            for (size_t s = 0; s < Accepted.Count(); ++s)
+            {
+                const auto& setter = Data["functions"].Items[Accepted[s].Function];
+                Text name = setter.S("name");
+                if (!setter.S("owner").Equals(owner) || IsEvent(setter) || (setter.I("flags") & V::Static) ||
+                    !(Starts(name,"Set") || Starts(name,"set")) || name.Length() <= 3 ||
+                    setter["params"].Items.Count() != 1 || !Eq(setter["result"]["layers"].Items[0].S("kind"),"Void")) continue;
+                Text suffix = name.Substring(3), getterName = Text(Starts(name,"Set") ? "Get" : "get") + suffix;
+                size_t match = SIZE_MAX, matches = 0, setters = 0;
+                for (const auto& candidate : Accepted)
+                {
+                    const auto& other = Data["functions"].Items[candidate.Function];
+                    if (other.S("owner").Equals(owner) && other.S("name").Equals(name)) ++setters;
+                }
+                for (size_t g = 0; g < Accepted.Count(); ++g)
+                {
+                    const auto& getter = Data["functions"].Items[Accepted[g].Function];
+                    if (getter.S("owner").Equals(owner) && getter.S("name").Equals(getterName) &&
+                        !IsEvent(getter) && (getter.I("flags") & V::ConstMethod) && !(getter.I("flags") & V::Static) && !getter["params"].Items.Count() &&
+                        Type(getter["result"]).Equals(Type(setter["params"].Items[0]["type"])))
+                    { match = g; ++matches; }
+                }
+                bool collision = false;
+                if (record) for (const auto& field : (*record)["fields"].Items)
+                    if (field.S("name").Equals(suffix)) collision = true;
+                for (const auto& candidate : Accepted)
+                {
+                    const auto& other = Data["functions"].Items[candidate.Function];
+                    if (other.S("owner").Equals(owner) && other.S("name").Equals(suffix)) collision = true;
+                }
+                if (matches == 1 && setters == 1 && !collision && Ident(suffix) && !strchr(Type(setter["params"].Items[0]["type"]).CStr(),'&'))
+                    result.Add({match,s,suffix,Type(setter["params"].Items[0]["type"])});
+            }
+            return result;
+        }
+        Text CopyPropertyResult(const Json& type) const
+        {
+            const Text projected = Type(type);
+            return projected + Text(One(type["layers"].Items[0].S("kind"),"Boolean|Signed|Unsigned|Float") ? ".Assign" : ".Copy") + "(value,result.value);";
+        }
+        Text PropertyBody(const PropertyPair& pair) const
+        {
+            const auto& getter = Data["functions"].Items[Accepted[pair.Get].Function];
+            const auto& setter = Data["functions"].Items[Accepted[pair.Set].Function];
+            return pair.Type + " " + pair.Name + "\n{\n    [External(\"C++\", " + Quote(getter.S("signature")) + ")]\n    get\n    {\n        node result = " + getter.S("name") +
+                "(this);\n        " + CopyPropertyResult(getter["result"]) + "\n    }\n    [External(\"C++\", " + Quote(setter.S("signature")) + ")]\n    set\n    {\n        " + setter.S("name") + "(this,value);\n    }\n}";
+        }
+        Text StaticReaderName(const Json& function) const
+        {
+            Text stem = "Get" + function.S("name"), name = stem;
+            for (size_t suffix = 0;; ++suffix)
+            {
+                bool collision = false;
+                for (const auto& declaration : Accepted)
+                {
+                    const auto& other = Data["functions"].Items[declaration.Function];
+                    if (other.S("owner").Equals(function.S("owner")) && other.S("name").Equals(name)) collision = true;
+                }
+                const auto* owner = Record(function.S("owner"));
+                if (owner) for (const auto& field : (*owner)["fields"].Items) if (field.S("name").Equals(name)) collision = true;
+                if (!collision) return name;
+                name = stem + "_" + Num(suffix + 1);
+            }
+        }
+        Text StructFunctions(const Text& owner) const
+        {
+            Text out;
+            const auto properties = Properties(owner);
+            const auto append = [&](const Text& body) { out.Append("    " + Replace(body,Text("\n"),Text("\n    ")) + "\n\n"); };
+            for (size_t n = 0; n < Accepted.Count(); ++n)
+            {
+                const auto& f = Data["functions"].Items[Accepted[n].Function];
+                if (!f.S("owner").Equals(owner) ||
+                    (f.I("flags") & (V::Virtual | V::PureVirtual))) continue;
+                if (f.B("static_value"))
+                {
+                    const Text reader = StaticReaderName(f), type = Type(f["result"]);
+                    append("[External(\"C++\", " + Quote(f.S("signature")) + ")]\nnode " + reader + "(out " + type + " value) pure;");
+                    append(type + " " + f.S("name") + "\n{\n    [External(\"C++\", " + Quote(f.S("signature")) + ")]\n    get\n    {\n        node result = " + reader + "();\n        " + CopyPropertyResult(f["result"]) + "\n    }\n}");
+                }
+                else append(Replace(Accepted[n].Body,Text("& nativeThis"),Text("& this")));
+            }
+            for (const auto& pair : properties) append(PropertyBody(pair));
+            return out;
         }
         Text Fields(const Json& record, bool templated = false)
         {
@@ -251,6 +383,10 @@ namespace ReflectTool
                     out.Append(access + ":\n");
                     last = access;
                 }
+                bool callableField = false;
+                for (const auto& function : Data["functions"].Items)
+                    if ((function.B("function_pointer") || function.B("static_value") || function.B("delegate_event")) && function.S("qualified").Equals(f.S("qualified"))) callableField = true;
+                if (callableField) continue;
                 Text value = Type(f["type"], true), kind = f["type"]["layers"].Items[0].S("kind");
                 if (Eq(kind, "Pointer"))
                     value = Text("pointer");
@@ -392,7 +528,7 @@ namespace ReflectTool
                     if (!valid)
                         continue;
                     declarations.Add("        [External(\"C++\", " + Quote(cpp + "::" + f.S("name")) +
-                                     ")]\n        event " + f.S("name") + "(" + Join(pins, ", ") + ");");
+                                     ")]\n        " + CallableKeyword(f) + f.S("name") + "(" + Join(pins, ", ") + ");");
                 }
                 if (!declarations.Count())
                     continue;
@@ -406,12 +542,29 @@ namespace ReflectTool
                 for (const auto& owner : concrete)
                 {
                     const auto* concreteType = Record(owner);
-                    if (!concreteType || concreteType->S("script_alias").IsEmpty())
+                    // A callable template blueprint does not itself declare the
+                    // concrete native value type used in parameter signatures.
+                    // Keep a concrete backing record whenever an active typedef names it.
+                    if ((!concreteType || concreteType->S("script_alias").IsEmpty()) && !ActiveAlias(owner))
                         AddUnique(concreteOwners, owner);
                 }
                 methods += declarations.Count();
             }
             Report["blueprintMethods"] = Json::Int(methods);
+            return source;
+        }
+        Text TypedefAliases() const
+        {
+            Text source;
+            for (const auto& alias : Data["types"].Items)
+            {
+                if (!Eq(alias.S("kind"),"Alias") || !alias.B("accessible")) continue;
+                Text target = Type(alias["underlying"],false,false);
+                if (target.IsEmpty() || strchr(target.CStr(),'&')) continue;
+                Text name = Logical(alias.S("name"),alias);
+                if (name.Equals(target)) continue; // This typedef already names native storage.
+                source.Append(OpenNamespace(NamespaceOf(name)) + "blueprint " + ShortName(name) + " : " + target + " {}\n" + CloseNamespace(NamespaceOf(name)));
+            }
             return source;
         }
         void Emit()
@@ -466,6 +619,7 @@ namespace ReflectTool
                 SourceText.Append("]\nstruct " + ShortName(logical) + "\n{\n");
                 if (InstanceMethods)
                     SourceText.Append(Fields(*record));
+                SourceText.Append("public:\n" + StructFunctions(cpp));
                 SourceText.Append("}\n\n" + CloseNamespace(NamespaceOf(logical)));
             }
             if (Full)
@@ -514,6 +668,9 @@ namespace ReflectTool
                         covered = true;
                 if (covered)
                     continue;
+                if (!f.S("owner").IsEmpty() &&
+                    !(f.I("flags") & (V::Virtual | V::PureVirtual)))
+                { ++projected; continue; }
                 if (f.S("owner").IsEmpty())
                 {
                     Text ns = Replace(f.S("cpp_namespace"), Text("::"), Text("."));
@@ -539,6 +696,7 @@ namespace ReflectTool
                 SourceText.Append("}\n\n" + CloseNamespace(NamespaceOf(logical)));
             }
             SourceText.Append(Join(free, "\n"));
+            SourceText.Append(TypedefAliases());
             Report["projected"] = Json::Int(projected + Report.I("blueprintMethods"));
         }
         void BaseChain(const Text& native, Array<Text>& chain, size_t depth = 0) const
@@ -616,7 +774,7 @@ namespace ReflectTool
                             key.Append(")");
                             events[key.CStr()] =
                                 Json::Str(CallbackAttribute(f) + "[External(\"C++\", " + Quote(f.S("signature")) +
-                                          ")]\nevent " + declaration.Name + "(" + declaration.Receiverless + ");");
+                                          ")]\n" + CallableKeyword(f) + declaration.Name + "(" + declaration.Receiverless + ");");
                         }
                     }
                 if (!copies.Count() && (*record)["lifecycle"].B("copyConstructible"))

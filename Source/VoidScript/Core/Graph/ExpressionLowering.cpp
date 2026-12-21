@@ -271,6 +271,14 @@ auto NodeLowerer::Builder::SourceValue(const Text& expression, Text& value, Func
         Text detail = normalized;
         detail.Append(" - ");
         detail.Append(result.Failure.Message.CStr());
+        if (_symbols)
+        {
+            FunctionLookup::CompilationScope scope(*_symbols);
+            const IContainer* declaration = nullptr; size_t matches = 0;
+            if (FunctionLookup::CachedContainer(*_symbols,normalized,_sourceRoot,declaration,matches) &&
+                matches == 1 && declaration && declaration->GetKind() == IContainer::ContainerKind::Library)
+                return Fail("Library is a static scope and cannot be passed as a value: ",normalized);
+        }
         return Fail("Cannot resolve high-level value: ", detail);
     }
     const auto& operand = probe.Code[0].Paramiters[1];
@@ -371,21 +379,36 @@ auto NodeLowerer::Builder::SourceCall(const Text& expression, const Text& reques
                 if (binding.Name.Equals(object))
                 {
                     const auto type = FunctionLookup(*_symbols, _sourceRoot).ResolveType(binding.Type);
-                    if (type.Type != TypeInfo::Kind::Graph || !type.SymbolId)
+                    if ((type.Type != TypeInfo::Kind::Graph && type.Type != TypeInfo::Kind::Struct) || !type.SymbolId)
                         break;
                     const auto* owner = reinterpret_cast<const IContainer*>(type.SymbolId);
-                    bool found = false;
+                    bool found = false, accessorReceiver = type.Type == TypeInfo::Kind::Graph;
                     for (const auto& item : owner->Properties)
                     {
                         const auto* declared = static_cast<const PropertyDeclaration*>(item.Get());
                         if (declared->Name.Equals(property))
+                        {
                             found = true;
+                            const auto* declaration = accessor.Equals(Text("get")) ? declared->GetGetter() : declared->GetSetter();
+                            accessorReceiver = accessorReceiver || (declaration && declaration->GetPin(0) && declaration->GetPin(0)->Name.Equals(Text("this")));
+                        }
                     }
                     if (!found)
                         break;
-                    if (!binding.Writable)
-                        return Fail("Graph property access requires a mutable receiver: ", object);
-                    receiver = binding.Operand;
+                    if (!binding.Writable && accessorReceiver && (type.Type == TypeInfo::Kind::Graph || accessor.Equals(Text("set"))))
+                        return Fail("Property access requires a mutable receiver: ", object);
+                    if (type.Type == TypeInfo::Kind::Struct && accessorReceiver)
+                    {
+                        decltype(arguments) withReceiver; withReceiver.Add(object);
+                        for (const auto& supplied : arguments) withReceiver.Add(supplied);
+                        arguments = static_cast<decltype(arguments)&&>(withReceiver);
+                        decltype(types) withType;
+                        FunctionLookup::Argument first; first.Type = type; first.IsLValue = true; first.IsReadOnly = !binding.Writable;
+                        withType.Add(first);
+                        for (const auto& supplied : types) withType.Add(supplied);
+                        types = static_cast<decltype(types)&&>(withType);
+                    }
+                    else if (type.Type == TypeInfo::Kind::Graph) receiver = binding.Operand;
                     name = type.Name;
                     name.Append(".");
                     name.Append(property);
@@ -500,26 +523,36 @@ auto NodeLowerer::Builder::SourceCall(const Text& expression, const Text& reques
                 for (const auto& token : attribute.Arguments)
                     if (token.kind == Tokenizer::Token::String && token.text.Length() >= 2)
                         expected = token.text.Substring(1, token.text.Length() - 2);
-                if (arguments.Count() != 1)
+                const size_t callbackArgument = node->GetInputPin(0) && node->GetInputPin(0)->IsReference &&
+                    (node->GetInputPin(0)->Name.Equals(Text("this")) || node->GetInputPin(0)->Name.Equals(Text("nativeThis"))) ? 1 : 0;
+                if (arguments.Count() != callbackArgument + 1)
                     return Fail("Native delegate binding requires one event target.");
                 const AssemblyProgram::Callback* callback = nullptr;
                 for (const auto& item : _program.Callbacks)
-                    if (item.Symbol.Equals(arguments[0]))
+                    if (item.Symbol.Equals(arguments[callbackArgument]))
                         callback = &item;
                 if (!callback || !callback->Declaration)
                     return Fail("Native delegate binding requires a named node/event target, not a raw address.");
-                Text actual;
-                for (size_t n = 0; n < callback->Declaration->Pins.Count(); ++n)
+                Source contract;
+                Text schema("event __callback("); schema.Append(expected); schema.Append(");");
+                contract.Parshe(schema);
+                const auto* declaration = contract.Anchors.Count() == 1 ? dynamic_cast<const NodeDeclaration*>(contract.Anchors[0].Get()) : nullptr;
+                if (contract.HasErrors() || !declaration) return Fail("Invalid native callback contract: ",expected);
+                if (declaration->Pins.Count() != callback->Declaration->Pins.Count())
+                    return Fail("Native callback parameter count mismatch; expected ",expected);
+                for (size_t n = 0; n < declaration->Pins.Count(); ++n)
                 {
-                    const auto* pin = callback->Declaration->GetPin(n);
-                    if (pin->Flow == VariableDeclaration::Direction::Out || pin->IsReference)
-                        return Fail("Native callback signature mismatch: ", callback->Name);
-                    if (n)
-                        actual.Append(",");
-                    actual.Append(FunctionLookup(*_symbols, _sourceRoot).ResolveType(pin->DeclaredType).Name);
+                    const auto* required = declaration->GetPin(n);
+                    const auto* actual = callback->Declaration->GetPin(n);
+                    const auto requiredType = FunctionLookup(*_symbols,_sourceRoot).ResolveType(required->DeclaredType);
+                    const auto actualType = FunctionLookup(*_symbols,callback->Declaration).ResolveType(actual->DeclaredType);
+                    const bool sameType = requiredType.Type == actualType.Type &&
+                        (requiredType.NativeSymbol && actualType.NativeSymbol ? requiredType.NativeSymbol == actualType.NativeSymbol : requiredType.Name.Equals(actualType.Name));
+                    if (!sameType || actual->Flow != VariableDeclaration::Direction::In ||
+                        actual->IsReference != required->IsReference || (required->IsReference && actual->IsConst != required->IsConst) ||
+                        !requiredType.ArrayShape.Equals(actualType.ArrayShape))
+                        return Fail("Native callback signature mismatch; expected ",expected);
                 }
-                if (!actual.Equals(expected))
-                    return Fail("Native callback signature mismatch; expected ", expected);
             }
     Text contractError;
     if (!ExternalSignature::Validate(*node, contractError))

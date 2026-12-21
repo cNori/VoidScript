@@ -103,6 +103,18 @@ namespace VoidScript.Editor
             if (y < view.Y) view.Y = y; else if (y + height > view.Y + area.Height) view.Y = y + height - area.Height;
             SetScroll(view);
         }
+        internal void GoToLocation(int offset)
+        {
+            offset = Math.Max(0, Math.Min(offset, TextLength));
+            var point = GetCharPosition(offset, out var height);
+            var area = TextRectangle;
+            float previousY = _viewOffset.Y, y = point.Y - area.Y;
+            bool visible = y >= previousY && y + height <= previousY + area.Height;
+            GoTo(offset);
+            // Navigation reveals context above an offscreen target; ordinary typing
+            // keeps ScrollToCaret's minimal scrolling behavior.
+            SetScroll(new Float2(_viewOffset.X, visible ? previousY : Math.Max(0, y - 3 * height)));
+        }
         public override bool OnMouseWheel(Float2 location, float delta)
         {
             return HandleWheel(location, delta, Root != null && Root.GetKey(KeyboardKeys.Control), Root != null && Root.GetKey(KeyboardKeys.Shift));

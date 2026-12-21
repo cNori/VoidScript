@@ -56,23 +56,18 @@ namespace VoidScriptRuntime
                             }
                             strings.Add(value);
                         }
-                        if (!strings.Count() || strings.Count() > 3 || !strings[0].Equals(Text("C++")))
+                        if (strings.Count() != 2 || !strings[0].Equals(Text("C++")))
                         {
                             result.Valid = false;
                             continue;
                         }
                         result.Valid = true;
-                        if (strings.Count() > 1)
+                        if (strchr(strings[1].CStr(), '('))
+                            result.Signature = strings[1];
+                        else
                         {
-                            if (strchr(strings[1].CStr(), '('))
-                                result.Signature = strings[1];
-                            else
-                            {
-                                result.Name = strings[1];
-                                result.ExplicitName = true;
-                            }
-                            if (strings.Count() > 2)
-                                result.Signature = strings[2];
+                            result.Name = strings[1];
+                            result.ExplicitName = true;
                         }
                     }
             result.Name = Dotted(result.Name.CStr());
@@ -217,11 +212,13 @@ namespace VoidScriptRuntime
                     ++distance;
             }
             for (size_t i = first; i < pins.Count() && i < expected; ++i)
-                if (!Parameter(*pins[i],
-                               i - first < function.Parameters.Count ? function.Parameters[i - first].Type
-                                                                     : function.Result,
-                               i - first == function.Parameters.Count))
-                    ++distance;
+            {
+                const auto& expected = i - first < function.Parameters.Count ? function.Parameters[i-first].Type : function.Result;
+                const bool callbackPointer = (function.Flags & VE_Reflect::DelegateEvent) && i - first < function.Parameters.Count &&
+                    pins[i]->DeclaredType.Type == TypeInfo::Kind::Pointer && !pins[i]->IsReference && expected.Layers.Count &&
+                    expected.Layers[0].Type == K::Pointer && expected.Size == sizeof(void*);
+                if (!callbackPointer && !Parameter(*pins[i],expected,i-first==function.Parameters.Count)) ++distance;
+            }
             return distance == 0;
         }
         bool Callable(const VE_Reflect::Function& function)
@@ -301,13 +298,17 @@ namespace VoidScriptRuntime
         source.GeneratedContext = const_cast<NativeBindings*>(this);
         source.BindGenerated = [](void* context, Source& generated, Text& failure) -> bool
         { return static_cast<NativeBindings*>(context)->Project(generated, failure); };
-        const auto visit = [&](auto&& self, const Source::Anchor& anchor) -> void
+        const auto visit = [&](auto&& self, const Source::Anchor& anchor, const NativeBindings* inherited) -> void
         {
             auto* container = dynamic_cast<IContainer*>(anchor.Get());
             if (!container)
                 return;
             if (container->GetKind() == IContainer::ContainerKind::Blueprint)
                 return;
+            if (!container->NativeCatalogue && inherited != this)
+                container->NativeCatalogue = inherited;
+            const auto& registry =
+                container->NativeCatalogue ? *static_cast<const NativeBindings*>(container->NativeCatalogue) : *this;
             container->NativeLayout = TypeInfo();
             container->NativeBases.Clear();
             container->NativeDescriptor = nullptr;
@@ -319,7 +320,7 @@ namespace VoidScriptRuntime
                             {
                                 const auto name = token.text.Substring(1, token.text.Length() - 2);
                                 const VE_Reflect::Type* found = nullptr;
-                                for (const auto& module : _modules)
+                                for (const auto& module : registry._modules)
                                     for (const auto& type : module.Module->Types)
                                         if (name.Equals(Text(type.Name)))
                                         {
@@ -382,7 +383,7 @@ namespace VoidScriptRuntime
                                                 if (known)
                                                     continue;
                                                 container->NativeBases.Add(name);
-                                                for (const auto& entry : _modules)
+                                                for (const auto& entry : registry._modules)
                                                     for (const auto& parent : entry.Module->Types)
                                                         if (name.Equals(Text(parent.Name)))
                                                             recurse(recurse, parent, depth + 1);
@@ -392,10 +393,10 @@ namespace VoidScriptRuntime
                                 }
                             }
             for (const auto& child : container->Declarations)
-                self(self, child);
+                self(self, child, &registry);
         };
         for (const auto& anchor : source.Anchors)
-            visit(visit, anchor);
+            visit(visit, anchor, this);
         if (error.Length())
             return false;
         FunctionLookup lookup(source);
@@ -404,6 +405,8 @@ namespace VoidScriptRuntime
             auto* container = dynamic_cast<IContainer*>(anchor.Get());
             if (!container || container->GetKind() == IContainer::ContainerKind::Blueprint)
                 return;
+            const auto& registry =
+                container->NativeCatalogue ? *static_cast<const NativeBindings*>(container->NativeCatalogue) : *this;
             for (auto& field : container->Fields)
             {
                 auto* variable = static_cast<VariableDeclaration*>(field.Get());
@@ -411,7 +414,7 @@ namespace VoidScriptRuntime
                     continue;
                 variable->HasNativeField = false;
                 if (container->NativeLayout.NativeSymbol)
-                    for (const auto& entry : _modules)
+                    for (const auto& entry : registry._modules)
                         for (const auto& native : entry.Module->Types)
                             if (native.Symbol == container->NativeLayout.NativeSymbol)
                                 for (const auto& member : native.Fields)
@@ -448,6 +451,8 @@ namespace VoidScriptRuntime
     const VE_Reflect::Function* NativeBindings::Resolve(const AssemblyProgram::Callee& callee,
                                                         NativeBindingDiagnostic& error) const
     {
+        if (callee.Declaration && callee.Declaration->NativeCatalogue && callee.Declaration->NativeCatalogue != this)
+            return static_cast<const NativeBindings*>(callee.Declaration->NativeCatalogue)->Resolve(callee, error);
         NativeBindingDiagnostic current;
         current.Callee = &callee;
         if (!callee.Declaration)
@@ -618,7 +623,7 @@ namespace VoidScriptRuntime
                 return message;
             }
         }
-        Text message("error VSN1001: Cannot bind native event ");
+        Text message("error VSN1001: Cannot bind native callable ");
         if (error.Callee)
             message.Append(error.Callee->DisplayName.CStr());
         message.Append(error.Error == NativeBindingError::AmbiguousSignature

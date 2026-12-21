@@ -205,7 +205,8 @@ bool NodeLowerer::AssignRegisters(AssemblyProgram& input, Text& error, bool elim
                 const NodeDeclaration* declaration = op.Paramiters[0].CallableDeclaration;
                 size_t skip = 0;
                 for (const auto& callee : program.Callees)
-                    if (callee.Symbol.Equals(op.Paramiters[0].ParamiterText))
+                    if (callee.Symbol.Equals(op.Paramiters[0].ParamiterText) &&
+                        (!declaration || callee.Declaration == declaration))
                     {
                         declaration = callee.Declaration;
                         skip = callee.HasReceiver ? 1 : 0;

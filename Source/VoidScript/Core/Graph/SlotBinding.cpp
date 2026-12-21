@@ -269,7 +269,9 @@ auto NodeLowerer::Builder::SetupSlots() -> bool
             _program.ReceiverType.Append("Data");
             _program.Receiver = Text("this");
         }
-        for (size_t i = 0; i < _owner->Fields.Count(); ++i)
+        // Value-type methods access storage through their explicit `this`
+        // reference. Only graphs own an implicit receiver and libraries globals.
+        for (size_t i = 0; _owner->GetKind() != IContainer::ContainerKind::Struct && i < _owner->Fields.Count(); ++i)
         {
             const auto* field = _owner->GetField(i);
             AssemblyProgram::Field bound;

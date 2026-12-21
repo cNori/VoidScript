@@ -126,7 +126,7 @@ int main(int argc,char** argv)
     Text text,standard;if(!Read(argv[1],"Validation/Language.VoidScript",text)||!Read(argv[1],"Content/Standard/Standard.VoidScript",standard))return 2;
     Text unions;if(!Read(argv[1],"Validation/Union.VoidScript",unions))return 2;text.Append("\n");text.Append(unions);
     Text swizzleCases;if(!Read(argv[1],"Validation/Swizzle.VoidScript",swizzleCases))return 2;text.Append("\n");text.Append(swizzleCases);
-    const char* assetFiles[]={"Source/VoidScript/Core/Runtime/Generated/RuntimeReflection.VoidScript","Content/Standard/ScriptableAsset.VoidScript","Validation/ScriptableAssets.VoidScript"};
+    const char* assetFiles[]={"Source/VoidScript/Core/Runtime/Generated/RuntimeReflection.VoidScript","Content/Serialization/ScriptableAsset.VoidScript","Validation/ScriptableAssets.VoidScript"};
     for(const char* path:assetFiles){Text input;if(!Read(argv[1],path,input))return 2;text.Append("\n");text.Append(input);}
     Text attributeUses;if(!Read(argv[1],"Validation/AttributeUsage.VoidScript",attributeUses))return 2;text.Append("\n");text.Append(attributeUses);
     Text tagDefinitions;if(!Read(argv[1],"Validation/TagDefinitions.VoidScript",tagDefinitions))return 2;text.Append("\n");text.Append(tagDefinitions);

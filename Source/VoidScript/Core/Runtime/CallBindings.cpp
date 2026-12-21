@@ -58,6 +58,7 @@ namespace VoidScriptRuntime
         Entry* Next = nullptr;
         char* Symbol = nullptr;
         const VE_Reflect::Function* Native = nullptr;
+        const NodeDeclaration* Declaration = nullptr;
         AssemblyCallTarget Assembly;
         CallParameter* Parameters = nullptr;
         size_t Count = 0;
@@ -151,7 +152,8 @@ namespace VoidScriptRuntime
         if (!ValidSymbol(symbol))
             return CallError::InvalidTarget;
         for (Entry* entry = _entries; entry; entry = entry->Next)
-            if (!strcmp(entry->Symbol, symbol))
+            if (!strcmp(entry->Symbol, symbol) &&
+                (!entry->Declaration || !declaration || entry->Declaration == declaration))
                 return CallError::DuplicateTarget;
         if (!function.Invoke)
             return CallError::UnsupportedNative;
@@ -162,6 +164,8 @@ namespace VoidScriptRuntime
             return CallError::OutOfMemory;
         void* memory = malloc(sizeof(Entry));
         Entry* entry = memory ? ::new (memory) Entry() : nullptr;
+        if (entry)
+            entry->Declaration = declaration;
         if (!entry)
             return CallError::OutOfMemory;
         size_t declaredCount = 0;
@@ -264,12 +268,16 @@ namespace VoidScriptRuntime
                                         const char* label,
                                         const CallParameter* parameters,
                                         size_t count,
-                                        void* instance)
+                                        void* instance,
+                                        const NodeDeclaration* declaration)
     {
+        if (!declaration)
+            declaration = program.Declaration;
         if (!ValidSymbol(symbol))
             return CallError::InvalidTarget;
         for (Entry* entry = _entries; entry; entry = entry->Next)
-            if (!strcmp(entry->Symbol, symbol))
+            if (!strcmp(entry->Symbol, symbol) &&
+                (!entry->Declaration || !declaration || entry->Declaration == declaration))
                 return CallError::DuplicateTarget;
         if ((count && !parameters) || count > SIZE_MAX / sizeof(CallParameter))
             return CallError::InvalidSignature;
@@ -298,6 +306,8 @@ namespace VoidScriptRuntime
                 return CallError::InvalidSignature; // Only output-only values can use discard storage.
         void* memory = malloc(sizeof(Entry));
         Entry* entry = memory ? ::new (memory) Entry() : nullptr;
+        if (entry)
+            entry->Declaration = declaration;
         if (!entry)
             return CallError::OutOfMemory;
         entry->Symbol = static_cast<char*>(malloc(strlen(symbol) + 1));
@@ -333,18 +343,23 @@ namespace VoidScriptRuntime
     }
     bool CallBindings::Describe(const char* symbol, const CallParameter*& parameters, size_t& count, bool& native) const
     {
+        const Entry* selected = nullptr;
         for (Entry* entry = _entries; entry; entry = entry->Next)
             if (symbol && !strcmp(entry->Symbol, symbol))
             {
-                parameters = entry->Parameters;
-                count = entry->Count;
-                native = entry->Native != nullptr;
-                return true;
+                if (selected)
+                {
+                    parameters = nullptr;
+                    count = 0;
+                    native = false;
+                    return false;
+                }
+                selected = entry;
             }
-        parameters = nullptr;
-        count = 0;
-        native = false;
-        return false;
+        parameters = selected ? selected->Parameters : nullptr;
+        count = selected ? selected->Count : 0;
+        native = selected && selected->Native;
+        return selected != nullptr;
     }
     bool CallBindings::Bind(const AssemblyInstruction& instruction,
                             ResolveCallStorage resolve,
@@ -365,9 +380,26 @@ namespace VoidScriptRuntime
         if (instruction.Kind != AssemblyInstruction::Call || !instruction.Paramiters.Count())
             return fail(CallError::NotCall);
         const char* symbol = instruction.Paramiters[0].ParamiterText.CStr();
-        const Entry* entry = _entries;
-        while (entry && strcmp(entry->Symbol, symbol))
-            entry = entry->Next;
+        const Entry* entry = nullptr;
+        const auto* declaration = instruction.Paramiters[0].CallableDeclaration;
+        size_t matches = 0;
+        for (const Entry* candidate = _entries; candidate; candidate = candidate->Next)
+            if (!strcmp(candidate->Symbol, symbol))
+            {
+                if (declaration && candidate->Declaration == declaration)
+                {
+                    entry = candidate;
+                    matches = 1;
+                    break;
+                }
+                if (!declaration || !candidate->Declaration)
+                {
+                    entry = candidate;
+                    ++matches;
+                }
+            }
+        if (matches > 1)
+            return fail(CallError::InvalidSignature);
         if (!entry)
             return fail(CallError::UnknownTarget);
         const size_t count = instruction.Paramiters.Count() - 1;

@@ -1,0 +1,25 @@
+// Value-type functions remain direct calls; no graph allocation or virtual table.
+struct ValidationStructFunctions
+{
+    int Stored = 4;
+    node Read(in const ValidationStructFunctions& this, out int result) pure
+    {
+        int.Assign(result, this.Stored);
+    }
+    int Width
+    {
+        get { int.Assign(value, this.Stored); }
+        set { int.Assign(this.Stored, value); }
+    }
+}
+library StructFunctionCases
+{
+    node Run(out int result)
+    {
+        local { ValidationStructFunctions item; }
+        item.Width.set(11);
+        node width = item.Width.get();
+        node read = item.Read();
+        int.Assign(result, int.Add(width, read));
+    }
+}

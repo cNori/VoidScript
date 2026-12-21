@@ -2,14 +2,14 @@
 
 auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body) -> bool
 {
-    const auto target = FindCall(*Current, op.Paramiters[0].ParamiterText);
+    const auto target = FindCall(*Current, op.Paramiters[0].ParamiterText, op.Paramiters[0].CallableDeclaration);
     const auto* decl = CallDeclaration(op);
     if (!decl)
         return Fail("Call has no resolved declaration.");
     const VE_Reflect::Function* native = nullptr;
     if (target == None || Module.Functions[target].IsExternal)
     {
-        const auto* callee = Callee(op.Paramiters[0].ParamiterText);
+        const auto* callee = Callee(op);
         if (!callee || !Options.Native)
             return Fail("Native call requires a compiler-reflected C++ binding.");
         native = Options.Native(Options.Context, *callee, Error);
@@ -53,7 +53,7 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
         if (op.Paramiters.Count() != native->Parameters.Count + (result ? 1 : 0) + 2)
             return Fail("Native member C++ lowering requires an explicit native receiver operand.");
         firstArgument = 2;
-        const auto* nativeBinding = Callee(op.Paramiters[0].ParamiterText);
+        const auto* nativeBinding = Callee(op);
         graphNativeReceiver = nativeBinding && nativeBinding->HasReceiver;
         const auto* receiverPin = decl->GetPin(0);
         if (graphNativeReceiver)
@@ -120,7 +120,7 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
     }
     if (!native && Module.Functions[target].ReceiverType.Length())
     {
-        const auto* binding = Callee(op.Paramiters[0].ParamiterText);
+        const auto* binding = Callee(op);
         if ((binding && !binding->HasReceiver) || op.Paramiters.Count() < 2)
             return Fail("Graph member call has no explicit receiver operand.");
         firstArgument = 2;
@@ -216,6 +216,11 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
             args.Append(Operand(op.Paramiters[i], state));
             args.Append(")");
         }
+        else if (native && (native->Flags & VE_Reflect::DelegateEvent) && Resolve(pin->DeclaredType).Type == K::Pointer && i - firstArgument < native->Parameters.Count)
+        {
+            args.Append("static_cast<"); args.Append(native->Parameters[i-firstArgument].Type.Canonical); args.Append(">(");
+            args.Append(Operand(op.Paramiters[i],state)); args.Append(")");
+        }
         else
             args.Append(
                 Operand(op.Paramiters[i], state, output, Normalize(RegisterKind(Resolve(pin->DeclaredType)))).CStr());
@@ -228,12 +233,11 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
             return Fail("Invalid reflected delegate binding.");
         NeedsCallbacks = true;
         body.Append(methodReceiver);
-        body.Append("->");
+        body.Append(!graphNativeReceiver && decl->GetPin(0) && decl->GetPin(0)->DeclaredType.NativeSymbol ? "." : "->");
         body.Append(name.Substring(4));
         body.Append(".Bind([callback=VE_Reflect::Callback(");
         body.Append(args);
-        body.Append(
-            ")](auto... values){void* arguments[]={nullptr,static_cast<void*>(&values)...};callback.Invoke(arguments+1,sizeof...(values));});\n");
+        body.Append(")](auto&&... values){callback.InvokeValues(values...);});\n");
         return !Error.Length();
     }
     bool construct = false, enumResult = false;
@@ -291,9 +295,12 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
     }
     else
         body.Append(Names[target]);
-    body.Append("(");
-    body.Append(args.CStr());
-    body.Append(")");
+    if (!native || !(native->Flags & VE_Reflect::StaticValueGetter))
+    {
+        body.Append("(");
+        body.Append(args.CStr());
+        body.Append(")");
+    }
     if (construct || enumResult)
         body.Append(")");
     body.Append(";\n");

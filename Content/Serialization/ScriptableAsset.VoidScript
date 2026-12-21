@@ -1,3 +1,8 @@
+// Optional reflection-based serialization. These tags are library metadata,
+// not built-in language attributes or core standard-library contracts.
+#tag [struct,graph] Asset(const bool IsBinary, const wildcard metadata_header)
+#tag [field] Savable()
+
 // Generic source-text helpers. Handles returned by native reflection own their
 // storage and must be released; reflected type/field/data views are borrowed.
 library SourceReflection

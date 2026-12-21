@@ -194,7 +194,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
             while (dot && callable[dot - 1] != '.')
                 --dot;
             const Text callableOwner = dot ? callable.Substring(0, dot - 1) : Text();
-            if (node->Type == NodeDeclaration::Event)
+            if (node->Type == NodeDeclaration::Event || ExternalSignature::IsCpp(*node))
             {
                 if (!ExternalSignature::Validate(*node, result.Error))
                     return false;
@@ -229,7 +229,6 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
         data.Declaration = container;
         data.Name = qualified;
         data.Kind = container->GetKind();
-        data.LiteralArrayField = container->LiteralArrayField;
         data.IsExported = exported;
         const auto text = container->Generate();
         const auto tokens = Tokenizer::Tokenize(text);
@@ -302,6 +301,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
                 storage.Name = Text("self");
                 storage.Owner = qualified;
                 storage.Type = structure->LiteralBase;
+                storage.Type.IsLiteralType = true;
                 storage.IsImplicitLiteral = true;
                 data.Fields.Add(storage);
             }
@@ -338,11 +338,16 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
                 const auto& accessor = a ? prop->Setter : prop->Getter;
                 if (!accessor)
                     continue;
-                const size_t index = result.Functions.Count();
+                const size_t index = result.Functions.Count(), external = result.Events.Count();
                 if (!self(self, accessor, container, qualified, exported))
                     return false;
-                result.Functions[index].Name = prop->Name;
-                result.Functions[index].Name.Append(accessor.Get() == prop->Getter.Get() ? "_get" : "_set");
+                if (result.Functions.Count() > index)
+                {
+                    result.Functions[index].Name = prop->Name;
+                    result.Functions[index].Name.Append(accessor.Get() == prop->Getter.Get() ? "_get" : "_set");
+                }
+                if (result.Events.Count() > external)
+                    result.Events[external].Owner = DeclarationNames::Join(qualified, prop->Name);
             }
         }
         return true;
@@ -422,12 +427,19 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
         const auto& task = pending[n];
         if (!output.Success)
         {
-            result.Error = task.Prefix;
-            result.Error.Append(".");
-            result.Error.Append(task.Node->Name.CStr());
-            result.Error.Append(": ");
-            result.Error.Append(output.Error.CStr());
             result.Position = output.Position;
+            const auto* failed =
+                result.Position.SourceDeclaration ? result.Position.SourceDeclaration : result.Position.Declaration;
+            if (failed)
+                result.Error = QualifiedContainer(&source, *failed);
+            else
+            {
+                result.Error = task.Prefix;
+                result.Error.Append(".");
+                result.Error.Append(task.Node->Name);
+            }
+            result.Error.Append(": ");
+            result.Error.Append(output.Error);
             return result;
         }
         if (result.Functions[n].Name.Length())
@@ -450,7 +462,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
         for (const auto& callee : callees)
         {
             if (!callee.Declaration || callee.Declaration == callee.TargetDeclaration ||
-                callee.Declaration->Type == NodeDeclaration::Event)
+                callee.Declaration->Type == NodeDeclaration::Event || ExternalSignature::IsCpp(*callee.Declaration))
                 continue;
             bool known = false;
             for (const auto& function : result.Functions)

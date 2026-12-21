@@ -43,27 +43,6 @@ struct MemoryLayout
             visit(visit, anchor, Text());
         return found;
     }
-    static bool GraphArray(const TypeInfo& input,
-                           const Source* source,
-                           const IContainer* scope,
-                           TypeInfo& array,
-                           Text& field,
-                           Text* countField = nullptr)
-    {
-        if (!source || input.IsArray())
-            return false;
-        const auto type = FunctionLookup(*source, scope).ResolveType(input);
-        if (type.Type != TypeInfo::Kind::Graph || !type.SymbolId)
-            return false;
-        const auto* container = reinterpret_cast<const IContainer*>(type.SymbolId);
-        if (container->LiteralArrayField.IsEmpty() || container->ArrayCountField.IsEmpty())
-            return false;
-        array = FunctionLookup(*source, container).ResolveType(container->CompilerLiteralExtension);
-        field = container->LiteralArrayField;
-        if (countField)
-            *countField = container->ArrayCountField;
-        return array.IsArray();
-    }
     static bool Get(const TypeInfo& input, const Source* source, const IContainer* scope, Info& info, size_t depth = 0)
     {
         if (depth > 64)
@@ -309,8 +288,8 @@ struct MemoryLayout
             }
             return false;
         }
-        if (!source)
-            return false;
+        if (!source || resolved.IsLiteralType)
+            return false; // A compiler scalar is a terminal value, not its source wrapper.
         const auto* record = dynamic_cast<const StructDeclaration*>(Find(source, resolved.Name));
         if (!record)
             return false;

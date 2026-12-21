@@ -29,7 +29,7 @@ namespace VoidScript.Editor
                 for (int n = _first; n < Items.Count && n < _first + count; n++)
                 {
                     var item = Items[n]; float y = Row + (n - _first) * Row;
-                    Render2D.DrawText(font, item.Display.Replace('\n', ' '), new Rectangle(6, y, Width - 12, Row), item.Severity == "warning" ? Color.FromRGB(0xd7ba7d) : Color.FromRGB(0xf48771));
+                    Render2D.DrawText(font, item.Display.Split('\n')[0], new Rectangle(6, y, Width - 12, Row), item.Severity == "warning" ? Color.FromRGB(0xd7ba7d) : item.Severity == "note" || item.Severity == "info" ? Color.FromRGB(0x9cdcfe) : Color.FromRGB(0xf48771));
                 }
             }
             else for (int n = 1; n < lines.Length && n * Row < Height; n++) Render2D.DrawText(font, lines[n], new Rectangle(6, n * Row, Width - 12, Row), Color.Gray);

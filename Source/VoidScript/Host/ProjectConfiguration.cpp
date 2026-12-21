@@ -1,4 +1,5 @@
 #include "ProjectConfiguration.h"
+#include "NativeHeaderImports.h"
 #include "Engine/Core/Types/StringView.h"
 #include "Engine/Threading/Threading.h"
 #include "../Core/Project/Settings.h"
@@ -7,6 +8,7 @@
 #include "Engine/Platform/FileSystem.h"
 #include "Engine/Platform/StringUtils.h"
 #include "Engine/Platform/File.h"
+#include "Engine/Platform/Platform.h"
 #include "Engine/Engine/Globals.h"
 #include "Engine/Utilities/StringConverter.h"
 #include <string.h>
@@ -144,6 +146,7 @@ namespace VoidScriptHost
                 item.Value = value;
                 next.Defines.Add(item);
             }
+        next.ReflectNamespace = text("VEReflectGlobalNamespaceOverwrite");
         next.CppCompiler = text("CppCompiler");
         if (next.CppCompiler.HasChars())
             next.CppCompiler = Resolve(next, next.CppCompiler);
@@ -211,16 +214,40 @@ namespace VoidScriptHost
     {
         SourceImports::Host host;
         host.Context = const_cast<Snapshot*>(&config);
-        host.Resolve = [](void* context, const Text& from, const Text& requested, Text& resolved) -> bool
+        host.ResolveInclude = [](void* context, const Text& from, const Source::Import& import, Text& resolved) -> bool
         {
             const auto& config = *static_cast<Snapshot*>(context);
-            String request = Host(requested);
+            String request = Host(import.Path);
             Array<String> candidates;
             if (!FileSystem::IsRelative(request))
                 candidates.Add(request);
             else
             {
-                candidates.Add(Parent(Host(from)) / request);
+                if (!import.IsSystem) candidates.Add(Parent(Host(from)) / request);
+                if (import.IsCpp)
+                {
+                    for (const auto& folder : config.IncludeFolders) candidates.Add(folder / request);
+                    candidates.Add(config.EngineFolder / TEXT("Source") / request);
+                    String environment;
+                    if (!Platform::GetEnvironmentVariable(TEXT("INCLUDE"), environment))
+                    {
+                        int32 first = 0;
+                        for (int32 end = 0; end <= environment.Length(); ++end)
+                            if (end == environment.Length() || environment[end] == ';')
+                            {
+                                if (end > first) candidates.Add(environment.Substring(first, end - first) / request);
+                                first = end + 1;
+                            }
+                    }
+                    for (int32 n = 0; n < config.CompilerArguments.Count(); ++n)
+                    {
+                        const auto& argument = config.CompilerArguments[n];
+                        if ((argument == TEXT("-I") || argument == TEXT("/I") || argument == TEXT("-isystem")) && n + 1 < config.CompilerArguments.Count())
+                            candidates.Add(config.CompilerArguments[++n] / request);
+                        else if (argument.StartsWith(TEXT("-I")) || argument.StartsWith(TEXT("/I")))
+                            candidates.Add(argument.Substring(2) / request);
+                    }
+                }
                 for (const auto& folder : config.SourceFolders)
                     candidates.Add(folder / request);
                 candidates.Add(config.Root / request);
@@ -242,6 +269,13 @@ namespace VoidScriptHost
                 return false;
             text = Text(input.Get());
             return true;
+        };
+        host.ImportCpp = [](void* context, const Text& path, Source& imported, Text& diagnostic) -> bool
+        {
+            String failure;
+            const bool okay = NativeHeaderImports::Load(*static_cast<Snapshot*>(context), Host(path), imported, failure);
+            diagnostic = Text(failure.ToStringAnsi().Get());
+            return okay;
         };
         SourceImports::Array<Text> loaded;
         Text diagnostic;

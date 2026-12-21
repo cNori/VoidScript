@@ -418,15 +418,8 @@ namespace
             {
                 const Text base = text.Substring(0, open - 1), index = text.Substring(open, text.Length() - open - 1);
                 P array;
-                TypeInfo graphArray;
-                Text graphField;
-                if (BoundName(program, context, lookup, base, array) &&
-                    (array.DefincionType.IsArray() ||
-                     MemoryLayout::GraphArray(
-                         array.DefincionType, context.Symbols, context.Scope, graphArray, graphField)))
+                if (BoundName(program, context, lookup, base, array) && array.DefincionType.IsArray())
                 {
-                    if (!graphField.IsEmpty())
-                        array.DefincionType = graphArray;
                     TypeInfo element;
                     size_t count = 0;
                     if (array.DefincionType.Format)
@@ -491,22 +484,6 @@ namespace
                 const Text base = text.Substring(0, split - 1), member = text.Substring(split, text.Length() - split);
                 P receiver;
                 const bool boundReceiver = BoundName(program, context, lookup, base, receiver);
-                if (boundReceiver && (member.Equals(Text("Count")) || member.Equals(Text("Data"))))
-                {
-                    TypeInfo arrayType, fieldType;
-                    Text field;
-                    size_t offset = 0;
-                    if (MemoryLayout::GraphArray(
-                            receiver.DefincionType, context.Symbols, context.Scope, arrayType, field) &&
-                        MemoryLayout::Member(arrayType, member, context.Symbols, context.Scope, fieldType, offset))
-                    {
-                        out.Operand = K::Variable;
-                        out.DefincionType = fieldType;
-                        out.TypeResolved = true;
-                        out.IsReadOnly = true;
-                        return true;
-                    }
-                }
                 if (boundReceiver && member.Equals(Text("IsValid")) &&
                     (receiver.DefincionType.IsWildcard() || receiver.DefincionType.Type == TypeInfo::Kind::Graph))
                 {
@@ -660,8 +637,24 @@ namespace
                             return true;
                         }
             }
+        const auto visible = [&](const NodeDeclaration* declaration) -> bool
+        {
+            if (!context.Symbols)
+                return true;
+            const auto candidates =
+                FunctionLookup(*context.Symbols, context.Scope ? context.Scope : context.Owner).Collect(text.CStr());
+            for (const auto& candidate : candidates)
+                if (candidate.GetNode() == declaration)
+                    return true;
+            return false;
+        };
         for (const auto& callee : program.Callees)
-            if (callee.Symbol.Equals(text) && callee.Declaration)
+            if (callee.Symbol.Equals(text) && callee.Declaration &&
+                visible(callee.TargetDeclaration ? callee.TargetDeclaration : callee.Declaration) &&
+                (!out.CallableDeclaration || out.CallableDeclaration == callee.Declaration) &&
+                DeclarationNames::Qualified(context.Symbols,
+                                            *(callee.TargetDeclaration ? callee.TargetDeclaration : callee.Declaration))
+                    .Equals(text))
             {
                 out.CallableDeclaration = callee.Declaration;
                 out.Operand = callee.Declaration->Type == NodeDeclaration::Event ? K::Event : K::Node;
@@ -722,7 +715,7 @@ namespace
             bool receiver = false;
             Text receiverOwner;
             for (const auto& callee : program.Callees)
-                if (callee.Symbol.Equals(target.ParamiterText))
+                if (callee.Symbol.Equals(target.ParamiterText) && callee.Declaration == target.CallableDeclaration)
                 {
                     receiver = callee.HasReceiver;
                     receiverOwner = callee.Owner;
@@ -997,14 +990,18 @@ namespace
                     p.StorageDeclaration = base.StorageDeclaration;
                 }
             }
-            else if (!BoundName(program, context, lookup, text, p))
+            else if (!(p.CallableDeclaration = old.ResolvedText.Equals(text) ? old.CallableDeclaration : nullptr,
+                       BoundName(program, context, lookup, text, p)))
             {
-                if (old.ResolvedText.Equals(text) && old.CallableDeclaration)
+                if (old.ResolvedText.Equals(text) && old.CallableDeclaration &&
+                    DeclarationNames::Qualified(context.Symbols, *old.CallableDeclaration).Equals(text))
                 {
                     p.CallableDeclaration = old.CallableDeclaration;
                     p.Operand = old.Operand;
                     p.TypeResolved = true;
                 }
+                else if (context.Symbols && program.Code[instruction].Kind == I::Call && index == 0)
+                    return fail(V::Error::UnknownSymbol, "Call target is not a declared node or event");
                 else if (!(context.Symbol && context.Symbol(context.User, text, p)))
                 {
                     if (LocalLabel(lookup, text))
@@ -1112,7 +1109,15 @@ AssemblyValidator::Result AssemblyValidator::Resolve(AssemblyProgram& input, con
         {
             auto candidates = FunctionLookup(*context.Symbols, context.Scope ? context.Scope : context.Owner)
                                   .Collect(op.Paramiters[0].ParamiterText.CStr());
-            if (candidates.Count() > 1)
+            bool boundDeclaration = false;
+            for (const auto& callee : program.Callees)
+                if (callee.Declaration == op.Paramiters[0].CallableDeclaration &&
+                    callee.Symbol.Equals(op.Paramiters[0].ParamiterText) &&
+                    DeclarationNames::Qualified(
+                        context.Symbols, *(callee.TargetDeclaration ? callee.TargetDeclaration : callee.Declaration))
+                        .Equals(callee.Symbol))
+                    boundDeclaration = true;
+            if (candidates.Count() > 1 && !boundDeclaration)
             {
                 for (size_t p = 1; p < op.Paramiters.Count(); ++p)
                 {

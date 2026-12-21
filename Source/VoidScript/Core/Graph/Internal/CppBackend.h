@@ -39,24 +39,16 @@ struct CppGenerator::Backend
     K RegisterKind(const TypeInfo& t) const;
 
     // Native C++ names and generic-body lifting retain source template identity.
-    VEUtils::Array<Text> DefinedPrimaryTemplates;
     bool NeedsValueTemplates = false, NamingTypes = false;
-    const NodeLowerer::Data* PrimaryRecord = nullptr;
-    static Text ReplaceText(const Text& input, const Text& from, const Text& to);
     bool Closed(const NodeLowerer::Data& d) const;
     Text TemplateBase(const NodeLowerer::Data& d) const;
     Text RecordName(const Text& name);
     Text TemplateHeader(const NodeLowerer::Data& d, bool defaults = false);
-    bool GenericArray(const NodeLowerer::Data& d) const;
-    Text GenericSelf(const NodeLowerer::Data& d) const;
-    Text GenericBuffer(const NodeLowerer::Data& d) const;
-    Text LiftArrayText(const NodeLowerer::Data& d, Text text);
-    Text LiftArrayMember(const NodeLowerer::Data& d, size_t index);
     Text ValueName(const AssemblyProgram& f);
 
     Text Type(const TypeInfo& source);
     Text QualifiedType(const TypeInfo& type, bool readOnly);
-    size_t FindCall(const AssemblyProgram& caller, const Text& symbol) const;
+    size_t FindCall(const AssemblyProgram& caller, const Text& symbol, const NodeDeclaration* resolved = nullptr) const;
     bool HasExports() const;
     bool LibraryMode() const;
     bool Select();
@@ -78,7 +70,7 @@ struct CppGenerator::Backend
     Text Signature(size_t index, bool memberDeclaration = false, bool sourceBody = false);
     TypeInfo StorageType(const P& p) const;
     uint32_t ValueType(const P& p, const State& state) const;
-    const AssemblyProgram::Callee* Callee(const Text& name) const;
+    const AssemblyProgram::Callee* Callee(const I& op) const;
     const NodeDeclaration* CallDeclaration(const I& op) const;
     K Destination(const I& op, size_t index) const;
     State Transfer(const I& op, State state) const;

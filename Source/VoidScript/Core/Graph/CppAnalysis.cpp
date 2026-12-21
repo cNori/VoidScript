@@ -21,17 +21,18 @@ auto CppGenerator::Backend::ValueType(const P& p, const State& state) const -> u
     return Mask(RegisterKind(StorageType(p)));
 }
 
-auto CppGenerator::Backend::Callee(const Text& name) const -> const AssemblyProgram::Callee*
+auto CppGenerator::Backend::Callee(const I& op) const -> const AssemblyProgram::Callee*
 {
     for (const auto& c : Current->Callees)
-        if (c.Symbol.Equals(name))
+        if (c.Symbol.Equals(op.Paramiters[0].ParamiterText) &&
+            (!op.Paramiters[0].CallableDeclaration || c.Declaration == op.Paramiters[0].CallableDeclaration))
             return &c;
     return nullptr;
 }
 
 auto CppGenerator::Backend::CallDeclaration(const I& op) const -> const NodeDeclaration*
 {
-    if (const auto* c = Callee(op.Paramiters[0].ParamiterText))
+    if (const auto* c = Callee(op))
         return c->Declaration;
     return op.Paramiters[0].CallableDeclaration;
 }
@@ -83,8 +84,9 @@ auto CppGenerator::Backend::Transfer(const I& op, State state) const -> State
     case I::Call:
         if (const auto* decl = CallDeclaration(op))
         {
-            const auto* binding = Callee(op.Paramiters[0].ParamiterText);
-            const size_t called = FindCall(*Current, op.Paramiters[0].ParamiterText);
+            const auto* binding = Callee(op);
+            const size_t called =
+                FindCall(*Current, op.Paramiters[0].ParamiterText, op.Paramiters[0].CallableDeclaration);
             const size_t first = (binding && binding->HasReceiver) ||
                                          (!binding && called != None && Module.Functions[called].ReceiverType.Length())
                                      ? 2

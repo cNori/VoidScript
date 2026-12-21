@@ -1,13 +1,8 @@
-// Attribute schemas belong to the standard library, not the compiler.
+// Compiler/backend contracts used by the default toolchain.
+// Library metadata schemas belong to the library that consumes them.
 // A tag may overload by parameter count; defaults remain prohibited.
-#tag [struct,graph] Editor(const char8[] Target)
-#tag [struct,graph] Asset(const bool IsBinary, const wildcard metadata_header)
-#tag [field] Savable()
 #tag [type,blueprint,library,node] Export()
 #tag [library] ProgramEnttry()
-#tag [type,blueprint,library,node] Namespace(const char8[] Value)
-#tag [type,blueprint,library,node] Using(const char8[] Value)
-#tag [node] External(const char8[] Backend)
 #tag [node] External(const char8[] Backend, const char8[] Signature)
 #tag [type,blueprint] NativeCppType(const char8[] Name)
 #tag [type,blueprint] NativeCppHeader(const char8[] Header)
@@ -16,8 +11,6 @@
 #tag [node] NativeCppDestructor()
 #tag [node] BaseImplementation()
 #tag [node,parameter] NativeCallback(const char8[] Signature)
-#tag [field,type_usage,expression] UseTemplate(const wildcard Type)
-#tag [graph,blueprint] ArrayStorage(const wildcard Data, const wildcard Count)
 #tag [type] RuntimeLayout(const char8[] Role, const wildcard Size, const wildcard Alignment)
 #tag [field] RuntimeField(const wildcard Offset, const wildcard Size)
 

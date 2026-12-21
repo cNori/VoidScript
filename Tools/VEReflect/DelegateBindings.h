@@ -31,12 +31,10 @@ namespace ReflectTool
                 {
                     if (field.I("access") != 1 || field.I("flags") & V::Static)
                         continue;
-                    Text type = field["type"].S("canonical");
-                    if (!Starts(type, "Delegate<") || !Ends(type, ">"))
-                        continue;
-                    Text args = Trim(type.Substring(9, type.Length() - 10));
-                    if (!args.IsEmpty() && !Eq(args, "float"))
-                        continue;
+                    if (!field.Has("callback_params")) continue;
+                    const auto& callbackParams = field["callback_params"];
+                    Array<Text> cppTypes;
+                    for (const auto& parameter : callbackParams.Items) cppTypes.Add(parameter.S("canonical"));
                     Json f = Json::Obj();
                     f["name"] = Json::Str("Bind" + field.S("name"));
                     f["qualified"] = Json::Str(record.S("name") + "::" + f.S("name"));
@@ -67,14 +65,24 @@ namespace ReflectTool
                     f["params"].Add(p);
                     f["delegate_field"] = field["name"];
                     f["callback_types"] = Json::Arr();
-                    if (!args.IsEmpty())
-                        f["callback_types"].Add(Json::Str(args));
+                    for (const auto& type : cppTypes) f["callback_types"].Add(Json::Str(type));
+                    f["callback_params"] = callbackParams;
                     data["functions"].Add(f);
+                    // The field's callable face is an event; binding remains an
+                    // explicit operation on the actual native multicast delegate.
+                    Json invoke = f;
+                    invoke["name"] = field["name"]; invoke["qualified"] = field["qualified"];
+                    invoke["signature"] = Json::Str(field.S("qualified") + "(" + Join(cppTypes,",") + ") -> void [cc=1] [delegate-invoke]");
+                    invoke["flags"] = Json::Int(V::DelegateEvent);
+                    invoke["delegate_event"] = Json::Bool(true);
+                    invoke["params"] = Json::Arr();
+                    for (size_t n = 0; n < callbackParams.Items.Count(); ++n)
+                    {
+                        Json param = Json::Obj(); param["name"] = Json::Str("arg"+Num(n));
+                        param["type"] = callbackParams.Items[n]; param["default"] = Json::Str(Text());
+                        invoke["params"].Add(param);
+                    }
+                    data["functions"].Add(invoke);
                 }
-    }
-    inline Text CallbackAttribute(const Json& f)
-    {
-        return f.Has("delegate_field") ? "[NativeCallback(" + Quote(JoinValues(f["callback_types"], ",")) + ")]\n"
-                                       : Text();
     }
 } // namespace ReflectTool

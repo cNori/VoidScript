@@ -49,11 +49,6 @@ public:
             value = container.LexicalNamespace;
             return true;
         }
-        // Transitional reader for existing source; new generators emit directives.
-        for (const auto& section : container.Attributes)
-            for (const auto& attribute : section.Attributes)
-                if (attribute.Name.Equals(Text("Namespace")))
-                    return Read(attribute, value);
         return false;
     }
     static void Add(Strings& values, const Text& value)
@@ -234,40 +229,7 @@ public:
         {
             for (const auto& value : item->LexicalUsings)
                 Add(result, value);
-            for (const auto& section : item->Attributes)
-                for (const auto& attribute : section.Attributes)
-                    if (attribute.Name.Equals(Text("Using")))
-                    {
-                        Text value;
-                        if (Read(attribute, value))
-                            Add(result, value);
-                    }
         }
         return result;
-    }
-    static bool Validate(const IContainer& container, Text& error)
-    {
-        bool hasNamespace = false;
-        for (const auto& section : container.Attributes)
-            for (const auto& attribute : section.Attributes)
-            {
-                const bool ns = attribute.Name.Equals(Text("Namespace")), use = attribute.Name.Equals(Text("Using"));
-                if (!ns && !use)
-                    continue;
-                Text value;
-                if ((ns && hasNamespace) || !Read(attribute, value) || !Valid(value))
-                {
-                    error = Text(
-                        "error VS0310: Namespace/Using requires one valid dotted-name string; Namespace may occur only once.");
-                    return false;
-                }
-                if (ns)
-                    hasNamespace = true;
-            }
-        for (const auto& child : container.Declarations)
-            if (const auto* c = dynamic_cast<const IContainer*>(child.Get()))
-                if (!Validate(*c, error))
-                    return false;
-        return true;
     }
 };

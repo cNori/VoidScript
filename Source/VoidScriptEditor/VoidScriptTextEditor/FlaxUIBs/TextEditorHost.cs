@@ -12,6 +12,7 @@ namespace VoidScript.Editor
         private static FlaxEditor.Editor _editor;
         internal static void Initialize(FlaxEditor.Editor editor)
         {
+            _editor = editor;
             EditorBackgroundWork.Initialize();
             _open = editor.UI.MenuTools.ContextMenu.AddButton("VoidScript: Open Source Editor", Open);
             _targets = editor.UI.MenuTools.ContextMenu.AddButton("VoidScript: Compiler Targets", () => MessageBox.Show(CompilerTargetInfo.Query().Display, "VoidScript Compiler Targets"));
@@ -34,6 +35,26 @@ namespace VoidScript.Editor
             if (!File.Exists(path)) path = Path.Combine(Globals.ProjectFolder, "Content/Standard/Standard.VoidScript");
             try { VoidScriptCodeWindow.Open(path); } catch (Exception e) { Debug.LogException(e); }
         }
-        internal static void Dispose() { if(_editor!=null)_editor.EditorUpdate-=RestoreWindows;_editor=null;TextEditorSmoke.Shutdown(); ScriptsBuilder.ScriptsReloadBegin -= VoidScriptCodeWindow.CaptureReloadSession; TextEditorReloadSmoke.Shutdown(); VoidScriptCodeWindow.DisposeAll(); CodeLanguage.Shutdown(); _open?.Dispose(); _open = null; _targets?.Dispose(); _targets = null; }
+        internal static void BeginShutdown() { CodeLanguage.BeginShutdown(); }
+        internal static void Dispose()
+        {
+            BeginShutdown();
+            try
+            {
+                if (_editor != null) _editor.EditorUpdate -= RestoreWindows;
+                TextEditorSmoke.Shutdown();
+                ScriptsBuilder.ScriptsReloadBegin -= VoidScriptCodeWindow.CaptureReloadSession;
+                TextEditorReloadSmoke.Shutdown();
+                VoidScriptCodeWindow.DisposeAll();
+            }
+            finally
+            {
+                // UI cleanup failure must not bypass the native worker drain.
+                CodeLanguage.Shutdown(message => Debug.LogWarning(message));
+                _open?.Dispose(); _open = null;
+                _targets?.Dispose(); _targets = null;
+                _editor = null;
+            }
+        }
     }
 }

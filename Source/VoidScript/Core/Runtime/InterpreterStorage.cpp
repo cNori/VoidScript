@@ -121,11 +121,7 @@ namespace VoidScriptRuntime
                     if (AssemblyValidator::Resolve(probe, context).Success)
                     {
                         auto arrayType = probe.Code[0].Paramiters[1].DefincionType;
-                        TypeInfo backing;
-                        Text arrayField, countField;
-                        const bool graphArray = MemoryLayout::GraphArray(
-                            arrayType, Host.Symbols, Program->Declaration, backing, arrayField, &countField);
-                        if (arrayType.IsArray() || graphArray)
+                        if (arrayType.IsArray())
                         {
                             const size_t current = CellCount++;
                             const size_t receiver = AddCell(base, false, false, false, false, &arrayType);
@@ -136,10 +132,8 @@ namespace VoidScriptRuntime
                                 return None;
                             auto& element = Cells[current];
                             element.IsArrayElement = true;
-                            element.InlineArray = !arrayType.Format && !graphArray;
-                            element.GraphArrayField = arrayField;
-                            element.GraphArrayCountField = countField;
-                            element.GraphArrayType = backing;
+                            element.InlineArray = !arrayType.Format;
+
                             element.Receiver = receiver;
                             element.MemberType = *type;
                             element.Storage = {nullptr,
@@ -214,28 +208,6 @@ namespace VoidScriptRuntime
                         query.Storage = {&query.Validity, sizeof(bool), Scalar::Boolean, true};
                         return current;
                     }
-                    TypeInfo graphBacking;
-                    Text graphBackingField;
-                    const bool graphArray =
-                        receiverType && (member.Equals(Text("Count")) || member.Equals(Text("Data"))) &&
-                        MemoryLayout::GraphArray(
-                            *receiverType, Host.Symbols, Program->Declaration, graphBacking, graphBackingField);
-                    if (graphArray)
-                    {
-                        const size_t current = CellCount++;
-                        const size_t receiver = AddCell(receiverName, false, false, false, false, receiverType);
-                        if (receiver == None)
-                            return None;
-                        auto& field = Cells[current];
-                        field.Receiver = receiver;
-                        field.Member = member;
-                        field.MemberType = TypeInfo::FromName(member.Equals(Text("Data")) ? "pointer" : "ulong");
-                        if (!Host.ResolveMember ||
-                            !Host.ResolveMember(Host.Context, nullptr, member.CStr(), &field.MemberType, field.Storage))
-                            return None;
-                        field.Storage.ReadOnly = readOnly;
-                        return current;
-                    }
                     if (receiverType && receiverType->Type == TypeInfo::Kind::Graph && !receiverType->IsArray() &&
                         !receiverType->Format)
                     {
@@ -270,17 +242,12 @@ namespace VoidScriptRuntime
                         field.Storage.ReadOnly = readOnly;
                         return current;
                     }
-                    if (!receiverType ||
-                        (!graphArray && !receiverType->Format && receiverType->Type != TypeInfo::Kind::Struct))
+                    if (!receiverType || (!receiverType->Format && receiverType->Type != TypeInfo::Kind::Struct))
                         continue;
                     TypeInfo fieldType;
                     size_t offset = 0;
-                    if (!MemoryLayout::Member(graphArray ? graphBacking : *receiverType,
-                                              member,
-                                              Host.Symbols,
-                                              Program->Declaration,
-                                              fieldType,
-                                              offset))
+                    if (!MemoryLayout::Member(
+                            *receiverType, member, Host.Symbols, Program->Declaration, fieldType, offset))
                         continue;
                     const size_t current = CellCount++;
                     const size_t receiver = AddCell(receiverName, false, false, false, false, receiverType);
@@ -294,8 +261,7 @@ namespace VoidScriptRuntime
                     field.Receiver = receiver;
                     field.MemberType = fieldType;
                     field.MemberOffset = offset;
-                    field.GraphArrayField = graphBackingField;
-                    field.GraphArrayType = graphBacking;
+
                     field.Storage = {nullptr, layout.Size, Interpreter::ScalarType(layout.Primitive), readOnly};
                     return current;
                 }

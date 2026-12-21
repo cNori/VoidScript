@@ -1,5 +1,9 @@
 using VoidScript.Editor;
 static void Need(bool condition,string message){if(!condition)throw new Exception(message);}
+var transported = CodeSymbolTransport.Decode("[{\"Name\":\"Véctor\",\"Signature\":\"get(\\\"quoted\\\")\\nline\",\"StartLine\":12,\"EndLine\":15,\"Global\":true}]");
+Need(transported.Length==1 && transported[0].Name=="Véctor" && transported[0].Signature=="get(\"quoted\")\nline" && transported[0].StartLine==12 && transported[0].EndLine==15 && transported[0].Global,"symbol transport lost names, quotes, lines or flags");
+Need(CodeSymbolTransport.Decode("[]").Length==0,"empty symbol payload");
+Console.WriteLine("SYMBOL_TRANSPORT_PASS native symbol payload decoding without custom-struct array marshalling");
 var doc=new CodeDocument();
 doc.SetText("[attrib]\n[[attrib()]]\n[Namespace.Editor(\"text\", true, 12)]\ngraph Attr {}\nint[Count] array = [1,2]; array[index];");
 Need(doc.Lines[0].Runs.Any(r=>r.Ink==CodeInk.Attribute),"bare attribute");
@@ -58,6 +62,20 @@ foreach(string source in new[]{"graph ","node N = SomeCall()","graph G {}","node
 Need(!DeclarationCompletion.TryBuild("graph G\n{}",7,out _),"duplicated existing body");
 Need(DeclarationCompletion.TryBuild("node F(in int a) pure","node F(in int a) pure".Length,out _),"existing signature body");
 Console.WriteLine("DECLARATION_BODY_PASS containers, functions, events, signature carets, existing-body protection");
+foreach(string source in new[]{
+    "library L {node Run(){node instance ",
+    "library L {node Run(){Branch(execute,true){true:{node instance ",
+    "library L {macro Run(in exec execute,out exec then){execute:{node instance ",
+    "library L {asm Run(){node instance "})
+    Need(!DeclarationCompletion.TryBuild(source,source.Length,out _),"instance placement received a function body: "+source);
+foreach(string source in new[]{"node instance=Call();","graph G {node instance=Call();}","library L {node Run(){node instance=Call();}}"})
+{
+    int caret=source.IndexOf('=');
+    Need(!DeclarationCompletion.TryBuild(source,caret,out _),"completion replaced an initializer at the caret: "+source);
+}
+foreach(string source in new[]{"graph G {node Run ","library L {node Run ","namespace UI {graph G {node Run ","graph G {node First(){} node Second "})
+    Need(DeclarationCompletion.TryBuild(source,source.Length,out _),"real member declaration lost body completion: "+source);
+Console.WriteLine("DECLARATION_SCOPE_PASS executable placements untouched; member declarations still scaffold");
 foreach (string source in new[] {"interface Known {}\nin", "graph Known {}\nin", "enum Known : int {}\nin", "struct Known : const int {}\nin"})
 {
     var snapshot=new CodeAnalysis {Source=source,Symbols=new[]{new VECodeSymbol{Name="Known",Kind="interface"}},Tokens=CodeLanguage.Tokenize(source)};
@@ -70,7 +88,7 @@ foreach(var test in new[]{("interface Known {}\nin",false),("library L { asm A()
     Need(CodeLanguage.IsAssemblyContext(snapshot,test.Item1.Length)==test.Item2,"stale assembly completion context: "+test.Item1);
 }
 Console.WriteLine("COMPLETION_SCOPE_PASS live text decides ASM/high-level context, independent of stale symbols");
-foreach(string source in new[]{"b","graph Previous {}\nb","[Namespace(\"UI\")] b","// comment\nb"})
+foreach(string source in new[]{"b","graph Previous {}\nb","namespace UI; b","// comment\nb"})
 {
     var snapshot=new CodeAnalysis{Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
     var items=CodeLanguage.Complete(snapshot,"root",source.Length,out _);
@@ -95,6 +113,10 @@ Need(legacy.File=="UIComponent.voidscript"&&legacy.Line==3&&legacy.Column==2&&le
 var importedLegacy=CodeDiagnostic.Parse("Dependency.VoidScript: error VS0301: line 3, column 2: Invalid field declaration.","Standard.VoidScript");
 Need(importedLegacy.File=="Dependency.VoidScript"&&importedLegacy.Line==3&&importedLegacy.Message=="Invalid field declaration.","imported legacy diagnostic used the selected file");
 Console.WriteLine("DIAGNOSTIC_FORMAT_PASS one error header; file identity preserved; legacy location text normalized");
+var relatedDiagnostics=CodeDiagnostic.ParseAll(new[]{"C:/Project/Game.VoidScript(12,9): error VS0400: Exec output has more than one destination\n 12 | Branch(execute,true)\n    | ^\nC:/Project/Flow.VoidScript(7,5): note VS0400: First connection is here.\n 7 | Branch(execute,false)\n   | ^"},"fallback");
+Need(relatedDiagnostics.Count==2&&relatedDiagnostics[0].Line==12&&relatedDiagnostics[0].Column==9&&relatedDiagnostics[1].Severity=="note"&&relatedDiagnostics[1].Line==7&&relatedDiagnostics[1].Column==5&&relatedDiagnostics[1].File=="C:/Project/Flow.VoidScript","related diagnostics retain independent file/line/column and note severity");
+Need(relatedDiagnostics.All(d=>d.Message.Contains("^")&&d.HasLocation),"source snippets stay attached to their located diagnostic");
+Console.WriteLine("RELATED_DIAGNOSTIC_PASS clickable primary/first-connection notes and source snippets");
 foreach(string source in new[]{"namespace UI;\nb","namespace UI {\n b","namespace UI { namespace Layout { b","using UI;\n b"})
 {
  var snapshot=new CodeAnalysis {Source=source,Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize(source)};
@@ -214,6 +236,39 @@ Need(hints.Count==2&&hints[0].Active&&hints[0].Text=="text: "&&hints[1].Text=="v
 Need(CallHints("Pick.Choose(1)",13,hintSymbols).Count==0,"ambiguous overload names must not be guessed");
 Need(CallHints("node Declare(in int value",25,hintSymbols).Count==0,"declarations do not display call hints");
 Need(CallHints("Math.Add(1,2)",13,hintSymbols).Count==0,"hints close when leaving the call");
+static bool Separator(string marked,VECodeSymbol[] symbols)
+{
+ int caret=marked.IndexOf('|');string source=marked.Remove(caret,1);
+ var snapshot=new CodeAnalysis{Source=source,Symbols=symbols,Tokens=CodeLanguage.Tokenize(source)};
+ return CodeLanguage.ShouldAppendArgumentSeparator(snapshot,"component",caret,Array.Empty<CodeLanguage.Entry>());
+}
+foreach(string source in new[]{"Math.Add(first|)","Math.Add(some.thing|)","Math.Add(first|   )","Math.Add(Math.Add(value|),other)"})
+ Need(Separator(source,hintSymbols),"missing separator after completed argument: "+source);
+foreach(string source in new[]{"Math.Add(some|.thing)","Math.Add(som|ething)","Math.Add(first|,second)","Math.Add(first,second|)","Math.Add(first|","Format.Send(\"some.thing|\")","Pick.Choose(value|)","node Declare(in int value|)"})
+ Need(!Separator(source,hintSymbols),"separator split an unfinished/final argument: "+source);
+var oneArgumentOverload=hintSymbols.Concat(new[]{new VECodeSymbol{Name="Add",QualifiedName="Math.Add",Owner="Math",Kind="asm",Signature="asm Math.Add(in int value) pure"}}).ToArray();
+Need(!Separator("Math.Add(value|)",oneArgumentOverload),"ambiguous overload accepted a final argument but added a comma");
+var optionalArgument=hintSymbols.Concat(new[]{new VECodeSymbol{Name="Optional",QualifiedName="Math.Optional",Owner="Math",Kind="asm",Signature="asm Math.Optional(in int value,in int extra=0) pure"}}).ToArray();
+Need(!Separator("Math.Optional(value|)",optionalArgument),"optional trailing parameter forced a comma");
+string callableSource="library Host {node Run(){Math.Ad";var callableSnapshot=new CodeAnalysis{Source=callableSource,Symbols=hintSymbols,Tokens=CodeLanguage.Tokenize(callableSource)};
+Need(CodeLanguage.Complete(callableSnapshot,"component",callableSource.Length,out _,Array.Empty<CodeLanguage.Entry>()).Any(item=>item.Text=="Add"&&item.IsCallable),"callable completion lost its identity for separator suppression");
+Console.WriteLine("ARGUMENT_SEPARATOR_PASS completed words, member access, closing parentheses, required parameters, overloads and callable completions");
+var argumentSymbols=hintSymbols.Concat(new[]{new VECodeSymbol{Name="Bounds",QualifiedName="Math.Bounds",Owner="Math",Kind="node",Signature="node Math.Bounds(in int first,in int second,in int third,in int fourth)"}}).ToArray();
+string typedArguments="Math.Bounds(first )";int argumentCaret=typedArguments.IndexOf(')');
+foreach(string argument in new[]{"second","third"})
+{
+ var snapshot=new CodeAnalysis{Source=typedArguments,Symbols=argumentSymbols,Tokens=CodeLanguage.Tokenize(typedArguments)};
+ Need(CodeLanguage.TryFinishArgument(snapshot,"component",argumentCaret,out var separatorEdit,Array.Empty<CodeLanguage.Entry>()),"next required parameter was not opened");
+ typedArguments=typedArguments.Substring(0,separatorEdit.Start)+separatorEdit.Text+typedArguments.Substring(separatorEdit.End);
+ argumentCaret=separatorEdit.Caret;typedArguments=typedArguments.Insert(argumentCaret,argument+" ");argumentCaret+=argument.Length+1;
+}
+var fourthSnapshot=new CodeAnalysis{Source=typedArguments,Symbols=argumentSymbols,Tokens=CodeLanguage.Tokenize(typedArguments)};
+Need(CodeLanguage.TryFinishArgument(fourthSnapshot,"component",argumentCaret,out var fourthEdit,Array.Empty<CodeLanguage.Entry>()),"fourth required parameter was not opened");
+typedArguments=typedArguments.Substring(0,fourthEdit.Start)+fourthEdit.Text+"fourth "+typedArguments.Substring(fourthEdit.End);argumentCaret=fourthEdit.Caret+"fourth ".Length;
+var finishedSnapshot=new CodeAnalysis{Source=typedArguments,Symbols=argumentSymbols,Tokens=CodeLanguage.Tokenize(typedArguments)};
+Need(!CodeLanguage.TryFinishArgument(finishedSnapshot,"component",argumentCaret,out _,Array.Empty<CodeLanguage.Entry>()),"last parameter incorrectly added a separator");
+Need(typedArguments=="Math.Bounds(first, second, third, fourth )","argument separators split source text: "+typedArguments);
+Console.WriteLine("TYPING_ARGUMENT_PASS advances one parameter per completed word and stops at the last");
 var hintDoc=new CodeDocument();const string rawCall="Fn(a,\tb)";hintDoc.SetText(rawCall);int plainWidth=hintDoc.MaxColumns;
 var layoutHints=new[]{new CodeParameterHint{Offset=3,Text="value: ",Active=true},new CodeParameterHint{Offset=6,Text="count: "}};
 Need(hintDoc.SetParameterHints(layoutHints)&&hintDoc.Source==rawCall&&hintDoc.Lines[0].Columns.Length==rawCall.Length+1,"inlay layout preserves exact source and index count");
@@ -242,6 +297,31 @@ var tagDoc=new CodeDocument();tagDoc.SetText("#tag [struct,graph] Asset(const bo
 Need(InkAt(tagDoc,"tag")==CodeInk.Preprocessor,"tag declaration keyword");
 Need(InkAt(tagDoc,"const")==CodeInk.Keyword,"tag shares parameter qualifier highlighting");
 Console.WriteLine("TAG_EDITOR_PASS metadata declaration keyword and parameter qualifiers");
+
+// Host bindings must be navigable even though their declarations are embedded,
+// rather than listed among project source files.
+{
+    const string source = "using VoidScript;\nlibrary Example\n{\n node Draw() { Screen.Width(); }\n}";
+    var snapshot = new CodeAnalysis { Source=source, Tokens=CodeLanguage.Tokenize(source), Symbols=new[] {
+        new VECodeSymbol {Name="Example",QualifiedName="Example",Kind="library",StartLine=1,EndLine=4,Imports="VoidScript"},
+        new VECodeSymbol {Name="Draw",QualifiedName="Example.Draw",Owner="Example",Kind="node",StartLine=3,EndLine=3}
+    }};
+    const string native = "namespace VoidScript;\nlibrary Screen\n{\n event Width(out float value);\n}";
+    var bindings = new[] {
+        new CodeLanguage.Entry {Source=native,Symbol=new VECodeSymbol {Name="Screen",QualifiedName="VoidScript.Screen",Owner="VoidScript",Kind="library",StartLine=1,EndLine=4}},
+        new CodeLanguage.Entry {Source=native,Symbol=new VECodeSymbol {Name="Width",QualifiedName="VoidScript.Screen.Width",Owner="VoidScript.Screen",Kind="event",StartLine=3,EndLine=3}}
+    };
+    foreach (int click in new[] {source.IndexOf("Width",StringComparison.Ordinal),source.IndexOf("Width",StringComparison.Ordinal)+3})
+    {
+        var definition=CodeLanguage.FindDefinition(snapshot,"example.VoidScript",click,bindings);
+        Need(definition?.Text=="Width" && definition.Source==native && definition.Line==3,"native Screen.Width declaration navigation");
+    }
+    Need(CodeLanguage.FindDefinition(snapshot,"example.VoidScript",source.IndexOf("Screen",StringComparison.Ordinal)+2,bindings)?.Text=="Screen","native receiver navigation");
+    var fileBindings=bindings.Select(e=>new CodeLanguage.Entry {Symbol=e.Symbol,Path="bindings.VoidScript"}).ToArray();
+    Need(CodeLanguage.FindDefinition(snapshot,"example.VoidScript",source.IndexOf("Width",StringComparison.Ordinal)+1,fileBindings)?.Path=="bindings.VoidScript","file-backed definition navigation");
+    Need(CodeLanguage.FindDefinition(snapshot,"example.VoidScript",source.IndexOf("{",StringComparison.Ordinal),bindings)==null,"navigation on punctuation");
+}
+Console.WriteLine("NATIVE_DEFINITION_PASS imported Screen.Width and receiver, generated/file source, punctuation");
 
 // A deliberately stalled native operation must never become a tab-close wait.
 EditorBackgroundWork.Initialize();
@@ -287,7 +367,29 @@ using (var shuttingDown = new ManualResetEventSlim())
     await running;
 }
 EditorBackgroundWork.Initialize();
+using(var entered=new ManualResetEventSlim())
+using(var release=new ManualResetEventSlim())
+{
+ var messages=new System.Collections.Concurrent.ConcurrentQueue<string>();
+ var running=EditorBackgroundWork.Run(()=>{entered.Set();release.Wait();return true;},operation:"blocked compile example.VoidScript");
+ Need(entered.Wait(TimeSpan.FromSeconds(5)),"shutdown diagnostics job did not start");
+ EditorBackgroundWork.BeginShutdown();EditorBackgroundWork.BeginShutdown();
+ var rejected=EditorBackgroundWork.Run<bool>(()=>throw new Exception("new job ran during shutdown"));
+ Need(rejected.IsCanceled,"shutdown accepted a new compiler job");
+ var shutdown=Task.Run(()=>EditorBackgroundWork.Shutdown(message=>messages.Enqueue(message),TimeSpan.FromMilliseconds(30)));
+ try
+ {
+  Need(SpinWait.SpinUntil(()=>messages.Count>0,TimeSpan.FromSeconds(5)),"slow drain did not identify its job");
+  Need(messages.Any(message=>message.Contains("blocked compile example.VoidScript")&&message.Contains("thread ")),"shutdown report omitted job/thread identity");
+  Need(!shutdown.IsCompleted,"shutdown unloaded an active native job");
+ }
+ finally {release.Set();}
+ await shutdown.WaitAsync(TimeSpan.FromSeconds(5));await running;
+ EditorBackgroundWork.Shutdown();
+}
+EditorBackgroundWork.Initialize();
 Need(await EditorBackgroundWork.Run(() => true), "jobs did not restart after plugin reload");
+Console.WriteLine("SHUTDOWN_PASS early rejection, idempotent stop/drain, named slow-job reporting and safe native-call drain");
 CodeLanguage.Shutdown();
 Console.WriteLine("EDITOR_RESPONSIVENESS_PASS close detaches native compile, project scan stays off UI caller, unload drains work");
 foreach(string path in new[]{"Content/Standard/Standard.VoidScript","Source/VoidScript/Host/Generated/FlaxRender2D.VoidScript"})

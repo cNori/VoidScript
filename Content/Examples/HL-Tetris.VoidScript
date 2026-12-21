@@ -185,7 +185,7 @@ library Flow : global
     macro For(in exec execute, in int first, in int last, in int step = 1, out exec body, out int index, out exec completed)
     {
         node counter = int.Make();
-        node check = Branch(execute, bool.Or(bool.And(int.GreaterEqual(step, 1), int.LessEqual(counter, last)), bool.And(int.Less(step, 0), int.GreaterEqual(counter, last))))
+        node check = Branch(bool.Or(bool.And(int.GreaterEqual(step, 1),int.LessEqual(counter, last)), bool.And(int.Less(step, 0), int.GreaterEqual(counter, last))))
         {
             true:
             {
@@ -219,7 +219,7 @@ library Flow : global
     macro Loop(in exec execute, in exec Break, out exec body, out exec completed)
     {
         node stopped = bool.Make();
-        node check = Branch(execute, bool.Not(stopped))
+        node check = Branch(bool.Not(stopped))
         {
             true:
             {

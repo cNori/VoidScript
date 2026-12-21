@@ -1,6 +1,7 @@
 #include "../../VoidScript/Core/StandardLibrary.h"
 #ifndef VOID_SCRIPT_LLMLINK_STANDALONE
 #include "../../VoidScript/Host/EngineBindings.h"
+#include "../../VoidScript/Host/ProjectConfiguration.h"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,26 @@ namespace
 #endif
         return text;
     }
+    bool ImportSource(Source& source, const StandardLibrary::Text& input, StandardLibrary::Text& error)
+    {
+        if (!source.Imports.Count())
+            return true;
+#ifndef VOID_SCRIPT_LLMLINK_STANDALONE
+        const auto config = VoidScriptHost::ProjectConfiguration::Get();
+        Array<String> files;
+        String failure;
+        if (VoidScriptHost::ProjectConfiguration::LoadSource(
+                config, String(StringAnsi(input.CStr())), String::Empty, source, files, failure))
+            return true;
+        error = StandardLibrary::Text(failure.ToStringAnsi().Get());
+#else
+        (void)input;
+        error = StandardLibrary::Text(
+            "Source imports require the project host; standalone LLMLink only parses their source text.");
+#endif
+        return false;
+    }
+
     bool ProjectNative(Source& source, StandardLibrary::Text& error)
     {
 #ifndef VOID_SCRIPT_LLMLINK_STANDALONE
@@ -813,6 +834,12 @@ namespace LLMLink
         }
         auto* execution = new ExecutionSession;
         execution->SourceFile.Parshe(text);
+        if (!ImportSource(execution->SourceFile, text, error))
+        {
+            delete execution;
+            Result(result, false, Text(), error);
+            return true;
+        }
         execution->SourceFile = StandardLibrary::Compose(execution->SourceFile, ReadStandardLibrary());
         if (!ProjectNative(execution->SourceFile, error))
         {
@@ -967,6 +994,11 @@ namespace LLMLink
         if (source.HasErrors())
         {
             Result(result, false, generated, Text("Declaration source has parse errors."));
+            return true;
+        }
+        if (!ImportSource(source, input, error))
+        {
+            Result(result, false, Text(), error);
             return true;
         }
         source = StandardLibrary::Compose(source, ReadStandardLibrary());

@@ -1,75 +1,73 @@
-# Ignore Flax project files
+# Flax build output and local runtime data
 /Binaries/
 /Cache/
 /Logs/
 /Output/
 /Screenshots/
 *.HotReload.*
-Source/*.Gen.*
 
-# Local files
-imgui.ini
+# Generated sources (scope to Source so authored generator fixtures remain tracked)
+/Source/**/*.[Gg]en.*
+/Source/**/[Gg]enerated/
+/Content/Examples/Generated/
 
-# Ignore Visual Studio project files (generated locally)
+# Generated IDE project files; the standalone editor project is handwritten
 *.csproj
 *.sln
 *.slnx
-launchSettings.json
-
-# Ignore Visual Code project files (generated locally)
-*.code-workspace
-*.vscode/
-
-# Ignore Rider project files (generated locally)
-*.idea/
-
-# Ignore thumbnails created by Windows
-Thumbs.db
-
-# Ignore files built by Visual Studio
-*.obj
-*.exe
-*.pdb
-*.user
-*.aps
-*.pch
-*.vspscc
-*_i.c
-*_p.c
-*.ncb
-*.suo
-*.tlb
-*.tlh
-*.bak
-*.cache
-*.ilk
-*.log
-[Bb]in
-*.lib
-*.sbr
-/Source/obj/
-_ReSharper*/
-[Tt]est[Rr]esult*
-.vs/
-
-# Ignore Nuget packages folder
-packages/
-
-# Generated native project files
 *.vcxproj
 *.vcxproj.filters
 *.vcxitems
 *.vcxitems.filters
-Content/GameSettings.json
-/Content/Examples/Generated
+launchSettings.json
+!/Tools/EditorSyntaxTests/EditorSyntaxTests.csproj
 
-# Local tooling caches
+# IDE state and local preferences
+.vs/
+.vscode/
+.idea/
+*.code-workspace
+*.user
+*.suo
+*.ncb
+*.aps
+*.vspscc
+_ReSharper*/
+imgui.ini
+Thumbs.db
+
+# Compiled objects, executables, symbols and intermediate folders
+[Bb]in/
+[Oo]bj/
+*.obj
+*.exe
+*.dll
+*.lib
+*.exp
+*.pdb
+*.pch
+*.idb
+*.iobj
+*.ipdb
+*.ilk
+*.sbr
+*.tlb
+*.tlh
+*_i.c
+*_p.c
+/Source/VE_Reflect/build/
+
+# Package, tooling and test output
+packages/
+[Tt]est[Rr]esult*/
 __pycache__/
 *.py[cod]
+*.cache
 *.cache.json
-/Tests
-*.ps1
+*.log
+*.bak
 
-# Handwritten standalone editor regression project
-!Tools/EditorSyntaxTests/EditorSyntaxTests.csproj
-/Source/VoidScript/Host/Generated
+# Existing local-only scripts, experiments and Flax project defaults
+/Tests/
+*.ps1
+/Content/GameSettings.json

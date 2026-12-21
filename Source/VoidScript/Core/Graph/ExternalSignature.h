@@ -8,6 +8,10 @@ struct ExternalSignature
     using Text = AssemblyProgram::Text;
     static bool IsCpp(const NodeDeclaration& declaration)
     {
+        // An implemented property is a node-body expansion. Its External
+        // annotation records the binding provenance; its visible native read
+        // node supplies the actual external call boundary.
+        if (declaration.Accessor != NodeDeclaration::AccessorKind::None && declaration.HasUnboundBody) return false;
         for (const auto& section : declaration.Attributes)
             for (const auto& attribute : section.Attributes)
                 if (attribute.Name.Equals(Text("External")))

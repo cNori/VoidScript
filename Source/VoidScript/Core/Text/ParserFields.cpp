@@ -288,13 +288,9 @@ auto Source::Parser::ReadProperty(IContainer& container,
     next = close + 1;
     if (Symbol(Skip(next), ';'))
         next = Skip(next) + 1;
-    if (container.GetKind() == IContainer::ContainerKind::Struct ||
-        container.GetKind() == IContainer::ContainerKind::Library)
+    if (container.GetKind() == IContainer::ContainerKind::Library)
     {
-        Report(container.GetKind() == IContainer::ContainerKind::Struct
-                   ? "Structs contain fields only; properties are not supported here."
-                   : "Libraries contain fields and functions only; properties are not supported here.",
-               keyword);
+        Report("Libraries contain fields and functions only; properties are not supported here.", keyword);
         return true;
     }
     VEUtils::Array<Placement> accessors;
@@ -357,6 +353,25 @@ auto Source::Parser::ReadProperty(IContainer& container,
         node->AccessorValue = value;
         node->SetLines(Slice(ByteAt(start), ByteAt(finish)));
         node->Parshe();
+        bool usesReceiver = false;
+        if (Symbol(body, '{'))
+            for (size_t token = body + 1; token + 1 < finish; ++token)
+                if (Is(token, "this")) usesReceiver = true;
+        if (container.GetKind() == IContainer::ContainerKind::Struct && usesReceiver)
+        {
+            // Value-type accessors carry an explicit reference, just like ordinary
+            // struct methods. Instance syntax supplies it; no graph handle is made.
+            auto receiver = MakeAnchor<VariableDeclaration>();
+            auto* pin = static_cast<VariableDeclaration*>(receiver.Get());
+            pin->Type = VariableDeclaration::Kind::Parameter;
+            pin->Name.Assign("this");
+            pin->DeclaredType = TypeInfo::FromName(container.Name.CStr());
+            pin->Flow = VariableDeclaration::Direction::In;
+            pin->IsReference = true;
+            pin->IsConst = get;
+            node->Fields.Clear(); node->Fields.Add(receiver); node->Fields.Add(node->AccessorValue);
+            node->RefreshPins();
+        }
         if (!node->HasExplicitAccessibility)
             node->Accessibility = property->Accessibility;
         _errors = _errors || node->HasErrors();

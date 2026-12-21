@@ -63,7 +63,7 @@ namespace VoidScript.Editor
             catch { window.Dispose(); throw; }
         }
         internal static void DisposeAll()
-        { foreach (var window in Windows.Values.ToArray()) window.Dispose(); Windows.Clear(); }
+        { foreach (var window in Windows.Values.ToArray()) { try { window.Dispose(); } catch (Exception error) { Debug.LogException(error); } } Windows.Clear(); }
         private static string SessionPath => Path.Combine(Globals.ProjectFolder,"Cache/VoidScript/EditorRecovery/reload." + Environment.ProcessId + ".session");
         internal static VoidScriptCodeWindow FindOpen(string path) => Windows.TryGetValue(Path.GetFullPath(path),out var window)?window:null;
         internal static void CaptureReloadSession()
@@ -187,6 +187,9 @@ namespace VoidScript.Editor
             _preamble = File.ReadAllBytes(path).Take(preamble.Length).SequenceEqual(preamble) ? preamble : new byte[0];
             _newline = _diskText.Contains("\r\n") ? "\r\n" : _diskText.Contains('\r') ? "\r" : "\n";
             _path = path; _pathBox.Text = path; Windows[path] = this;
+            bool generated = string.Equals(Path.GetFullPath(path), Path.GetFullPath(Path.Combine(Globals.ProjectFolder, "Cache/VE_Reflect/Editor/NativeBindings.VoidScript")), StringComparison.OrdinalIgnoreCase);
+            _code.IsReadOnly = generated; _save.Enabled = !generated;
+            if (generated) AutoCompileEnabled = false;
             _compiler = new CodeCompiler(path);
             _code.LoadText(_diskText.Replace("\r\n", "\n").Replace('\r', '\n')); _baseline = _code.Text;
             if (File.Exists(RecoveryPath))
@@ -201,7 +204,7 @@ namespace VoidScript.Editor
         private void UpdateTitle() { Title = (_path == null ? "VoidScript" : Path.GetFileName(_path)) + (Dirty ? " *" : ""); }
         internal bool SaveDocument()
         {
-            if (_path == null) return false;
+            if (_path == null || _code.IsReadOnly) return false;
             string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -225,6 +228,16 @@ namespace VoidScript.Editor
             if (_code.HasSelection || _code.ColumnEditingActive || (typed != ' ' && typed != '(' && typed != ')')) return;
             string source = _code.Text; int caret = _code.Caret;
             DeclarationEdit edit;
+            if (typed == ' ')
+            {
+                var current = new CodeAnalysis { Source = source, Tokens = CodeLanguage.Tokenize(source), Symbols = _analysis?.Symbols ?? Array.Empty<VECodeSymbol>() };
+                if (CodeLanguage.TryFinishArgument(current, _path, caret, out edit))
+                {
+                    _code.ApplyTypedCompletion(edit);
+                    _showCompletion = _completion.Active = _completion.Visible = false; _lastCaret = _code.Caret;
+                    return;
+                }
+            }
             if (typed == '(')
             {
                 if (caret == 0 || caret < source.Length && source[caret] == ')') return;
@@ -278,7 +291,10 @@ namespace VoidScript.Editor
             if (!_completion.Active || _completionAnalysis?.Source != _code.Text || _completion.Items.Count == 0) return false;
             var item = _completion.Items[_completion.Selected];
             int end = _code.Caret; while (end < _code.TextLength && CodeLanguage.IsIdentifier(_code.Text[end])) end++;
-            _code.Replace(_completionStart, end, item.Text); _showCompletion = _completion.Active = _completion.Visible = false; _lastCaret = _code.Caret; _code.Focus(); return true;
+            string insertion = item.Text;
+            if (!item.IsCallable && end == _code.Caret &&
+                CodeLanguage.ShouldAppendArgumentSeparator(_completionAnalysis, _path, end)) insertion += ", ";
+            _code.Replace(_completionStart, end, insertion); _showCompletion = _completion.Active = _completion.Visible = false; _lastCaret = _code.Caret; _code.Focus(); return true;
         }
         private void RefreshDiagnosticUI()
         {
@@ -295,7 +311,7 @@ namespace VoidScript.Editor
             try
             {
                 var target = CodeDiagnostic.SameFile(diagnostic.File, _path) ? this : Open(diagnostic.File);
-                target.FocusOrShow(); if (diagnostic.HasLocation) target._code.GoTo(diagnostic.Offset(target._code.Text)); else target._code.Focus();
+                target.FocusOrShow(); if (diagnostic.HasLocation) target._code.GoToLocation(diagnostic.Offset(target._code.Text)); else target._code.Focus();
                 return target;
             }
             catch (Exception e) { _info.SetText("Cannot open diagnostic source: " + e.Message); return null; }
@@ -325,25 +341,37 @@ namespace VoidScript.Editor
         private void GoToDefinition() { TryGoToDefinition(_code.Caret); }
         private bool TryGoToDefinition(int position)
         {
-            if (_analysis == null || _analysis.Source != _code.Text) return false;
-            int end = Math.Max(0, Math.Min(position, _code.TextLength));
-            if (end == _code.TextLength || !CodeLanguage.IsIdentifier(_code.Text[end]))
-            { if (end == 0 || !CodeLanguage.IsIdentifier(_code.Text[end-1])) return false; end--; }
-            while (end < _code.TextLength && CodeLanguage.IsIdentifier(_code.Text[end])) end++;
-            var entries = CodeLanguage.Complete(_analysis, _path, end, out var start);
-            string name = _code.Text.Substring(start, end - start);
-            var entry = entries.FirstOrDefault(e => e.Text == name && !string.IsNullOrEmpty(e.Path));
+            var current = _analysis?.Source == _code.Text ? _analysis : new CodeAnalysis
+            {Source = _code.Text, Tokens = CodeLanguage.Tokenize(_code.Text), Symbols = _analysis?.Symbols ?? Array.Empty<VECodeSymbol>()};
+            var entry = CodeLanguage.FindDefinition(current, _path, position);
             if (entry == null) return false;
-            var target = Open(entry.Path); int offset = 0;
+            string name = entry.Text;
+            bool generated = string.IsNullOrEmpty(entry.Path);
+            string path = entry.Path;
+            if (generated)
+            {
+                // Native declarations have real source text even though they are
+                // embedded in the host DLL. Keep a browsable, readonly snapshot.
+                path = Path.Combine(Globals.ProjectFolder, "Cache/VE_Reflect/Editor/NativeBindings.VoidScript");
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                if (!File.Exists(path) || File.ReadAllText(path) != entry.Source) File.WriteAllText(path, entry.Source);
+            }
+            var target = Open(path); int offset = 0;
+            if (generated)
+            {
+                target.AutoCompileEnabled = false;
+                target._code.IsReadOnly = true;
+                target._save.Enabled = false;
+            }
             for (int n = 0; n < entry.Line && offset < target._code.TextLength; n++) { int next = target._code.Text.IndexOf('\n', offset); offset = next < 0 ? target._code.TextLength : next + 1; }
             var declaration = CodeLanguage.Tokenize(target._code.Text).FirstOrDefault(t => !t.Trivia && t.Start >= offset && t.Text == name);
-            target._code.GoTo(declaration?.Start ?? offset);
+            target._code.GoToLocation(declaration?.Start ?? offset);
             _showCompletion = _completion.Active = _completion.Visible = false;
             return true;
         }
         public override void OnUpdate()
         {
-            base.OnUpdate(); if (_destroyed) return; LayoutControls();
+            base.OnUpdate(); if (_destroyed || EditorBackgroundWork.IsStopping) return; LayoutControls();
             // Dismiss navigation changes before applying fresh analysis: typing moves the caret too.
             if (_lastCaret != _code.Caret) { _lastCaret = _code.Caret; _showCompletion = _completion.Active = _completion.Visible = false; ShowInfo(); }
             if (_libraryTask != CodeLanguage.Libraries) { _libraryTask = CodeLanguage.Libraries; _libraryReady = false; _version++; _compileAttemptedVersion = -1; _compileAt = DateTime.UtcNow.AddMilliseconds(650); }
@@ -360,7 +388,7 @@ namespace VoidScript.Editor
                 _pending = null;
             }
             if (_pending == null && DateTime.UtcNow >= _analyzeAt && (_analysis == null || _analysis.Source != _code.Text))
-            { string source = _code.Text; _pendingVersion = _version; _pending = EditorBackgroundWork.Run(() => CodeLanguage.Analyze(source), _analysisLifetime.Token); }
+            { string source = _code.Text; _pendingVersion = _version; _pending = EditorBackgroundWork.Run(() => CodeLanguage.Analyze(source), _analysisLifetime.Token, "analyze " + _path); }
             if (_compileJob != null && _compileJob.IsCompleted)
             {
                 if (_compileJobVersion == _version)
@@ -389,7 +417,10 @@ namespace VoidScript.Editor
         }
         public override void OnDestroy()
         {
+            if (_destroyed) return;
             _destroyed = true;
+            try
+            {
             _analysisLifetime.Cancel();
             _analysisLifetime.Dispose();
             _pending = null;
@@ -404,7 +435,8 @@ namespace VoidScript.Editor
                 }
                 catch (Exception e) { Debug.LogWarning("Could not preserve editor recovery: " + e.Message); }
             }
-            base.OnDestroy();
+            }
+            finally { base.OnDestroy(); }
         }
     }
 }

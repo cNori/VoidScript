@@ -121,15 +121,6 @@ AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) cons
                               : AssemblyProgram::GlobalName(Owner, Fields[reference.Index].Name);
             }
         }
-        if (display.Kind == AssemblyInstruction::Call && display.Paramiters.Count())
-            for (const auto& callee : Callees)
-                if (display.Paramiters[0].ParamiterText.Equals(callee.Symbol) && callee.Owner.Length())
-                {
-                    Text name = CName(callee.Owner);
-                    name.Append("_");
-                    name.Append(CName(callee.Declaration->Name).CStr());
-                    display.Paramiters[0].ParamiterText = name;
-                }
         for (auto& parameter : display.Paramiters)
             for (const auto& callback : Callbacks)
                 if (parameter.ParamiterText.Equals(callback.Symbol))

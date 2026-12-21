@@ -1,5 +1,6 @@
 // Standalone libclang reflection tool: read project inputs and coordinate scan/emission.
 #include "Projector.h"
+#include "StaticValues.h"
 #include "DelegateBindings.h"
 #include "Specializations.h"
 #include "FlaxBuildContext.h"
@@ -16,7 +17,7 @@ struct Options
          RegistrationApi;
     Array<Text> Headers, Roots, Flags, Classes, Instantiations, MetadataFields, IncludeRoots, Filters;
     Json ProjectFields;
-    bool FolderScan = false, Instances = true, MetadataOnly = false, Force = false, PrintSettings = false;
+    bool FullProjection = false, FolderScan = false, Instances = true, MetadataOnly = false, Force = false, PrintSettings = false;
 };
 static Text Argument(int& at, int argc, char** argv)
 {
@@ -65,17 +66,6 @@ static Text Portable(const Text& path, const Array<Text>& roots)
     }
     return best.IsEmpty() ? normalized : normalized.Substring(best.Length() + 1);
 }
-static void CompilerIncludes(Options& o)
-{
-    for (size_t n = 0; n < o.Flags.Count(); ++n)
-    {
-        const auto& f = o.Flags[n];
-        if ((Starts(f, "-I") || Starts(f, "/I")) && f.Length() > 2)
-            AddUnique(o.IncludeRoots, Absolute(f.Substring(2)));
-        else if ((Eq(f, "-I") || Eq(f, "/I") || Eq(f, "-isystem")) && n + 1 < o.Flags.Count())
-            AddUnique(o.IncludeRoots, Absolute(o.Flags[++n]));
-    }
-}
 static Text Expand(const Text& value, const Text& project, const Text& engine)
 {
     if (engine.IsEmpty() && strstr(value.CStr(), "$(EnginePath)"))
@@ -118,6 +108,7 @@ static bool SourceFile(const Text& path)
 }
 static void Settings(Options& o)
 {
+    const bool discoverHeaders = !o.Headers.Count();
     if (o.Project.IsEmpty())
         return;
     if (!o.Target.IsEmpty())
@@ -207,10 +198,10 @@ static void Settings(Options& o)
                 Text folder = path(directory);
                 if (!Directory(folder))
                     continue;
+                o.Flags.Add("-I" + folder);
+                if (!discoverHeaders) continue;
                 o.FolderScan = true;
                 AddUnique(o.Roots, folder);
-                AddUnique(o.IncludeRoots, folder);
-                o.Flags.Add("-I" + folder);
                 Array<Text> files;
                 Files(folder, files, true);
                 for (const auto& file : files)
@@ -297,6 +288,7 @@ static Json Configuration(const Options& o)
         return out;
     };
     j["filters"] = array(o.Filters);
+    j["full_projection"] = Json::Bool(o.FullProjection);
     j["headers"] = array(o.Headers);
     j["roots"] = array(o.Roots);
     j["flags"] = array(o.Flags);
@@ -470,7 +462,7 @@ static void CaptureBuildContext(const Options& o)
 static void Help()
 {
     puts(
-        "VE_Reflect native libclang tool\n  VE_Reflect.exe capture-build-context --project Project.VoidProject --flax-build-context Context.json\n  VE_Reflect.exe bind <headers...> --module Name --output Folder [--instance-methods]\n  VE_Reflect.exe reflect <header> --module Name --output Folder\n  VE_Reflect.exe project <metadata.reflect.json> --output Folder\n  VE_Reflect.exe emit <metadata.reflect.json> --output Folder [--metadata-only]\n  VE_Reflect.exe host-bindings [--project Project.VoidProject]\n  VE_Reflect.exe bind [--project Project.VoidProject]\nOptions: --libclang PATH --instantiate TYPE --native-class TYPE=ALIAS\n         --cpp-global-default-namespace NAME --lifetime-policy NAME --lifetime-header PATH\n         --metadata-only-field PATTERN --include-root PATH --root PATH --metadata-only\n         --include PATTERN --registrations NAME --registration-namespace NAME --registration-api NAME\n         --flax-build-context PATH (resolved Flax.Build compiler task)\n         --print-settings --force\nWith no input headers, bind discovers the nearest .VoidProject from the working directory, then executable directory.\nNo arguments generates the project settings. Pass compiler arguments after --.");
+        "VE_Reflect native libclang tool\n  VE_Reflect.exe capture-build-context --project Project.VoidProject --flax-build-context Context.json\n  VE_Reflect.exe bind <headers...> --module Name --output Folder [--instance-methods]\n  VE_Reflect.exe reflect <header> --module Name --output Folder\n  VE_Reflect.exe project <metadata.reflect.json> --output Folder\n  VE_Reflect.exe emit <metadata.reflect.json> --output Folder [--metadata-only]\n  VE_Reflect.exe host-bindings [--project Project.VoidProject]\n  VE_Reflect.exe bind [--project Project.VoidProject]\nOptions: --libclang PATH --instantiate TYPE --native-class TYPE=ALIAS\n         --cpp-global-default-namespace NAME --lifetime-policy NAME --lifetime-header PATH\n         --metadata-only-field PATTERN --include-root PATH --root PATH --full --metadata-only\n         --include PATTERN --registrations NAME --registration-namespace NAME --registration-api NAME\n         --flax-build-context PATH (resolved Flax.Build compiler task)\n         --print-settings --force\nWith no input headers, bind discovers the nearest .VoidProject from the working directory, then executable directory.\nNo arguments generates the project settings. Pass compiler arguments after --.");
 }
 int Run(int argc, char** argv)
 {
@@ -546,6 +538,8 @@ int Run(int argc, char** argv)
                 o.RegistrationApi = Argument(at, argc, argv);
             else if (Eq(arg, "--instance-methods"))
                 o.Instances = true;
+            else if (Eq(arg, "--full"))
+                o.FullProjection = true;
             else if (Eq(arg, "--metadata-only"))
                 o.MetadataOnly = true;
             else if (Eq(arg, "--force"))
@@ -583,7 +577,6 @@ int Run(int argc, char** argv)
         for (const auto& flag : explicitFlags)
             o.Flags.Add(flag);
         CompilerContext(o);
-        CompilerIncludes(o);
         if (o.PrintSettings)
         {
             puts(Configuration(o).Dump().CStr());
@@ -608,6 +601,7 @@ int Run(int argc, char** argv)
             data = Json::Parse(Read(o.Headers[0]));
             if (o.Module.IsEmpty())
                 o.Module = data.S("module");
+            DiscoverStaticValues(data);
         }
         else
         {
@@ -730,6 +724,7 @@ int Run(int argc, char** argv)
                     fingerprint.Append(Fingerprint(Read(dep)));
             data["fingerprint"] = Json::Str(Fingerprint(fingerprint));
             DiscoverDelegateBindings(data);
+            DiscoverStaticValues(data);
             Text cpp = Emitter(data).Emit();
             Text cppPath = o.Output + "/" + o.Module + ".reflect.cpp",
                  indexPath = o.Output + "/" + o.Module + ".reflect.json";
@@ -747,7 +742,7 @@ int Run(int argc, char** argv)
                     Write(o.Output + "/" + o.Module + ".reflect.cpp", Emitter(data).Emit());
                     return 0;
                 }
-                Projector projection(data, o.Namespace, o.Instances, o.FolderScan);
+                Projector projection(data, o.Namespace, o.Instances, o.FolderScan || o.FullProjection);
                 projection.Emit();
                 if (o.Classes.Count())
                 {
@@ -775,7 +770,7 @@ int Run(int argc, char** argv)
                 outputs.Add(src);
                 outputs.Add(native);
                 outputs.Add(report);
-                printf("NATIVE_PROJECTION %lld events; %zu unsupported signatures with reasons\n",
+                printf("NATIVE_PROJECTION %lld callables; %zu unsupported signatures with reasons\n",
                        static_cast<long long>(projection.Report.I("projected")),
                        projection.Report["unsupported"].Items.Count());
             }
@@ -795,7 +790,7 @@ int Run(int argc, char** argv)
             Write(o.Output + "/" + o.Module + ".reflect.cpp", Emitter(data).Emit());
             return 0;
         }
-        Projector projection(data, o.Namespace, o.Instances, o.FolderScan);
+        Projector projection(data, o.Namespace, o.Instances, o.FolderScan || o.FullProjection);
         projection.Emit();
         if (o.Classes.Count())
         {

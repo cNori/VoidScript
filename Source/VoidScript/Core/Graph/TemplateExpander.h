@@ -1,5 +1,6 @@
 #pragma once
 #include "Lookup.h"
+#include "VE_Reflect.h"
 #include "SourceMetadata.h"
 #include "../ASM/Validator.h"
 #include "../ASM/MemoryLayout.h"
@@ -551,6 +552,7 @@ private:
         }
         auto anchor = parsed.Anchors[0];
         auto* instance = static_cast<IContainer*>(anchor.Get());
+        instance->NativeCatalogue = definition->NativeCatalogue;
         instance->HasLexicalNamespace = definition->HasLexicalNamespace;
         instance->LexicalNamespace = definition->LexicalNamespace;
         instance->LexicalUsings = definition->LexicalUsings;
@@ -580,22 +582,6 @@ private:
             instance->CompilerLiteralExtension = arrayBase;
         if (arrayLiteral)
         {
-            for (const auto& section : instance->Attributes)
-                for (const auto& attribute : section.Attributes)
-                    if (attribute.Name.Equals(Text("ArrayStorage")))
-                    {
-                        VEUtils::Array<Text> fields;
-                        for (const auto& token : attribute.Arguments)
-                            if (token.kind == Tokenizer::Token::Identifier)
-                                fields.Add(token.text);
-                        if (fields.Count() != 2)
-                        {
-                            --_depth;
-                            return Fail("ArrayStorage requires data and size field names.");
-                        }
-                        instance->LiteralArrayField = fields[0];
-                        instance->ArrayCountField = fields[1];
-                    }
             // Value operations are compiler-generated ordinary callable functions.
             // Their raw-address API is intentionally available to ASM authors.
             auto element = arrayBase;
@@ -617,52 +603,10 @@ private:
             instance->ClosedTemplate->Arguments[0].IsType && instance->ClosedTemplate->Arguments[0].Type.IsWildcard() &&
             !instance->ClosedTemplate->Arguments[0].Type.IsArray())
             instance->RuntimeTemplateFallback = true;
-        if (okay && !instance->LiteralArrayField.IsEmpty())
-        {
-            bool data = false, size = false;
-            for (const auto& fieldAnchor : instance->Fields)
-            {
-                const auto* field = static_cast<const VariableDeclaration*>(fieldAnchor.Get());
-                const auto type = FunctionLookup(_source, instance).ResolveType(field->DeclaredType);
-                if (field->Name.Equals(instance->LiteralArrayField))
-                    data = type.Type == TypeInfo::Kind::Pointer && !type.IsArray();
-                if (field->Name.Equals(instance->ArrayCountField))
-                    size = type.Type == TypeInfo::Kind::UnsignedLong && !type.IsArray();
-            }
-            if (!data || !size)
-            {
-                --_depth;
-                return Fail("ArrayStorage requires existing pointer data and ulong size fields.");
-            }
-        }
-        if (okay && !instance->LiteralArrayField.IsEmpty() && definition->TemplateParameters.Count() == 1 &&
-            (definition->TemplateParameters[0].Type.IsWildcard() || definition->TemplateParameters[0].Type.IsArray()))
-        {
-            auto element = FunctionLookup(_source, instance).ResolveType(instance->ClosedTemplate->Arguments[0].Type);
-            if (element.IsArray() && element.Format)
-                element = element.Format->SubType(element.Format->Nodes[element.Format->Root].Element);
-            if (element.IsWildcard())
-            {
-                instance->RuntimeTemplateFallback = true;
-                TypeInfo buffer;
-                Text error;
-                if (!TypeFormatParser::Parse(Tokenizer::Tokenize(Text("Wildcard[1]")), buffer, error, true))
-                {
-                    --_depth;
-                    return Fail("Cannot construct runtime Array fallback buffer metadata.");
-                }
-                Text constructor;
-                if (!SelectConstructor(*instance, buffer, constructor))
-                {
-                    --_depth;
-                    return false;
-                }
-            }
-        }
         --_depth;
         return okay;
     }
-    bool ValueOperations(const TypeInfo& input, const IContainer* scope)
+    bool ValueOperations(const TypeInfo& input, const IContainer* scope, bool copyOnly = false)
     {
         const auto type = FunctionLookup(_source, scope).ResolveType(input);
         IContainer* owner =
@@ -717,10 +661,10 @@ private:
             return false;
         };
         const auto typed = owner->IsSyntheticFormat ? owner->Name : Spelling(type);
-        if (!exists("SizeOf") &&
+        if (!copyOnly && !exists("SizeOf") &&
             !add(Text("asm SizeOf(out ulong value) pure {ret;}"), IContainer::ValueOperation::SizeOf))
             return false;
-        if (!exists("GetReflection"))
+        if (!copyOnly && !exists("GetReflection"))
         {
             Text declaration("asm GetReflection(in const ");
             declaration.Append(typed);
@@ -728,7 +672,7 @@ private:
             if (!add(declaration, IContainer::ValueOperation::Reflection))
                 return false;
         }
-        if (!exists("Equles"))
+        if (!copyOnly && !exists("Equles"))
         {
             Text declaration("asm Equles(in const ");
             declaration.Append(typed);
@@ -740,7 +684,7 @@ private:
         }
         if (type.Type != TypeInfo::Kind::Graph)
         {
-            if (type.Type == TypeInfo::Kind::Struct && !exists("Make"))
+            if (!copyOnly && type.Type == TypeInfo::Kind::Struct && !exists("Make"))
             {
                 Text declaration("asm Make(out ");
                 declaration.Append(typed);
@@ -758,7 +702,7 @@ private:
                 if (!add(declaration, IContainer::ValueOperation::Copy))
                     return false;
             }
-            if (!exists("Destroy"))
+            if (!copyOnly && !exists("Destroy"))
             {
                 Text declaration("asm Destroy(in ");
                 declaration.Append(typed);
@@ -950,49 +894,7 @@ private:
     {
         TypeInfo buffer;
         bool hasBuffer = BufferExpression(field, buffer);
-        Text selected;
-        if (!_error.IsEmpty())
-            return false;
-        for (const auto& section : field.Attributes)
-            for (const auto& attribute : section.Attributes)
-                if (attribute.Name.Equals(Text("UseTemplate")))
-                {
-                    for (const auto& token : attribute.Arguments)
-                        if (token.kind == Tokenizer::Token::Identifier && !token.text.Equals(Text("typeof")))
-                        {
-                            if (!selected.IsEmpty())
-                                selected.Append(".");
-                            selected.Append(token.text);
-                        }
-                }
-        if (!selected.IsEmpty())
-        {
-            if (!field.DeclaredType.IsArray())
-                return Fail("UseTemplate currently requires an array format.");
-            if (field.DeclaredType.Format)
-                buffer = field.DeclaredType;
-            else
-            {
-                Text error;
-                if (!TypeFormatParser::Parse(Tokenizer::Tokenize(Spelling(field.DeclaredType)), buffer, error, true))
-                    return Fail("Invalid constructor buffer format.");
-            }
-            TemplateUse use;
-            use.Name = selected;
-            TemplateUse::Argument argument;
-            const auto* definition = Definition(selected, &owner);
-            argument.Type =
-                definition && definition->TemplateParameters.Count() && definition->TemplateParameters[0].Type.IsArray()
-                    ? buffer
-                    : buffer.Format->SubType(buffer.Format->Nodes[buffer.Format->Root].Element);
-            use.Arguments.Add(argument);
-            Text name;
-            if (!Instantiate(use, &owner, name))
-                return false;
-            field.DeclaredType = TypeInfo::FromName(name.CStr());
-            hasBuffer = true;
-        }
-        else if (!Concrete(field.DeclaredType, &owner))
+        if (!_error.IsEmpty() || !Concrete(field.DeclaredType, &owner))
             return false;
         if (!hasBuffer && field.Default && (field.Default->IsArray || field.Default->IsGroup))
         {
@@ -1047,7 +949,6 @@ private:
                 VEUtils::SharedObject<VariableDeclaration::Construction>(new VariableDeclaration::Construction());
             construction->BufferType = buffer;
             construction->ConstructorName = name;
-            construction->StorageField = implementation->LiteralArrayField;
             if (field.Default && (field.Default->IsArray || field.Default->IsGroup))
                 construction->Initializer = field.Default;
             field.Construct = construction;
@@ -1159,11 +1060,14 @@ private:
         if ((owner.GetKind() == IContainer::ContainerKind::Struct ||
              owner.GetKind() == IContainer::ContainerKind::Enum ||
              owner.GetKind() == IContainer::ContainerKind::Graph) &&
-            !owner.IsCompilerDefault && !nativeType && !owner.IsSyntheticFormat)
+            !owner.IsCompilerDefault && (!nativeType || owner.GetKind() != IContainer::ContainerKind::Graph) && !owner.IsSyntheticFormat)
         {
             auto type = FunctionLookup(_source, &owner)
                             .ResolveType(TypeInfo::FromName(DeclarationNames::Qualified(&_source, owner).CStr()));
-            if (!ValueOperations(type, &owner))
+            const auto* descriptor = static_cast<const VE_Reflect::Type*>(owner.NativeDescriptor);
+            const bool canCopy = !nativeType || (descriptor && (descriptor->Category == VE_Reflect::Kind::Enum ||
+                (descriptor->Flags & (VE_Reflect::CopyConstructible | VE_Reflect::TrivialStorage))));
+            if (canCopy && !ValueOperations(type, &owner, nativeType))
                 return false;
         }
         if (_blueprintIndex.Count() &&
@@ -1234,20 +1138,14 @@ public:
             if (!container)
                 return false;
             if (container->GetKind() == IContainer::ContainerKind::Blueprint)
-                return true;
+                return container->TypeAliasTarget.Name.IsEmpty();
             if ((container->GetKind() == IContainer::ContainerKind::Struct ||
                  container->GetKind() == IContainer::ContainerKind::Enum ||
                  container->GetKind() == IContainer::ContainerKind::Graph) &&
-                !container->IsCompilerDefault && !container->NativeLayout.NativeSymbol && !source.TemplatesExpanded)
+                !container->IsCompilerDefault && !source.TemplatesExpanded)
                 return true;
             if (container->TemplateParameters.Count())
-            {
-                for (const auto& section : container->Attributes)
-                    for (const auto& attribute : section.Attributes)
-                        if (attribute.Name.Equals(Text("ArrayStorage")))
-                            return true;
                 return false;
-            }
             for (const auto& field : container->Fields)
             {
                 const auto* value = static_cast<const VariableDeclaration*>(field.Get());
@@ -1256,10 +1154,6 @@ public:
                 if (value->DeclaredType.Format)
                     for (const auto& node : value->DeclaredType.Format->Nodes)
                         if (node.Type.Template)
-                            return true;
-                for (const auto& section : value->Attributes)
-                    for (const auto& attribute : section.Attributes)
-                        if (attribute.Name.Equals(Text("UseTemplate")))
                             return true;
             }
             for (const auto& child : container->Declarations)
@@ -1311,6 +1205,8 @@ public:
         }
         result.SourceFile->GlobalAttributes = original.GlobalAttributes;
         result.SourceFile->Imports = original.Imports;
+        result.SourceFile->NativeResources = original.NativeResources;
+        result.SourceFile->CppIncludes = original.CppIncludes;
         result.SourceFile->FileNamespace = original.FileNamespace;
         result.SourceFile->FileUsings = original.FileUsings;
         result.SourceFile->BindGenerated = original.BindGenerated;
@@ -1331,28 +1227,6 @@ public:
                     return result;
             }
 
-        const size_t count = result.SourceFile->Anchors.Count();
-        for (size_t n = 0; n < count; ++n)
-            if (auto* definition = dynamic_cast<IContainer*>(result.SourceFile->Anchors[n].Get()))
-                if (definition->GetKind() != IContainer::ContainerKind::Blueprint &&
-                    definition->TemplateParameters.Count() == 1 && definition->TemplateParameters[0].IsType &&
-                    (definition->TemplateParameters[0].Type.IsWildcard() ||
-                     definition->TemplateParameters[0].Type.IsArray()))
-                {
-                    bool array = false;
-                    for (const auto& section : definition->Attributes)
-                        for (const auto& attribute : section.Attributes)
-                            if (attribute.Name.Equals(Text("ArrayStorage")))
-                                array = true;
-                    if (array)
-                    {
-                        TemplateUse use;
-                        use.Name = DeclarationNames::Qualified(result.SourceFile.Get(), *definition);
-                        Text name;
-                        if (!expander.Instantiate(use, definition, name))
-                            return result;
-                    }
-                }
         result.SourceFile->TemplatesExpanded = true;
         if (result.SourceFile->BindGenerated &&
             !result.SourceFile->BindGenerated(result.SourceFile->GeneratedContext, *result.SourceFile, result.Error))

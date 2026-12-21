@@ -85,6 +85,8 @@ NodeLowerer::Result NodeLowerer::LowerInstance(const NodeInstance& instance, boo
             return result;
         }
         auto result = Lower(*static_cast<NodeDeclaration*>(specialized.Declaration.Get()), specialization, optimize);
+        if (!result.Success)
+            result.Position.GeneratedOwners.Add(specialized.Declaration);
         if (result.Success)
         {
             result.Raw.DeclarationOwners.Add(specialized.Declaration);

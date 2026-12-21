@@ -55,7 +55,7 @@ namespace VoidScript.Editor
                 ErrorColumns(range, row, out var a, out var b);
                 float left = Math.Max(Gutter, Gutter + a * _cell - _viewOffset.X), right = Math.Min(Width - Bar, Gutter + Math.Max(a * _cell + _cell * 0.6f, b * _cell) - _viewOffset.X);
                 if (right <= left) continue;
-                LastUnderlinedRanges++; var color = Color.FromRGB(range.Diagnostic.Severity == "warning" ? 0xd7ba7du : 0xf44747u);
+                LastUnderlinedRanges++; var color = Color.FromRGB(range.Diagnostic.Severity == "warning" ? 0xd7ba7du : range.Diagnostic.Severity == "note" || range.Diagnostic.Severity == "info" ? 0x9cdcfeu : 0xf44747u);
                 float baseline = y + _lineHeight - 2;
                 for (float x = left; x < right; x += 4)
                 { float middle = Math.Min(right, x + 2), end = Math.Min(right, x + 4); Render2D.DrawLine(new Float2(x, baseline), new Float2(middle, baseline - 2), color); Render2D.DrawLine(new Float2(middle, baseline - 2), new Float2(end, baseline), color); }

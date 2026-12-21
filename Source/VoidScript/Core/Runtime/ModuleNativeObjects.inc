@@ -225,8 +225,13 @@ bool BindNativeGraphCall(Method& method,
         value.Discardable = value.Pass == Passing::Result && value.Writable;
         parameters.Add(value);
     }
-    if (method.Calls.AddAssembly(callee.Symbol.CStr(), call->Program, nullptr, parameters.Data(), parameters.Count()) !=
-        CallError::None)
+    if (method.Calls.AddAssembly(callee.Symbol.CStr(),
+                                 call->Program,
+                                 nullptr,
+                                 parameters.Data(),
+                                 parameters.Count(),
+                                 nullptr,
+                                 callee.Declaration) != CallError::None)
         return Fail("Cannot link graph native receiver signature.");
     return true;
 }

@@ -16,6 +16,10 @@ public class VoidScriptEditor : GameEditorModule
     {
         base.Setup(options);
         options.PrivateDependencies.Add("VoidScript");
+        options.ScriptingAPI.SystemReferences.Add("System.Text.Json");
+        options.ScriptingAPI.SystemReferences.Add("System.IO.Pipes");
+        options.ScriptingAPI.SystemReferences.Add("System.Text.Encoding.Extensions");
+        options.ScriptingAPI.SystemReferences.Add("System.Security.Cryptography");
         options.PrivateIncludePaths.Add(Path.GetFullPath(Path.Combine(FolderPath, "..", "VoidScript")));
     }
 }

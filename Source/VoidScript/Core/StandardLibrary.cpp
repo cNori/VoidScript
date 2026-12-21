@@ -60,13 +60,39 @@ Source StandardLibrary::Compose(const Source& source, const Source& defaults, bo
         return combined;
     if (defaults.HasErrors())
         return defaults;
+    for (const auto& resource : defaults.NativeResources)
+        combined.NativeResources.Add(resource);
+    for (const auto& header : defaults.CppIncludes)
+        DeclarationNames::Add(combined.CppIncludes, header);
     for (const auto& anchor : defaults.Anchors)
     {
         auto* container = dynamic_cast<IContainer*>(anchor.Get());
         if (!container)
             continue;
         if (SameTopName(source, DeclarationNames::Qualify(*container, Text())))
+        {
+            // Separate native headers can extend the same API library. Preserve
+            // overloads while importing repeated declarations only once.
+            if (container->NativeCatalogue && container->GetKind() == IContainer::ContainerKind::Library)
+                for (const auto& existing : combined.Anchors)
+                    if (auto* library = dynamic_cast<LibraryDeclaration*>(existing.Get()))
+                        if (library->NativeCatalogue && DeclarationNames::Qualify(*library, Text())
+                                                            .Equals(DeclarationNames::Qualify(*container, Text())))
+                            for (const auto& child : container->Declarations)
+                            {
+                                bool known = false;
+                                const auto text = child->Generate();
+                                for (const auto& old : library->Declarations)
+                                    if (old->Generate().Equals(text))
+                                        known = true;
+                                if (!known)
+                                {
+                                    library->Declarations.Add(child);
+                                    library->Members.Add(child);
+                                }
+                            }
             continue;
+        }
         container->IsCompilerDefault = compilerDefaults;
         LockCore(anchor);
         if (container->Name.Equals(Text("FlowControl")))

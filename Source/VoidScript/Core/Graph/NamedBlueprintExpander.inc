@@ -49,6 +49,7 @@ void ReindexBlueprints()
         const Text path = DeclarationNames::Qualify(*c, parent);
         if (c->GetKind() == IContainer::ContainerKind::Blueprint)
         {
+            if (!c->TypeAliasTarget.Name.IsEmpty()) return;
             _blueprintIndex.Add(BlueprintEntry{path, c});
             return;
         }

@@ -84,6 +84,7 @@ namespace VoidScript.Editor
         { _before = Snapshot(); ClearMultiple(); SetSelection(start, end, false); Insert(text); }
         public override void Insert(string str)
         {
+            if (IsReadOnly) return;
             if (_multiple != null) { InsertMany(str); return; }
             if (_before == null) _before = Snapshot();
             base.Insert(str);
@@ -161,12 +162,21 @@ namespace VoidScript.Editor
         }
         public override bool OnCharInput(char c)
         {
+            if (IsReadOnly) return true;
             if (c == '\t' || c == '\r' || c == '\n') return true;
             _before = Snapshot(); bool handled = base.OnCharInput(c); CharacterTyped?.Invoke(c); Typed?.Invoke(); return handled;
         }
         public override bool OnKeyDown(KeyboardKeys key)
         {
             bool control = Root.GetKey(KeyboardKeys.Control), shift = Root.GetKey(KeyboardKeys.Shift), alt = Root.GetKey(KeyboardKeys.Alt);
+            if (IsReadOnly)
+            {
+                if (key == KeyboardKeys.F12) { DefinitionRequested?.Invoke(); return true; }
+                if (key == KeyboardKeys.Tab || key == KeyboardKeys.Return || key == KeyboardKeys.F5 ||
+                    control && (key == KeyboardKeys.S || key == KeyboardKeys.Spacebar || key == KeyboardKeys.Z || key == KeyboardKeys.Y) ||
+                    alt && (key == KeyboardKeys.ArrowUp || key == KeyboardKeys.ArrowDown)) return true;
+                return base.OnKeyDown(key);
+            }
             if (alt && shift && (key == KeyboardKeys.ArrowUp || key == KeyboardKeys.ArrowDown || key == KeyboardKeys.ArrowLeft || key == KeyboardKeys.ArrowRight))
             { ExtendBox(key == KeyboardKeys.ArrowUp ? -1 : key == KeyboardKeys.ArrowDown ? 1 : 0, key == KeyboardKeys.ArrowLeft ? -1 : key == KeyboardKeys.ArrowRight ? 1 : 0); return true; }
             if (alt && control && (key == KeyboardKeys.ArrowUp || key == KeyboardKeys.ArrowDown)) { AddAdjacentCaret(key == KeyboardKeys.ArrowUp ? -1 : 1); return true; }

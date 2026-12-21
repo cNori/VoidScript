@@ -92,7 +92,13 @@ namespace ReflectTool
                 Text args = Join(arguments, ","), owner = f.S("owner").IsEmpty() ? Text() : "::" + f.S("owner"),
                      receiver = Text(flags & V::ConstMethod ? "const " : "") +
                                 Text(flags & V::VolatileMethod ? "volatile " : "") + owner;
-                if (Eq(kind, "Constructor"))
+                if (f.B("static_value"))
+                {
+                    declarations.Append("using R=" + resultType + ";");
+                    body = "::new(result) R(::" + f.S("qualified") + ");";
+                    resultSize = "sizeof(" + resultType + ")"; resultAlign = "alignof(" + resultType + ")";
+                }
+                else if (Eq(kind, "Constructor"))
                 {
                     body = "::new(result) " + owner + "(" + args + ");";
                     construct = "construct" + Num(index);
@@ -110,20 +116,19 @@ namespace ReflectTool
                     resultSize = "sizeof(" + owner + ")";
                     resultAlign = "alignof(" + owner + ")";
                 }
+                else if (f.B("delegate_event"))
+                    body = "static_cast<" + owner + "*>(object)->" + f.S("delegate_field") + "(" + args + ");";
                 else if (f.Has("delegate_field"))
                 {
                     Array<Text> pins, values;
                     for (size_t n = 0; n < f["callback_types"].Items.Count(); ++n)
                     {
                         pins.Add(f["callback_types"].Items[n].Value + " p" + Num(n));
-                        values.Add("&p" + Num(n));
+                        values.Add("p" + Num(n));
                     }
                     body = "V::Callback callback(*static_cast<void**>(arguments[0]));static_cast<" + owner +
                            "*>(object)->" + f.S("delegate_field") + ".Bind([callback](" + Join(pins, ",") +
-                           "){void* args[]={nullptr";
-                    for (const auto& value : values)
-                        body.Append("," + value);
-                    body.Append("};callback.Invoke(args+1," + Num(values.Count()) + ");});");
+                           "){callback.InvokeValues(" + Join(values,",") + ");});";
                 }
                 else if (Eq(kind, "Destructor"))
                     body = "static_cast<" + owner + "*>(object)->~" + f.S("name").Substring(1) + "();";
@@ -131,7 +136,14 @@ namespace ReflectTool
                 {
                     Text alias = "Result" + Num(index), pointer, call;
                     Add("using " + alias + "=" + resultType + ";");
-                    if (!owner.IsEmpty() && !(flags & V::Static))
+                    if (f.B("function_pointer"))
+                    {
+                        call = owner.IsEmpty() || (flags & V::Static) ? "::" + f.S("qualified")
+                            : "static_cast<" + receiver + "*>(object)->" + f.S("name");
+                        body = "if(!(" + call + ")) throw \"Null native function pointer\";";
+                        call.Append("(" + args + ")");
+                    }
+                    else if (!owner.IsEmpty() && !(flags & V::Static))
                     {
                         Text suffix(flags & V::ConstMethod ? " const" : "");
                         if (flags & V::VolatileMethod)
@@ -151,6 +163,8 @@ namespace ReflectTool
                         pointer = alias + " (*)(" + Join(paramTypes, ",") + ")";
                         call = native + "(" + args + ")";
                     }
+                    if (!f.B("function_pointer"))
+                    {
                     Text pointerAlias = "N" + Num(index);
                     if (flags & V::Noexcept)
                         Add("#if defined(__cpp_noexcept_function_type) && __cpp_noexcept_function_type>=201510L\nusing " +
@@ -162,20 +176,21 @@ namespace ReflectTool
                         ">(&::" + f.S("qualified") + ");");
                     handle = "&" + native;
                     handleSize = "sizeof(" + native + ")";
+                    }
                     Text category = result["layers"].Items[0].S("kind");
                     if (Eq(category, "Void"))
-                        body = call + ";";
+                        body.Append(call + ";");
                     else if (One(category, "LValueReference|RValueReference"))
                     {
                         declarations.Append("using Referent=typename V::RemoveReference<" + alias + ">::Type;");
-                        body = "auto&& value=" + call + ";*static_cast<Referent**>(result)=V::AddressOf(value);";
+                        body.Append("auto&& value=" + call + ";*static_cast<Referent**>(result)=V::AddressOf(value);");
                         resultSize = Text("sizeof(void*)");
                         resultAlign = Text("alignof(void*)");
                     }
                     else
                     {
                         declarations.Append("using R=" + resultType + ";");
-                        body = "::new(result) R(" + call + ");";
+                        body.Append("::new(result) R(" + call + ");");
                         resultSize = "sizeof(" + resultType + ")";
                         resultAlign = "alignof(" + resultType + ")";
                     }

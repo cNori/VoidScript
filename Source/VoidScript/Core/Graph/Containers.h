@@ -27,6 +27,7 @@ public:
     };
     ~IContainer() override = default;
     VEUtils::String Name;
+    TypeInfo TypeAliasTarget; // Empty, single-base blueprints are transparent type aliases.
     struct TemplateParameter
     {
         VEUtils::String Name;
@@ -44,10 +45,9 @@ public:
     {
         VEUtils::String Name, Prefix, Suffix;
     };
-    VEUtils::Array<BlueprintMember> BlueprintMembers;   // Source names mapped to explicit generated members.
-    VEUtils::String LiteralBaseField;                   // Make seeds this inlined blueprint base field.
-    TypeInfo CompilerLiteralExtension;                  // Preserve the compile-time extension during specialization.
-    VEUtils::String LiteralArrayField, ArrayCountField; // Explicit ArrayStorage fields; never injected.
+    VEUtils::Array<BlueprintMember> BlueprintMembers; // Source names mapped to explicit generated members.
+    VEUtils::String LiteralBaseField;                 // Make seeds this inlined blueprint base field.
+    TypeInfo CompilerLiteralExtension;                // Preserve the compile-time extension during specialization.
     enum class ValueOperation
     {
         None,
@@ -61,6 +61,7 @@ public:
     ValueOperation CompilerValueOperation = ValueOperation::None;
     TypeInfo CompilerValueType;
     VEUtils::Array<VEUtils::String> NativeBases; // Accessible C++ ancestors from compiler reflection.
+    const void* NativeCatalogue = nullptr;       // Borrowed native registry; owned by Source::NativeResources.
     const void* NativeDescriptor = nullptr;      // Borrowed compiler-reflected VE_Reflect::Type.
     TypeInfo NativeLayout;                       // Populated only by native projection validation.
     // Lexical source scope. Kept separately from host-defined attributes.
@@ -93,6 +94,11 @@ public:
     virtual ContainerKind GetKind() const noexcept = 0;
     bool TryGetTypeInfo(TypeInfo& output, size_t symbolId = 0) const
     {
+        if (!TypeAliasTarget.Name.IsEmpty())
+        {
+            output = TypeInfo::FromName(Name.CStr());
+            return true; // Lookup follows the alias in its lexical scope.
+        }
         if (IsSyntheticFormat)
         {
             output = CompilerValueType;
@@ -442,7 +448,7 @@ public:
 };
 
 /// <summary>
-/// fields only
+/// Value storage with ordinary functions and properties; no virtual dispatch.
 /// </summary>
 /// <seealso cref="Source::IAnchor" />
 

@@ -20,6 +20,8 @@ namespace VoidScriptHost
                    String& diagnostic,
                    bool cachedOnly = false);
         bool Load(void* heap, String& diagnostic);
+        bool OpenLibrary(String& diagnostic);
+        void* Symbol(const char* name) const;
         void TakeBuild(NativeCompilation& built)
         {
             Close();

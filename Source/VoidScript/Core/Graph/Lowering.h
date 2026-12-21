@@ -17,10 +17,21 @@ public:
         VEUtils::Array<ArrayCount> ArrayCounts;
     };
     // Compiler provenance only; frontends render this as a conventional file(line,column) diagnostic.
+    struct RelatedPosition
+    {
+        const IContainer* Declaration = nullptr;
+        size_t Line = 0, Column = 0;
+        AssemblyProgram::Text Message;
+        const IContainer* SourceDeclaration = nullptr;
+    };
     struct ErrorPosition
     {
         const IContainer* Declaration = nullptr;
         size_t Line = 0, Column = 0; // One-based positions in Declaration.Generate().
+        // Expanded macro/array declarations must outlive the builder on failure.
+        VEUtils::Array<Source::Anchor> GeneratedOwners;
+        const IContainer* SourceDeclaration = nullptr;
+        VEUtils::Array<RelatedPosition> Related;
     };
     struct Result
     {
@@ -49,7 +60,6 @@ public:
         AssemblyProgram::Text Name, Header;
         IContainer::ContainerKind Kind = IContainer::ContainerKind::Struct;
         bool IsExported = false;
-        AssemblyProgram::Text LiteralArrayField;
         VEUtils::Array<AssemblyProgram::Field> Fields;
         VEUtils::Array<TypeInfo> Bases; // Retained type references; no guessed byte offsets.
     };

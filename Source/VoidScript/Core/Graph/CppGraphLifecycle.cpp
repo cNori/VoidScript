@@ -4,7 +4,6 @@ auto CppGenerator::Backend::GraphCppLifecycle(const NodeLowerer::Data& d) -> Tex
 {
     const Text name = TemplateBase(d);
     Text code;
-    bool genericBuffer = false;
     size_t copy = None;
     bool defaultMake = false;
     for (size_t n = 0; n < Programs.Count(); ++n)
@@ -25,14 +24,6 @@ auto CppGenerator::Backend::GraphCppLifecycle(const NodeLowerer::Data& d) -> Tex
                     callable = false;
             if (!callable)
                 continue;
-            const bool buffer = PrimaryRecord && f.Parameters.Count() && f.Parameters[0].Type.IsArray();
-            if (buffer)
-            {
-                if (genericBuffer)
-                    continue;
-                genericBuffer = true;
-                code.Append("    template<size_t Count>\n");
-            }
             if (!f.Parameters.Count())
                 defaultMake = true;
             code.Append("    ");
@@ -45,14 +36,7 @@ auto CppGenerator::Backend::GraphCppLifecycle(const NodeLowerer::Data& d) -> Tex
                 if (p)
                     code.Append(", ");
                 const auto& pin = f.Parameters[p];
-                if (buffer)
-                {
-                    if (pin.IsReadOnly)
-                        code.Append("const ");
-                    code.Append(GenericBuffer(d));
-                }
-                else
-                    code.Append(QualifiedType(pin.Type, pin.IsReadOnly));
+                code.Append(QualifiedType(pin.Type, pin.IsReadOnly));
                 if (pin.IsReference)
                     code.Append("&");
                 code.Append(" ");

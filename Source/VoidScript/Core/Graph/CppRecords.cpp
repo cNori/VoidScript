@@ -193,7 +193,6 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
         if (record.Equals(d.Name))
             return Fail("Recursive by-value native record layout.");
     ActiveRecords.Add(d.Name);
-    const bool primary = GenericArray(d);
     const auto baseName = TemplateBase(d);
 
     if (Closed(d))
@@ -209,27 +208,6 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
                         if (!RecordDefinition(*dependency))
                             return false;
             }
-    if (primary)
-    {
-        for (const auto& existing : DefinedPrimaryTemplates)
-            if (existing.Equals(baseName))
-            {
-                DefinedRecords.Add(d.Name);
-                ActiveRecords.RemoveAt(ActiveRecords.Count() - 1);
-                return true;
-            }
-        if (!d.Declaration->RuntimeTemplateFallback)
-            for (const auto& candidate : Module.Containers)
-                if (candidate.Declaration && candidate.Declaration->RuntimeTemplateFallback &&
-                    TemplateBase(candidate).Equals(baseName))
-                {
-                    if (!RecordDefinition(candidate))
-                        return false;
-                    DefinedRecords.Add(d.Name);
-                    ActiveRecords.RemoveAt(ActiveRecords.Count() - 1);
-                    return true;
-                }
-    }
     // Inline member bodies require complete types for their local storage,
     // even when those types are not persistent fields of the graph.
     for (size_t n = 0; n < Programs.Count(); ++n)
@@ -246,9 +224,9 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
             }
     Text definition;
     if (Closed(d))
-        definition.Append(primary ? TemplateHeader(d) : Text("template<>\n"));
+        definition.Append(Text("template<>\n"));
     definition.Append(d.IsExported ? "struct VS_EXPORT " : "struct ");
-    definition.Append(primary ? baseName : RecordName(d.Name));
+    definition.Append(RecordName(d.Name));
     if (d.Kind == IContainer::ContainerKind::Graph)
     {
         definition.Append("\n{\n    struct ");
@@ -386,7 +364,7 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
     {
         definition.Append("        ~");
         definition.Append(PayloadName(d));
-        definition.Append(primary ? "()=default;\n" : "();\n");
+        definition.Append("();\n");
     }
     size_t activeUnion = 0;
     for (const auto& field : d.Fields)
@@ -422,13 +400,7 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
         definition.Append("    };\n");
         if (!PayloadName(d).Equals(Text("Data")))
             definition.Append("    using Data=__Payload;\n");
-        definition.Append(primary ? "\n    static const VE_TypeInfo& GetTypeInfo(){return vs_graph_type<"
-                                  : "\n    static const VE_TypeInfo& GetTypeInfo();\n");
-        if (primary)
-        {
-            definition.Append(GenericSelf(d));
-            definition.Append(">();}\n");
-        }
+        definition.Append("\n    static const VE_TypeInfo& GetTypeInfo();\n");
         definition.Append(
             "    static const VE_VTable& GetVTable(){return *GetTypeInfo().VTable;}\n    VE_EventTable& GetEvents(){return VoidScriptRuntime::GraphObjectStorage::Events(__Object);}\n    VE_RuntimeObject<VE_Graph<Data>> __Object{vs_graph_type<");
         definition.Append(RecordName(d.Name));
@@ -448,7 +420,7 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
     if (UnionRecord(d))
     {
         definition.Append("    ");
-        definition.Append(primary ? baseName : RecordName(d.Name));
+        definition.Append(RecordName(d.Name));
         definition.Append("()");
         size_t previousGroup = 0;
         bool first = true;
@@ -463,32 +435,17 @@ auto CppGenerator::Backend::RecordDefinition(const NodeLowerer::Data& d) -> bool
             }
         definition.Append(" {}\n");
     }
-    const auto* previous = PrimaryRecord;
-    PrimaryRecord = primary ? &d : nullptr;
     if (d.Kind == IContainer::ContainerKind::Graph)
         definition.Append(GraphCppLifecycle(d));
     else
         definition.Append("    static const VE_TypeInfo& GetTypeInfo();\n");
-    bool buffer = false;
     if (d.Kind == IContainer::ContainerKind::Graph)
         for (size_t n = 0; n < Programs.Count(); ++n)
             if (Keep[n] && Programs[n].ReceiverType.Length() && Programs[n].Owner.Equals(d.Name))
             {
-                if (primary && GraphConstructor(Programs[n]) && Programs[n].Parameters.Count())
-                {
-                    if (buffer)
-                        continue;
-                    buffer = true;
-                }
-                definition.Append(primary ? LiftArrayMember(d, n) : GraphMemberBodies[n]);
+                definition.Append(GraphMemberBodies[n]);
             }
-    PrimaryRecord = previous;
     definition.Append("};\n\n");
-    if (primary)
-    {
-        definition = LiftArrayText(d, definition);
-        DefinedPrimaryTemplates.Add(baseName);
-    }
     FormatDefinitions.Append(definition);
     DefinedRecords.Add(d.Name);
     ActiveRecords.RemoveAt(ActiveRecords.Count() - 1);

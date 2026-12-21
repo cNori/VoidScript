@@ -3,6 +3,8 @@
 
 void Source::Parshe(VEUtils::String source)
 {
+    NativeResources.Clear();
+    CppIncludes.Clear();
     TemplatesExpanded = false;
     BindGenerated = nullptr;
     GeneratedContext = nullptr;
@@ -24,16 +26,6 @@ void Source::Parshe(VEUtils::String source)
     Imports = static_cast<VEUtils::Array<Import>&&>(imports);
     Anchors = static_cast<VEUtils::Array<Anchor>&&>(anchors);
     GlobalAttributes = static_cast<VEUtils::Array<AttributeSection>&&>(globals);
-    for (const auto& anchor : Anchors)
-        if (const auto* c = dynamic_cast<const IContainer*>(anchor.Get()))
-        {
-            VEUtils::String error;
-            if (!DeclarationNames::Validate(*c, error))
-            {
-                _hasErrors = true;
-                Diagnostic::Write(error);
-            }
-        }
 }
 
 bool Source::ParsheAttributeSection(const VEUtils::String& text, AttributeSection& result, VEUtils::String& error)
@@ -69,10 +61,4 @@ bool Source::ParsheContainer(IContainer& container)
 void IContainer::Parshe()
 {
     _hasErrors = !Source::ParsheContainer(*this);
-    VEUtils::String error;
-    if (!DeclarationNames::Validate(*this, error))
-    {
-        _hasErrors = true;
-        Diagnostic::Write(error);
-    }
 }

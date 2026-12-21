@@ -23,8 +23,9 @@ namespace VoidScript.Editor
     }
     internal sealed class CodeSuggestion
     {
-        internal string Text, Detail, Path, Origin;
+        internal string Text, Detail, Path, Origin, Source;
         internal int Line;
+        internal bool IsCallable;
     }
     internal sealed class DeclarationEdit
     {
@@ -42,6 +43,12 @@ namespace VoidScript.Editor
             var header = tokens.Where(t => !t.Trivia && t.End <= caret).ToList();
             int declaration = header.FindLastIndex(t => IsContainer(t.Text) || IsFunction(t.Text));
             if (declaration < 0 || declaration + 1 >= header.Count) return false;
+            // `node name = Call(...)` is an instance placement inside executable
+            // code, not a declaration needing a signature and body.
+            var context = new CodeAnalysis { Source = source, Tokens = tokens, Symbols = Array.Empty<VECodeSymbol>() };
+            int declarationStart = header[declaration].Start;
+            if (!CodeLanguage.IsFileDeclarationPosition(context, declarationStart) &&
+                CodeLanguage.MemberDeclarationContainer(context, declarationStart) == null) return false;
             var kind = header[declaration].Text;
             var name = header[declaration + 1];
             if (name.Text.Length == 0 || !(char.IsLetter(name.Text[0]) || name.Text[0] == '_') || !name.Text.All(CodeLanguage.IsIdentifier)) return false;
@@ -62,7 +69,7 @@ namespace VoidScript.Editor
             bool function = IsFunction(kind), missingSignature = function && !signature;
             if (missingSignature && header.Count != declaration + 2) return false;
             var next = tokens.FirstOrDefault(t => !t.Trivia && t.Start >= caret);
-            if (next != null && (next.Text == "{" || next.Text == ";" || missingSignature && next.Text == "(")) return false;
+            if (next != null && (next.Text == "{" || next.Text == ";" || next.Text == "=" || missingSignature && next.Text == "(")) return false;
             int start = header[header.Count - 1].End;
             // Do not move comments or consume line breaks belonging to another declaration.
             if (source.Substring(start, caret - start).Any(c => c != ' ' && c != '\t')) return false;
@@ -87,7 +94,7 @@ namespace VoidScript.Editor
         internal sealed class Entry
         {
             internal VECodeSymbol Symbol;
-            internal string Path;
+            internal string Path, Source;
         }
         private static Task<Entry[]> _libraries;
         private sealed class CachedFile { internal long Stamp, Length; internal Entry[] Entries; }
@@ -107,7 +114,7 @@ namespace VoidScript.Editor
             if (_instructions.Count != 0 || _syntaxTask != null) return;
             _syntaxTask = EditorBackgroundWork.Run(() =>
             {
-                _instructions = new HashSet<string>(VECodeTools.GetInstructionSymbols().Select(s => s.Name), StringComparer.Ordinal);
+                _instructions = new HashSet<string>(CodeSymbolTransport.Instructions().Select(s => s.Name), StringComparer.Ordinal);
                 Interlocked.Increment(ref _syntaxRevision);
                 return true;
             });
@@ -134,7 +141,11 @@ namespace VoidScript.Editor
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (_nativeEntries == null)
-                        _nativeEntries = VECodeTools.GetNativeSymbols().Concat(VECodeTools.GetInstructionSymbols()).Select(symbol => new Entry { Symbol = symbol }).ToArray();
+                    {
+                        string source = VECodeTools.GetNativeSource();
+                        _nativeEntries = CodeSymbolTransport.Native().Select(symbol => new Entry { Symbol = symbol, Source = source })
+                            .Concat(CodeSymbolTransport.Instructions().Select(symbol => new Entry { Symbol = symbol })).ToArray();
+                    }
                     cancellation.ThrowIfCancellationRequested();
                     if (_instructions.Count == 0)
                     {
@@ -152,7 +163,7 @@ namespace VoidScript.Editor
                             var info = new FileInfo(path);
                             if (!Files.TryGetValue(path, out var cached) || cached.Stamp != info.LastWriteTimeUtc.Ticks || cached.Length != info.Length)
                             {
-                                cached = new CachedFile { Stamp = info.LastWriteTimeUtc.Ticks, Length = info.Length, Entries = VECodeTools.ParseSymbols(File.ReadAllText(path)).Select(symbol => new Entry { Symbol = symbol, Path = path }).ToArray() };
+                                cached = new CachedFile { Stamp = info.LastWriteTimeUtc.Ticks, Length = info.Length, Entries = CodeSymbolTransport.Source(File.ReadAllText(path)).Select(symbol => new Entry { Symbol = symbol, Path = path }).ToArray() };
                                 Files[path] = cached;
                             }
                             result.AddRange(cached.Entries);
@@ -165,12 +176,14 @@ namespace VoidScript.Editor
                     if (!_types.SetEquals(types)) { _types = types; Interlocked.Increment(ref _syntaxRevision); }
                     return result.ToArray();
                 }
-            }, cancellation);
+            }, cancellation, "project symbol index");
         }
-        internal static void Shutdown()
+        internal static void BeginShutdown()
+        { _indexLifetime?.Cancel(); EditorBackgroundWork.BeginShutdown(); }
+        internal static void Shutdown(Action<string> report = null)
         {
             _indexLifetime?.Cancel();
-            EditorBackgroundWork.Shutdown();
+            EditorBackgroundWork.Shutdown(report);
             lock (IndexGate)
             {
                 _indexLifetime?.Dispose(); _indexLifetime = null;
@@ -179,7 +192,7 @@ namespace VoidScript.Editor
         }
         internal static CodeAnalysis Analyze(string source)
         {
-            return new CodeAnalysis { Source = source, Symbols = VECodeTools.ParseSymbols(source), Diagnostics = VECodeTools.ParseDiagnostics(source), Tokens = Tokenize(source) };
+            return new CodeAnalysis { Source = source, Symbols = CodeSymbolTransport.Source(source), Diagnostics = VECodeTools.ParseDiagnostics(source), Tokens = Tokenize(source) };
         }
         internal static List<CodeToken> Tokenize(string source)
         {
@@ -453,7 +466,7 @@ namespace VoidScript.Editor
             words.AddRange(Keywords.Where(word=>word.StartsWith("const_",StringComparison.Ordinal)));
             if (kind == "struct") words.Add("union");
             if (kind == "interface") words.Add("event");
-            else if (kind == "graph" || kind == "library" || kind == "blueprint") words.AddRange(new[] {"node", "asm", "macro", "event"});
+            else if (kind == "graph" || kind == "library" || kind == "blueprint" || kind == "struct") words.AddRange(new[] {"node", "asm", "macro", "event"});
             else if (kind == "literal struct") words.AddRange(new[] {"node", "asm", "event"});
             if (kind == "graph" || kind == "blueprint") words.AddRange(Keywords.Where(Container));
             return words;
@@ -503,7 +516,7 @@ namespace VoidScript.Editor
             Action<string, string, Entry> add = (text, detail, e) =>
             {
                 if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    results.Add(new CodeSuggestion { Text = text, Detail = detail + (string.IsNullOrEmpty(e?.Symbol.NativeInfo) ? "" : "\n" + e.Symbol.NativeInfo), Path = e?.Path, Line = e?.Symbol.StartLine ?? 0, Origin = !string.IsNullOrEmpty(e?.Path) ? System.IO.Path.GetFileName(e.Path) + ":" + (e.Symbol.StartLine + 1) : e != null ? e.Symbol.Kind == "instruction" ? "VASM" : "native" : detail == "keyword" ? "keyword" : detail.StartsWith("compiler", StringComparison.Ordinal) ? "compiler" : "local" });
+                    results.Add(new CodeSuggestion { Text = text, IsCallable = e != null && Callable(e.Symbol.Kind), Detail = detail + (string.IsNullOrEmpty(e?.Symbol.NativeInfo) ? "" : "\n" + e.Symbol.NativeInfo), Path = e?.Path, Source = e?.Source, Line = e?.Symbol.StartLine ?? 0, Origin = !string.IsNullOrEmpty(e?.Path) ? System.IO.Path.GetFileName(e.Path) + ":" + (e.Symbol.StartLine + 1) : e != null ? e.Symbol.Kind == "instruction" ? "VASM" : "native" : detail == "keyword" ? "keyword" : detail.StartsWith("compiler", StringComparison.Ordinal) ? "compiler" : "local" });
             };
             if (member)
             {
@@ -558,6 +571,16 @@ namespace VoidScript.Editor
                 }
             }
             return results.GroupBy(s => s.Text + "\n" + s.Detail).Select(g => g.First()).OrderBy(s => s.Text, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Detail).Take(100).ToList();
+        }
+        internal static CodeSuggestion FindDefinition(CodeAnalysis doc, string path, int position, Entry[] librarySnapshot = null)
+        {
+            int end = Math.Max(0, Math.Min(position, doc.Source.Length));
+            if (end == doc.Source.Length || !IsIdentifier(doc.Source[end]))
+            { if (end == 0 || !IsIdentifier(doc.Source[end - 1])) return null; end--; }
+            while (end < doc.Source.Length && IsIdentifier(doc.Source[end])) end++;
+            var entries = Complete(doc, path, end, out int start, librarySnapshot);
+            string name = doc.Source.Substring(start, end - start);
+            return entries.FirstOrDefault(e => e.Text == name && (!string.IsNullOrEmpty(e.Path) || !string.IsNullOrEmpty(e.Source)));
         }
         internal static string Signature(CodeAnalysis doc, string path, int caret)
         {

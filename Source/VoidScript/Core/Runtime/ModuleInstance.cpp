@@ -406,16 +406,6 @@ namespace VoidScriptRuntime
             }
             if (graph->NativeData && owner.NativeField(*graph, name, out))
                 return true;
-            if (graph->Type->Declaration && (!strcmp(name, "Count") || !strcmp(name, "Data")))
-            {
-                const auto& alias = !strcmp(name, "Count") ? graph->Type->Declaration->ArrayCountField
-                                                           : graph->Type->Declaration->LiteralArrayField;
-                if (auto* field = Find(graph->Fields, alias.CStr()))
-                {
-                    out = View(*field, graph->Initializing);
-                    return true;
-                }
-            }
             return false;
         }
         InterpreterHost Host(Method& method)
@@ -715,9 +705,13 @@ namespace VoidScriptRuntime
                             p.Writable = parameter.IsOutput || (!parameter.IsReadOnly && parameter.IsReference);
                             parameters.Add(p);
                         }
-                    if (method->Calls.AddAssembly(
-                            callee.Symbol.CStr(), *target, nullptr, parameters.Data(), parameters.Count()) !=
-                        CallError::None)
+                    if (method->Calls.AddAssembly(callee.Symbol.CStr(),
+                                                  *target,
+                                                  nullptr,
+                                                  parameters.Data(),
+                                                  parameters.Count(),
+                                                  nullptr,
+                                                  callee.Declaration) != CallError::None)
                     {
                         Fail("Cannot bind graph/module call signature.");
                         return nullptr;
@@ -753,7 +747,8 @@ namespace VoidScriptRuntime
                     const auto& operand = op.Paramiters[0];
                     bool linked = false;
                     for (const auto& callee : program.Callees)
-                        if (callee.Symbol.Equals(operand.ParamiterText))
+                        if (callee.Symbol.Equals(operand.ParamiterText) &&
+                            callee.Declaration == operand.CallableDeclaration)
                         {
                             linked = true;
                             break;
@@ -797,8 +792,13 @@ namespace VoidScriptRuntime
                             p.Writable = parameter.IsOutput || (!parameter.IsReadOnly && parameter.IsReference);
                             parameters.Add(p);
                         }
-                    const auto added = method->Calls.AddAssembly(
-                        operand.ParamiterText.CStr(), *target, nullptr, parameters.Data(), parameters.Count());
+                    const auto added = method->Calls.AddAssembly(operand.ParamiterText.CStr(),
+                                                                 *target,
+                                                                 nullptr,
+                                                                 parameters.Data(),
+                                                                 parameters.Count(),
+                                                                 nullptr,
+                                                                 operand.CallableDeclaration);
                     if (added != CallError::None && added != CallError::DuplicateTarget)
                     {
                         Fail("Cannot bind raw ASM callable.");

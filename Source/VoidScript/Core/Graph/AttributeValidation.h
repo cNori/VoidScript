@@ -941,19 +941,21 @@ private:
         if (!strchr(source.CStr(), '['))
             return true;
         // Child declarations are checked in their own lexical/source context.
-        for (const auto& child : owner.Declarations)
+        const auto mask = [&](const Source::Anchor& child)
         {
             const Text text = child->Generate();
             if (text.IsEmpty())
-                continue;
+                return;
             const char* at = strstr(source.CStr(), text.CStr());
             if (!at)
-                continue;
+                return;
             const size_t first = size_t(at - source.CStr());
             for (size_t n = first; n < first + text.Length(); ++n)
                 if (source[n] != '\n' && source[n] != '\r')
                     source[n] = ' ';
-        }
+        };
+        for (const auto& child : owner.Declarations) mask(child);
+        for (const auto& property : owner.Properties) mask(property);
         const auto tokens = Significant(Tokenizer::Tokenize(source));
         size_t body = SIZE_MAX, round = 0, square = 0;
         for (size_t n = 0; n < tokens.Count(); ++n)

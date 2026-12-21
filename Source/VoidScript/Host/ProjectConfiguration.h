@@ -16,7 +16,7 @@ namespace VoidScriptHost
             bool Executable = false, Loaded = false, Enabled = false, JustInTimeCompile = false,
                  PreferedCppCompile = false;
             uint64 Revision = 0;
-            String CppCompiler, Path, Root, EngineFolder, CppOutputFolder, ReflectOutputFolder, VASMOutputFolder,
+            String CppCompiler, Path, Root, EngineFolder, ReflectNamespace, CppOutputFolder, ReflectOutputFolder, VASMOutputFolder,
                 OutputCasheFolder, Source;
             Array<String> SourceFolders, CompilerArguments, IncludeFolders, CppLibraries, CppLinkArguments;
             Array<Define> Defines;

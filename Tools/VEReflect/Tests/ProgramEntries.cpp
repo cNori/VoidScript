@@ -25,18 +25,22 @@ int main()
     source.Parshe(Text("library Utility { node Nothing() {} }"));assert(ProgramEntry::Collect(source).Count()==0);
     SourceImports::Host host;
     host.Resolve=[](void*,const Text&,const Text& requested,Text& resolved)->bool
-    {if(requested.Equals(Text("a"))||requested.Equals(Text("b"))){resolved=requested;return true;}return false;};
+    {if(requested.Equals(Text("a.VoidScript"))||requested.Equals(Text("b.VoidScript"))){resolved=requested;return true;}return false;};
     host.Read=[](void*,const Text& path,Text& text)->bool
     {
-        if(path.Equals(Text("a"))){text=Text("#include \"b\"\nlibrary A { node Run() {} }");return true;}
-        if(path.Equals(Text("b"))){text=Text("#include \"a\"\nlibrary B { node Run() {} }");return true;}return false;
+        if(path.Equals(Text("a.VoidScript"))){text=Text("#include \"b.VoidScript\"\nlibrary A { node Run() {} }");return true;}
+        if(path.Equals(Text("b.VoidScript"))){text=Text("#include \"a.VoidScript\"\nlibrary B { node Run() {} }");return true;}return false;
     };
     Source imported;SourceImports::Array<Text> files;
-    const Text root("#include \"a\"\n#include \"a\"\nlibrary Root { node Run() {} }");
+    const Text root("#include \"a.VoidScript\"\n#include \"a.VoidScript\"\nlibrary Root { node Run() {} }");
     assert(SourceImports::Load(root,Text("root"),host,imported,files,error)&&files.Count()==3&&!imported.HasErrors());
-    assert(imported.Imports.Count()==2&&strstr(imported.Generate().CStr(),"#include \"a\""));
+    assert(imported.Imports.Count()==2&&strstr(imported.Generate().CStr(),"#include \"a.VoidScript\""));
     assert(!SourceImports::Load(Text("#include \"missing\"\nlibrary Root {}"),Text("root"),host,imported,files,error));
     assert(strstr(error.CStr(),"root(1,1): error VS0302: Cannot import file: missing"));
+    Source nativeIncludes;const Text mixedIncludes("#include <Native/Types.hpp>\n#include \"Shared.VoidScript\"\n#include \"Native.h\"\n");nativeIncludes.Parshe(mixedIncludes);
+    assert(!nativeIncludes.HasErrors()&&nativeIncludes.Generate().Equals(mixedIncludes)&&nativeIncludes.Imports.Count()==3);
+    assert(nativeIncludes.Imports[0].IsCpp&&nativeIncludes.Imports[0].IsSystem&&!nativeIncludes.Imports[1].IsCpp&&nativeIncludes.Imports[2].IsCpp);
+    Source unclosedNative;unclosedNative.Parshe(Text("#include <Native.h\n"));assert(unclosedNative.HasErrors());
     Source malformed;malformed.Parshe(Text("#include missing\nlibrary Root {}"));assert(malformed.HasErrors());
     for (const char* kind : {"graph", "struct", "library", "blueprint"})
         for (const char* member : {"bo", "bo;", "bool value"})
@@ -50,8 +54,8 @@ int main()
     assert(!validFields.HasErrors());
     puts("INCOMPLETE_MEMBER_PASS graph/struct/library/blueprint members rejected with source locations; valid fields/functions retained");
     host.Read=[](void*,const Text&,Text& text)->bool {text=Text("graph UIPanel\n{\n\tbyte\n}\n");return true;};
-    Diagnostic::Clear();assert(!SourceImports::Load(Text("#include \"a\"\nlibrary Root {}"),Text("Standard.VoidScript"),host,imported,files,error));
-    assert(strstr(error.CStr(),"a(3,2): error VS0301: Expected a field declaration ending in ';'."));
+    Diagnostic::Clear();assert(!SourceImports::Load(Text("#include \"a.VoidScript\"\nlibrary Root {}"),Text("Standard.VoidScript"),host,imported,files,error));
+    assert(strstr(error.CStr(),"a.VoidScript(3,2): error VS0301: Expected a field declaration ending in ';'."));
     assert(!strstr(error.CStr(),"Standard.VoidScript(")&&!strstr(error.CStr(),"error VS0301: error"));
     Text formatted=SourceDiagnostics::Format(Text("error VS0301: line 1, column 18: Broken."),Text("Unicode.VoidScript"),Text("graph G { /*🚀*/ bo }"));
     assert(strstr(formatted.CStr(),"Unicode.VoidScript(1,16): error VS0301: Broken."));
@@ -83,7 +87,7 @@ int main()
     assert(!DeclarationValidation::Validate(unknownType,issue)&&strstr(issue.Message.CStr(),"Vector2"));
     Source unknownField;unknownField.Parshe(Text("blueprint Component<T> { node Make(in float x) { float.Assign(m_rect.X,x); } }"));assert(!unknownField.HasErrors());
     assert(!DeclarationValidation::Validate(unknownField,issue)&&strstr(issue.Message.CStr(),"m_rect"));
-    Source knownNames;knownNames.Parshe(Text("[Namespace(\"UI\")] struct Vector2 { float X; } [Using(\"UI\")] blueprint Component<T> { T Slot; Vector2 m_rect; node Make(in float x) { float.Assign(m_rect.X,x); } node Set(in Vector2 size) {} }"));assert(!knownNames.HasErrors());
+    Source knownNames;knownNames.Parshe(Text("using UI; namespace UI { struct Vector2 { float X; } } blueprint Component<T> { T Slot; Vector2 m_rect; node Make(in float x) { float.Assign(m_rect.X,x); } node Set(in Vector2 size) {} }"));assert(!knownNames.HasErrors());
     assert(DeclarationValidation::Validate(knownNames,issue));
     puts("DECLARATION_VALIDATION_PASS unknown Vector2/m_rect rejected in unused blueprints; type parameters, declared fields and Using resolution retained");
     Source restricted;restricted.Parshe(Text("interface ISlot { event SetBounds(in float x,in float y,in float width,in float height); } graph Slot : ISlot { node SetBounds(in float x,in float y,in float width,in float height) {} } graph Other {} graph Component<ISlot T> { T Slot; node Make(in float x) { Slot.SetBounds(x,x,x,x); } } blueprint PanelComponent<ISlot T> { Component<T> Child; } struct Box<ISlot T> { T Value; } interface IBox<ISlot T> { event Read(out T value); }"));
@@ -98,20 +102,20 @@ int main()
     puts("TEMPLATE_RESTRICTION_PASS graph/blueprint/struct/interface restrictions, nominal interface acceptance and unrelated type rejection");
     for(const char* kind:{"blueprint","graph","struct","interface"})
     {
-        Text input("[Namespace(\"UI\")] interface ISlot {} ");input.Append(kind);input.Append(" Component<UI.ISlot T> {}");
+        Text input("namespace UI { interface ISlot {} } ");input.Append(kind);input.Append(" Component<UI.ISlot T> {}");
         Source qualified;qualified.Parshe(input);assert(!qualified.HasErrors());
-        const auto* declaration=dynamic_cast<const IContainer*>(qualified.Anchors[1].Get());assert(declaration&&declaration->TemplateParameters.Count()==1);
+        const IContainer* declaration=nullptr;for(const auto& anchor:qualified.Anchors)if(const auto* item=dynamic_cast<const IContainer*>(anchor.Get()))if(item->Name.Equals(Text("Component")))declaration=item;assert(declaration&&declaration->TemplateParameters.Count()==1);
         const auto& parameter=declaration->TemplateParameters[0];assert(parameter.Type.Name.Equals(Text("UI.ISlot"))&&parameter.Name.Equals(Text("T"))&&!parameter.IsPack);
         assert(DeclarationValidation::Validate(qualified,issue));
     }
     Source packs;packs.Parshe(Text("blueprint Explicit<Wildcard ... Args> {} blueprint Legacy<Args...> {} blueprint Qualified<UI.ISlot ... Args> {}"));assert(!packs.HasErrors());
     for(const auto& anchor:packs.Anchors)assert(dynamic_cast<const IContainer*>(anchor.Get())->TemplateParameters[0].IsPack);
     puts("QUALIFIED_TEMPLATE_RESTRICTION_PASS namespace dots are not ellipses; explicit/legacy/qualified packs retained");
-    Source typoNamespace;typoNamespace.Parshe(Text("[Namespace(\"UI\")] interface ISlot {} [Namesapce(\"UI\")] blueprint Component<UI.ISlot T> { T Slot; } [Namespace(\"UI\")] blueprint PanelComponent<UI.ISlot T> { Array<UI.Component<T>[]> Components; } graph Array<const T[count] Element> {}"));assert(!typoNamespace.HasErrors());
-    assert(!DeclarationValidation::Validate(typoNamespace,issue));assert(issue.Token.Equals(Text("UI.Component"))&&strstr(issue.Message.CStr(),"global namespace")&&strstr(issue.Message.CStr(),"Namesapce")&&strstr(issue.Message.CStr(),"[Namespace(\"UI\")]")&&strstr(issue.Message.CStr(),"UI.PanelComponent.Components"));
-    Source blueprintArray;blueprintArray.Parshe(Text("[Namespace(\"UI\")] interface ISlot {} [Namespace(\"UI\")] blueprint Component<UI.ISlot T> { T Slot; } [Namespace(\"UI\")] blueprint PanelComponent<UI.ISlot T> { Array<UI.Component<T>[]> Components; } graph Array<const T[count] Element> {}"));assert(!blueprintArray.HasErrors());
+    Source typoNamespace;typoNamespace.Parshe(Text("namespace UI { interface ISlot {} } namespace Wrong { blueprint Component<UI.ISlot T> { T Slot; } } namespace UI { blueprint PanelComponent<UI.ISlot T> { Array<UI.Component<T>[]> Components; } } graph Array<const T[count] Element> {}"));assert(!typoNamespace.HasErrors());
+    assert(!DeclarationValidation::Validate(typoNamespace,issue));assert(issue.Token.Equals(Text("UI.Component"))&&strstr(issue.Message.CStr(),"Wrong.Component")&&strstr(issue.Message.CStr(),"UI.PanelComponent.Components"));
+    Source blueprintArray;blueprintArray.Parshe(Text("namespace UI { interface ISlot {} } namespace UI { blueprint Component<UI.ISlot T> { T Slot; } } namespace UI { blueprint PanelComponent<UI.ISlot T> { Array<UI.Component<T>[]> Components; } } graph Array<const T[count] Element> {}"));assert(!blueprintArray.HasErrors());
     assert(!DeclarationValidation::Validate(blueprintArray,issue)&&strstr(issue.Message.CStr(),"cannot be stored as array elements"));
-    puts("TYPE_DIAGNOSTIC_PASS misspelled namespace hint, qualified owner/field and blueprint-array value restriction");
+    puts("TYPE_DIAGNOSTIC_PASS lexical namespace mismatch, qualified owner/field and blueprint-array value restriction");
     Source arrayAlias;arrayAlias.Parshe(Text("graph Buffer<const T[count] Element> { T item; node Make(in Element& buffer) {} }"));assert(!arrayAlias.HasErrors());
     const auto* arrayDefinition=dynamic_cast<const IContainer*>(arrayAlias.Anchors[0].Get());assert(arrayDefinition&&arrayDefinition->TemplateParameters[0].IsType&&arrayDefinition->TemplateParameters[0].IsConst&&arrayDefinition->TemplateParameters[0].Name.Equals(Text("Element")));
     TypeInfo concreteArray;Text patternError;assert(TypeFormatParser::Parse(Tokenizer::Tokenize(Text("float[16]")),concreteArray,patternError,true));

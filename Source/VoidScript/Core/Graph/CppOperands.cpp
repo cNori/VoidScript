@@ -228,10 +228,7 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
     const auto compositeMember =
         [&](const Text& root, const TypeInfo& rootType, const Text& expression, Text& result) -> bool
     {
-        TypeInfo rootBacking;
-        Text rootField;
-        if ((!rootType.Format && rootType.Type != K::Struct && rootType.Type != K::Graph && !rootType.IsArray() &&
-             !MemoryLayout::GraphArray(rootType, &Symbols, Current->Declaration, rootBacking, rootField)) ||
+        if ((!rootType.Format && rootType.Type != K::Struct && rootType.Type != K::Graph && !rootType.IsArray()) ||
             p.ParamiterText.Length() <= root.Length() ||
             (p.ParamiterText[root.Length()] != '.' && p.ParamiterText[root.Length()] != '[') ||
             !p.ParamiterText.Substring(0, root.Length()).Equals(root))
@@ -246,37 +243,6 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
                 size_t end = at + 1;
                 while (end < p.ParamiterText.Length() && p.ParamiterText[end] != ']')
                     ++end;
-                TypeInfo backing;
-                Text field;
-                Text countField;
-                if (MemoryLayout::GraphArray(type, &Symbols, Current->Declaration, backing, field, &countField))
-                {
-                    if (end == p.ParamiterText.Length())
-                        return false;
-                    const auto& tree = *backing.Format;
-                    auto element = tree.SubType(tree.Nodes[tree.Root].Element);
-                    P index;
-                    index.ParamiterText = p.ParamiterText.Substring(at + 1, end - at - 1);
-                    index.DefincionType = TypeInfo::FromName("ulong");
-                    const auto receiver = GraphData(result);
-                    Text access("static_cast<");
-                    access.Append(Type(element));
-                    access.Append("*>(");
-                    access.Append(receiver);
-                    access.Append("->");
-                    access.Append(Name(field));
-                    access.Append(")[vs_checked_index(");
-                    access.Append(Operand(index, state));
-                    access.Append(",");
-                    access.Append(receiver);
-                    access.Append("->");
-                    access.Append(Name(countField));
-                    access.Append(")]");
-                    result = access;
-                    type = element;
-                    at = end + 1;
-                    continue;
-                }
                 if (end == p.ParamiterText.Length() || !type.IsArray())
                     return false;
                 P index;
@@ -319,19 +285,6 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
             const auto member = p.ParamiterText.Substring(at, end - at);
             TypeInfo next;
             size_t offset = 0;
-            TypeInfo backing;
-            Text backingField;
-            if ((member.Equals(Text("Count")) || member.Equals(Text("Data"))) &&
-                MemoryLayout::GraphArray(type, &Symbols, Current->Declaration, backing, backingField))
-            {
-                const auto* record = Container(type.Name);
-                result = GraphData(result);
-                result.Append("->");
-                result.Append(Name(member.Equals(Text("Data")) ? backingField : record->Declaration->ArrayCountField));
-                type = TypeInfo::FromName(member.Equals(Text("Data")) ? "pointer" : "ulong");
-                at = end;
-                continue;
-            }
             if (type.IsWildcard() && member.Equals(Text("IsValid")))
             {
                 result.Append(".IsValid()");

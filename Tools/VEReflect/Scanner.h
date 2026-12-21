@@ -232,6 +232,21 @@ namespace ReflectTool
             out["accessible"] = Json::Bool(Accessible(cursor));
             out["source"] = C.At(cursor);
             out["tokens"] = C.Tokens(TU, cursor);
+            CXType canonical = C.getCanonicalType(C.getCursorType(cursor));
+            Text spelling = CppName(C.Spelling(canonical));
+            const char* angle = strchr(spelling.CStr(), '<');
+            Text primary = angle ? spelling.Substring(0,size_t(angle-spelling.CStr())) : Text();
+            const char* scope = strrchr(primary.CStr(), ':');
+            if (Eq(scope ? Text(scope+1) : primary,"Delegate"))
+            {
+                int count = C.Type_getNumTemplateArguments(canonical);
+                if (count >= 0)
+                {
+                    out["callback_params"] = Json::Arr();
+                    for (int n = 0; n < count; ++n)
+                        out["callback_params"].Add(Ref(C.Type_getTemplateArgumentAsType(canonical,unsigned(n))));
+                }
+            }
             return out;
         }
         void AddFunction(Json item)
@@ -393,6 +408,57 @@ namespace ReflectTool
             item["source"] = C.At(cursor);
             AddFunction(item);
         }
+        void FunctionPointer(CXCursor cursor, bool isStatic = false)
+        {
+            CXType pointer = C.getCanonicalType(C.getCursorType(cursor));
+            if (!Eq(C.TypeKind(pointer), "Pointer")) return;
+            CXType type = C.getPointeeType(pointer);
+            Text category = C.TypeKind(type);
+            if (!One(category, "FunctionProto|FunctionNoProto")) return;
+            CXCursor parent = C.getCursorSemanticParent(cursor);
+            Text owner = RecordKind(C.Kind(parent)) ? Qualified(parent) : Text();
+            Json item = Json::Obj(), params = Json::Arr();
+            Array<Text> types;
+            int count = C.getNumArgTypes(type);
+            for (int n = 0; n < count; ++n)
+            {
+                Json p = Json::Obj();
+                p["name"] = Json::Str("arg" + Num(n));
+                p["type"] = Ref(C.getArgType(type, unsigned(n)));
+                p["default"] = Json::Str(Text());
+                types.Add(p["type"].S("canonical"));
+                params.Add(p);
+            }
+            Json result = Ref(C.getResultType(type));
+            unsigned cc = C.getFunctionTypeCallingConv(type);
+            Text reason;
+            if (!Accessible(cursor)) reason = Text("C++ access is not public; explicit friend/adapter bridge required");
+            else if (count < 0 || C.isFunctionTypeVariadic(type)) reason = Text("Unprototyped/variadic function pointer needs an explicit bridge");
+            else if (cc != 0 && cc != 1 && cc != 4 && cc != 10 && cc != 11) reason = Text("Calling convention requires an explicit bridge");
+            else if (One(C.Kind(parent), "ClassTemplate|ClassTemplatePartialSpecialization")) reason = Text("Dependent template needs a concrete specialization");
+            if (reason.IsEmpty())
+                for (size_t n = 0; n <= params.Items.Count(); ++n)
+                {
+                    const auto& value = n < params.Items.Count() ? params.Items[n]["type"] : result;
+                    if (!value.B("accessible") || (Eq(value["layers"].Items[0].S("kind"), "Record") && !value.B("pod")))
+                    { reason = Text("Function pointer signature needs an explicit bridge"); break; }
+                }
+            item["name"] = Json::Str(C.Name(cursor));
+            item["qualified"] = Json::Str(Qualified(cursor));
+            item["signature"] = Json::Str(Qualified(cursor) + "(" + Join(types, ",") + ") -> " + result.S("canonical") + " [cc=" + Num(cc) + "]");
+            item["native_type"] = Json::Str(C.Spelling(pointer));
+            item["owner"] = Json::Str(owner);
+            item["scope"] = Json::Str(owner.IsEmpty() ? Namespace(cursor) : owner);
+            item["cpp_namespace"] = Json::Str(Namespace(cursor));
+            item["kind"] = Json::Str(Text(owner.IsEmpty() ? "FunctionDecl" : "CXXMethod"));
+            item["flags"] = Json::Int(isStatic ? V::Static : 0);
+            item["access"] = Json::Int(owner.IsEmpty() ? 1 : C.getCXXAccessSpecifier(cursor));
+            item["cc"] = Json::Int(cc); item["ref"] = Json::Int(0);
+            item["result"] = result; item["params"] = params;
+            item["reason"] = Json::Str(reason); item["source"] = C.At(cursor);
+            item["function_pointer"] = Json::Bool(true);
+            AddFunction(item);
+        }
         Json EmptyType(const Text& name, const Text& declaration, const Text& kind, const Json& location)
         {
             Json out = Json::Obj();
@@ -424,7 +490,9 @@ namespace ReflectTool
                 if (!Included(child))
                     continue;
                 Text kind = C.Kind(child), name = Qualified(child);
-                if (Eq(kind, "Namespace"))
+                if (Eq(kind, "LinkageSpec"))
+                    Walk(child);
+                else if (Eq(kind, "Namespace"))
                 {
                     if (Find(Types, "name", name) == SIZE_MAX)
                         PutType(EmptyType(name, kind, Text("Namespace"), C.At(child)));
@@ -468,9 +536,9 @@ namespace ReflectTool
                             item["template_parameters"].Add(p);
                         }
                         else if (Eq(mk, "FieldDecl"))
-                            item["fields"].Add(Variable(member));
+                        { item["fields"].Add(Variable(member)); FunctionPointer(member); }
                         else if (Eq(mk, "VarDecl"))
-                            item["fields"].Add(Variable(member, true));
+                        { item["fields"].Add(Variable(member, true)); FunctionPointer(member, true); }
                         else if (Eq(mk, "CXXBaseSpecifier"))
                         {
                             Json b = Json::Obj();
@@ -521,6 +589,7 @@ namespace ReflectTool
                             at = Find(Types, "name", owner);
                         }
                         Json field = Variable(child, true);
+                        FunctionPointer(child, true);
                         if (Find(Types.Items[at]["fields"], "qualified", field.S("qualified")) == SIZE_MAX)
                             Types.Items[at]["fields"].Add(field);
                     }

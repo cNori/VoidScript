@@ -1,6 +1,7 @@
 #pragma once
 #include "SourceModel.h"
 #include "SourceDiagnostics.h"
+#include "../StandardLibrary.h"
 #include "../../Diagnostic.h"
 #include <stdio.h>
 // File imports add declarations once, preserving each file's own source anchors.
@@ -13,6 +14,8 @@ struct SourceImports
         void* Context = nullptr;
         bool (*Resolve)(void*, const Text&, const Text&, Text&) = nullptr;
         bool (*Read)(void*, const Text&, Text&) = nullptr;
+        bool (*ResolveInclude)(void*, const Text&, const Source::Import&, Text&) = nullptr;
+        bool (*ImportCpp)(void*, const Text&, Source&, Text&) = nullptr;
     };
     static bool Load(const Text& input,
                      const Text& path,
@@ -24,6 +27,7 @@ struct SourceImports
     {
         files.Clear();
         Array<Source::Anchor> dependencies;
+        Array<Source> nativeSources;
         const auto mark = [&](auto&& self, const Source::Anchor& anchor) -> void
         {
             if (!anchor)
@@ -88,7 +92,10 @@ struct SourceImports
             for (const auto& import : parsed.Imports)
             {
                 Text resolved;
-                if (!host.Resolve || !host.Resolve(host.Context, file, import.Path, resolved))
+                const bool found = host.ResolveInclude
+                                       ? host.ResolveInclude(host.Context, file, import, resolved)
+                                       : host.Resolve && host.Resolve(host.Context, file, import.Path, resolved);
+                if (!found)
                 {
                     error = diagnostic(file, import.Line, import.Column, "Cannot import file: ", import.Path);
                     return false;
@@ -109,6 +116,27 @@ struct SourceImports
                         }
                 if (seen)
                     continue;
+                if (import.IsCpp)
+                {
+                    Source native;
+                    Text failure;
+                    if (!host.ImportCpp || !host.ImportCpp(host.Context, resolved, native, failure) ||
+                        native.HasErrors())
+                    {
+                        if (failure.IsEmpty())
+                            failure = Text("A native reflection host is required for ");
+                        error = diagnostic(file, import.Line, import.Column, "Cannot import C/C++ header: ", resolved);
+                        error.Append("\n");
+                        error.Append(failure);
+                        return false;
+                    }
+                    files.Add(resolved);
+                    result.CppIncludes.Add(resolved);
+                    for (const auto& anchor : native.Anchors)
+                        mark(mark, anchor);
+                    nativeSources.Add(native);
+                    continue;
+                }
                 Text imported;
                 if (!host.Read || !host.Read(host.Context, resolved, imported))
                 {
@@ -124,6 +152,8 @@ struct SourceImports
             return false;
         for (const auto& anchor : dependencies)
             result.Anchors.Add(anchor);
-        return true;
+        for (const auto& native : nativeSources)
+            result = StandardLibrary::Compose(result, native, false);
+        return !result.HasErrors();
     }
 };

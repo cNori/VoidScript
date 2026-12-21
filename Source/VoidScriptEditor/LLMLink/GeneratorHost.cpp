@@ -1015,7 +1015,7 @@ namespace LLMLink
                 Result(result, false, Text(), Text("optimize must be boolean."));
                 return true;
             }
-            const auto lowered = NodeLowerer::LowerModule(source, optimize);
+            const auto lowered = NodeLowerer::LowerModule(source, optimize, nullptr, true, false);
             Result(result, lowered.Success, lowered.Generate(), lowered.Error);
             return true;
         }

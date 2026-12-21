@@ -250,6 +250,9 @@ auto CppGenerator::Backend::Select() -> bool
     size_t count = 0;
     for (auto k : Keep)
         count += k != 0;
+    for (size_t i = 0; i < Keep.Count(); ++i)
+        if (Keep[i] && Module.Functions[i].IsDeferred)
+            return Fail("Compile the selected function and its dependencies before C++ generation.");
     return count || LibraryMode() ||
            Fail("No runtime roots were found; specify graph entry nodes for full optimization.");
 }
@@ -261,8 +264,25 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
 #endif
     if (!Module.Success)
         return Fail("The input module has not lowered successfully.");
+    for (const auto& function : Module.Functions)
+    {
+        if (function.IsDeferred) continue; // Selection below rejects a deferred reachable body.
+        const auto storage = AssemblyValidator::ValidateFinalStorage(function);
+        if (!storage.Success)
+        {
+            Text message = function.Owner; message.Append("."); message.Append(function.Name); message.Append(": ");
+            message.Append(storage.Failure.Message);
+            return Fail(message.CStr());
+        }
+    }
     if (!Select())
         return false;
+    if (Options.BorrowedNativeState)
+        for (size_t i = 0; i < Keep.Count(); ++i)
+            if (Keep[i] && Programs[i].ReceiverType.Length())
+                if (const auto* record = Container(Programs[i].Owner))
+                    if (!DirectNativeBase(*record).IsEmpty())
+                        return Fail("Native subclasses require their reflected receiver bridge; JIT cannot reinterpret their physical base layout.");
     VS_CPP_PHASE("select");
     // Consume the same immutable, resolved module used by the VM.
     // Re-running resolution here duplicates the completed compiler pipeline.
@@ -474,7 +494,7 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
         }
     VS_CPP_PHASE("bodies");
     Current = nullptr;
-    Text data, forwards;
+    Text data, forwards, borrowedGlobals;
     VEUtils::Array<Text> forwardTemplates;
     for (const auto& d : Module.Containers)
         if (d.Kind == IContainer::ContainerKind::Graph || d.Kind == IContainer::ContainerKind::Struct ||
@@ -511,13 +531,35 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
                 forwards.Append(";\n");
             }
         }
+    if (Options.BorrowedNativeState)
+        borrowedGlobals.Append("static bool ve_jit_bound=false;\n");
+    if (Options.BorrowedNativeState && !Options.OptimizeStorageAccess)
+        borrowedGlobals.Append("static void* vs_jit_context=nullptr;static VE_ResolveFunctionState vs_jit_resolve=nullptr;\n"
+                    "static void* vs_jit_storage(const char* name,size_t size,size_t alignment){"
+                    "void* data=vs_jit_resolve?vs_jit_resolve(vs_jit_context,name,size,alignment):nullptr;"
+                    "if(!data)throw \"JIT global layout mismatch\";return data;}\n");
     for (const auto& d : Module.Containers)
     {
         if (d.Kind == IContainer::ContainerKind::Library)
         {
             for (const auto& f : d.Fields)
             {
-                const bool deferred = Options.EmitNativeModule && f.Declaration && f.Declaration->Construct;
+                if (Options.BorrowedNativeState)
+                {
+                    const Text alias = Text("ve_jit_global_") + Name(f.Name);
+                    borrowedGlobals.Append("using " + alias + "=" + QualifiedType(f.Type, f.IsReadOnly) + ";\n");
+                    if (Options.OptimizeStorageAccess)
+                    {
+                        const Text address = Text("ve_jit_address_") + Name(f.Name);
+                        borrowedGlobals.Append("static " + alias + "* " + address + "=nullptr;\n");
+                        borrowedGlobals.Append("#define " + Name(f.Name) + " (*" + address + ")\n");
+                    }
+                    else
+                        borrowedGlobals.Append("#define " + Name(f.Name) + " (*static_cast<" + alias + "*>(vs_jit_storage(" +
+                                    Quote(f.Name) + ",sizeof(" + alias + "),alignof(" + alias + "))))\n");
+                    continue;
+                }
+                const bool deferred = (Options.EmitNativeModule || Options.EmitCookedModule) && f.Declaration && f.Declaration->Construct;
                 if (deferred)
                 {
                     const auto initializer = Initializer(f);
@@ -593,7 +635,7 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
             FormatDefinitions.Append(Closed(d) ? TemplateBase(d) : Name(d.Name));
             FormatDefinitions.Append("()=delete; };\n");
         }
-    Text globalDeclarations;
+    Text globalDeclarations = borrowedGlobals;
 
     for (const auto& key : DefinedFormats)
     {
@@ -605,11 +647,12 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
         if (record.Kind == IContainer::ContainerKind::Library)
             for (const auto& field : record.Fields)
             {
+                if (Options.BorrowedNativeState) continue;
                 globalDeclarations.Append("extern ");
                 if (record.IsExported)
                     globalDeclarations.Append("VS_EXPORT ");
                 globalDeclarations.Append(QualifiedType(field.Type, field.IsReadOnly));
-                if (Options.EmitNativeModule && field.IsReadOnly && field.Declaration && field.Declaration->Construct)
+                if ((Options.EmitNativeModule || Options.EmitCookedModule) && field.IsReadOnly && field.Declaration && field.Declaration->Construct)
                     globalDeclarations.Append("&");
                 globalDeclarations.Append(" ");
                 globalDeclarations.Append(Name(field.Name));
@@ -630,12 +673,15 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
     output.Append("#include \"Core/Reflection/VE_TypeInfo.h\"\n#include \"Core/Reflection/VE_VTable.h\"\n");
     output.Append(
         "#ifndef VS_EXPORT\n#if defined(_WIN32)\n#define VS_EXPORT __declspec(dllexport)\n#else\n#define VS_EXPORT __attribute__((visibility(\"default\")))\n#endif\n#endif\n");
+    output.Append("#include \"Core/Runtime/Half.h\"\n");
     if (NeedsFormats)
         output.Append("#include \"Core/Runtime/FormatArray.h\"\n");
     if (NeedsWildcard)
         output.Append("#include \"Core/Runtime/WildcardValue.h\"\n");
     if (Options.EmitNativeModule)
         output.Append("#include \"Core/Runtime/NativeModule.h\"\n");
+    if (Options.EmitCookedModule)
+        output.Append("#include \"Core/Runtime/CookedProgram.h\"\n");
     if (NeedsMemory)
         output.Append("#include \"Core/Runtime/MemoryHeap.h\"\n");
     if (NeedsValueTemplates || NeedsFormats)
@@ -666,7 +712,27 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
         output.Append(
             "template<class T> struct vs_callback_view{T Value{vs_null_graph};template<class O> explicit vs_callback_view(O object){Value.__Object=object;}~vs_callback_view(){Value.__Object.__Data.__Sharded=nullptr;}};\n");
     output.Append(
-        "template<class T> auto vs_default_value(int)->decltype(T::__ve_null()){return T::__ve_null();}\ntemplate<class T> T vs_default_value(...){return T{};}\ntemplate<class T, size_t N> using vs_array=T[N];\nstatic inline size_t vs_checked_index(size_t index,size_t count){if(index>=count)abort();return index;}\n");
+        "template<class T> auto vs_default_value(int)->decltype(T::__ve_null()){return T::__ve_null();}\ntemplate<class T> T vs_default_value(...){return T{};}\ntemplate<class T, size_t N> using vs_array=T[N];\nstatic inline size_t vs_checked_index(uint64_t index,size_t count){if(index>=count)abort();return static_cast<size_t>(index);}\n");
+    output.Append(
+        "static inline uint64_t vs_update_word_bit(uint64_t word,size_t index,uint64_t value){uint64_t mask=UINT64_C(1)<<index;return (word&~mask)|((value&1)<<index);}\n"
+        "template<class Word, size_t Width, bool Full=(Width==sizeof(Word)*8)> struct vs_bit_value;\n"
+        "template<class Word, size_t Width> struct vs_bit_value<Word,Width,false> {"
+        "Word Value:Width; Word Unused:sizeof(Word)*8-Width;"
+        "constexpr vs_bit_value(Word value=0):Value(value),Unused(0){} "
+        "vs_bit_value& operator=(Word value){Value=value;Unused=0;return *this;} "
+        "constexpr operator Word() const {return Value;} };\n"
+        "template<class Word, size_t Width> struct vs_bit_value<Word,Width,true> {"
+        "Word Value:Width; constexpr vs_bit_value(Word value=0):Value(value){} "
+        "vs_bit_value& operator=(Word value){Value=value;return *this;} "
+        "constexpr operator Word() const {return Value;} };\n"
+        "template<size_t Width> struct vs_packed_bits { static constexpr size_t Size=Width/8+(Width%8!=0); "
+        "uint8_t Bytes[Size]{}; bool operator==(const vs_packed_bits& other) const {"
+        "return memcmp(Bytes,other.Bytes,Size)==0;} "
+        "struct Reference {uint8_t& Byte;uint8_t Mask;"
+        "operator uint8_t() const {return (Byte&Mask)!=0;}"
+        "Reference& operator=(uint8_t value){Byte=static_cast<uint8_t>((Byte&~Mask)|((value&1)?Mask:0));return *this;} };"
+        "Reference operator[](size_t i){i=vs_checked_index(i,Width);return {Bytes[i/8],static_cast<uint8_t>(1u<<(i%8))};}"
+        "uint8_t operator[](size_t i) const {i=vs_checked_index(i,Width);return uint8_t((Bytes[i/8]>>(i%8))&1u);} };\n");
     if (NeedsMemory)
         output.Append(
             "static VoidScriptRuntime::MemoryHeap vs_shared_memory_heap;\nvoid vs_bind_memory_heap(VoidScriptRuntime::MemoryHeap* heap) { if(heap) vs_shared_memory_heap=*heap; else vs_shared_memory_heap=VoidScriptRuntime::MemoryHeap(); }\nstatic inline VoidScriptRuntime::MemoryHeap& vs_memory_heap() { return vs_shared_memory_heap; }\n"
@@ -794,8 +860,10 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
     output.Append(data);
     if (Options.EmitNativeModule && !EmitNativeModule(output))
         return false;
+    if (Options.EmitCookedModule && !EmitCookedModule(output))
+        return false;
     output.Append("}\n");
-    if (Options.EmitProgramMain && !Options.EmitNativeModule && Module.ProgramEntryOwner.Length())
+    if (Options.EmitProgramMain && !(Options.EmitNativeModule || Options.EmitCookedModule) && Module.ProgramEntryOwner.Length())
     {
         size_t main = None;
         for (size_t i = 0; i < Programs.Count(); ++i)

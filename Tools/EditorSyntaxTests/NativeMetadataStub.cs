@@ -6,7 +6,7 @@ internal struct VECodeSymbol
     internal string Name,QualifiedName,Owner,Kind,Type,Direction,Signature,Bases,Imports,NativeInfo;
     internal int StartLine,EndLine;internal bool Global;
 }
-internal struct VECodeCompileResult {internal bool Success;internal string Error,Assembly;internal double Milliseconds;}
+internal struct VECodeCompileResult {internal bool Success;internal string Error,Assembly,NativeSources;internal double Milliseconds;}
 internal static class VECodeTools
 {
     internal static Func<VECodeSymbol[]> Instructions;

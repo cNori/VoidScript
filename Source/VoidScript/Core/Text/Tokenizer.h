@@ -233,6 +233,7 @@ public:
                 case ';':
                 case '.':
                 case '=':
+                case '&': // Reference parameters and fields.
                 case '#':
                 case '<':
                 case '>':

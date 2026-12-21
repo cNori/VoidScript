@@ -609,6 +609,16 @@ auto NodeLowerer::Builder::FlowValidateAccess(size_t root, const NodeDeclaration
         if (item.Type != FlowSyntax::Call && item.Type != FlowSyntax::Goto && item.Type != FlowSyntax::Return &&
             item.Type != FlowSyntax::Local)
             continue;
+        // A plain local block declares storage, not an exec node. Explicit-flow
+        // macros can share these locals between their named entry scopes.
+        if (item.Type == FlowSyntax::Local)
+        {
+            bool initializes = false;
+            for (const auto& token : Tokenizer::Tokenize(item.Expression))
+                initializes = initializes || token.text.Equals(Text("=")) || token.text.Equals(Text("("));
+            if (!initializes)
+                continue;
+        }
         const auto* call = callAt(n);
         if (call && call->Pure)
             continue;

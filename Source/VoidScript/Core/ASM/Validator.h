@@ -69,6 +69,9 @@ public:
     static Result ResolveTypes(AssemblyProgram&, const Context&);
     static Result Resolve(AssemblyProgram&, const Context&);
     static Result Validate(const AssemblyProgram&, const Context&);
+    // Final VASM has no implicit local storage. All temporary addresses must
+    // already be lowered to registers or explicit memory operations.
+    static Result ValidateFinalStorage(const AssemblyProgram&);
     static Result ResolveAndValidate(AssemblyProgram&, const Context&);
     static Result ResolveAndValidate(AssemblyProgram& program)
     {

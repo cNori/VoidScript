@@ -12,6 +12,30 @@ auto CppGenerator::Backend::FormatInitializer(const TypeInfo& input,
         Fail(textError.CStr());
         return {};
     }
+    if (type.Type == K::Bit && value)
+    {
+        CompositeInitializer::BitBytes bytes;
+        if (!CompositeInitializer::PackBits(type, *value, &bytes, textError))
+            return Fail(textError.CStr()), Text();
+        Text result = Type(type);
+        if (type.PackedBitCount() <= 64)
+        {
+            char literal[48];
+            snprintf(literal, sizeof(literal), "(UINT64_C(%llu))",
+                     static_cast<unsigned long long>(CompositeInitializer::BitWord(bytes)));
+            result.Append(literal);
+            return result;
+        }
+        result.Append("{{");
+        for (size_t n = 0; n < bytes.Count(); ++n)
+        {
+            if (n)
+                result.Append(",");
+            result.Append(Number(bytes[n]));
+        }
+        result.Append("}}");
+        return result;
+    }
     if (!type.Format && type.IsArray())
     {
         if (!value)
@@ -529,7 +553,7 @@ auto CppGenerator::Backend::Initializer(const AssemblyProgram::Field& field) -> 
     {
         return Text("{vs_null_graph}");
     }
-    if (field.Type.Format || Resolve(field.Type).Type == K::Struct)
+    if (field.Type.Format || Resolve(field.Type).Type == K::Struct || Resolve(field.Type).Type == K::Bit)
     {
         Text value(" = ");
         value.Append(FormatInitializer(

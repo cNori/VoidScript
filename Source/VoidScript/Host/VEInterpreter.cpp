@@ -42,10 +42,10 @@ namespace
         const auto utf8 = value.ToStringAnsi();
         return Text(utf8.Get());
     }
-    NodeLowerer::Module CompileModule(const ::Source& source, const ProjectConfig::Snapshot& config)
+    NodeLowerer::Module CompileModule(const ::Source& source, const ProjectConfig::Snapshot& config, bool deferred = false)
     {
         auto scheduler = VoidScriptHost::CompilationWorkers::Scheduler();
-        auto module = NodeLowerer::LowerModule(source, true, &scheduler, config.Executable);
+        auto module = NodeLowerer::LowerModule(source, !deferred, &scheduler, config.Executable, deferred);
         if (module.Success && config.Executable && module.ProgramEntryOwner.IsEmpty())
         {
             module.Success = false;
@@ -113,6 +113,7 @@ struct VEInterpreter::Runtime
     MemoryHeap Memory;
     ::Source SourceFile;
     NodeLowerer::Module Module;
+    NodeLowerer::FunctionVersion SourceVersion;
     ModuleInstance ProgramInstance;
     bool ManagedProgram = false;
     Array<Cell> Fields;
@@ -123,12 +124,125 @@ struct VEInterpreter::Runtime
     uint64 InputSize = 0;
     ProjectConfig::Snapshot Config;
     VoidScriptHost::NativeCompilation Native;
+    struct NativeFunction
+    {
+        Text Owner, Name, Key;
+        NodeLowerer::FunctionVersion Version;
+        VoidScriptHost::NativeCompilation Code;
+        String Source, Diagnostic;
+        bool Attempted = false, Preserved = false;
+    };
+    struct DispatchRecord
+    {
+        const NodeDeclaration* Declaration = nullptr;
+        Text Key;
+        VEFunctionExecution Counts;
+    };
+    Array<DispatchRecord> Dispatches;
+    DispatchRecord& DispatchFor(const AssemblyProgram& signature)
+    {
+        const Text key = NodeLowerer::FunctionVersion::CallableKey(signature);
+        for (auto& record : Dispatches)
+            if (record.Declaration == signature.Declaration && record.Key.Equals(key))
+                return record;
+        DispatchRecord record;
+        record.Declaration = signature.Declaration;
+        record.Key = key;
+        record.Counts.Owner = EngineText(signature.Owner);
+        record.Counts.Name = EngineText(signature.Name);
+        Dispatches.Add(record);
+        return Dispatches.Last();
+    }
+    Array<NativeFunction*> NativeFunctions;
+    bool HasNativeFunctions() const
+    {
+        for (const auto* function : NativeFunctions)
+            if (function->Code.Ready())
+                return true;
+        return false;
+    }
+    static void* ResolveCompiledState(void* context, const char* name, size_t size, size_t alignment)
+    {
+        auto& self = *static_cast<Runtime*>(context);
+        auto state = self.ProgramInstance.Storage(name);
+        if (!state.Address || state.Size != size || !alignment ||
+            (reinterpret_cast<uintptr_t>(state.Address) & (alignment - 1)))
+            return nullptr;
+        return state.Address;
+    }
+    bool BindFunctionState(NativeFunction& function)
+    {
+        auto bind = reinterpret_cast<VE_BindFunctionState>(function.Code.Symbol("VE_BindFunctionState_v1"));
+        if (!bind || !bind(this, ResolveCompiledState))
+        {
+            function.Diagnostic = TEXT("Native function storage layout does not match the running interpreter.");
+            function.Code.Close();
+            return false;
+        }
+        return true;
+    }
+    static bool DispatchCompiled(void* context,
+                                 const AssemblyProgram& signature,
+                                 uintptr_t receiver,
+                                 void* const* args,
+                                 size_t count,
+                                 ExecutionState& state)
+    {
+        auto& self = *static_cast<Runtime*>(context);
+        auto& record = self.DispatchFor(signature);
+        if (!self.Config.PreferedCppCompile)
+        {
+            ++record.Counts.InterpreterEntries;
+            return false;
+        }
+        for (auto* function : self.NativeFunctions)
+            if (function->Key.Equals(record.Key) &&
+                function->Code.CanInvoke(signature.Owner.CStr(), signature.Name.CStr(), count))
+            {
+                auto* control = receiver ? SharedGraphControl::FromSlot(reinterpret_cast<void**>(receiver)) : nullptr;
+                auto object = control ? SharedGraphControl::View(control) : SharedGraphControl::Object{};
+                const bool okay = function->Code.InvokeAt(receiver ? static_cast<void*>(&object) : nullptr,
+                                                          signature.Owner.CStr(),
+                                                          signature.Name.CStr(),
+                                                          args,
+                                                          count);
+                // InvokeAt has completed: this records actual native execution, not availability.
+                // Re-find after a reentrant callback, which may grow the dispatch array.
+                auto& completed = self.DispatchFor(signature).Counts;
+                ++completed.NativeCalls;
+                if (!okay)
+                    ++completed.FailedNativeCalls;
+                state = okay ? ExecutionState::Completed : ExecutionState::Failed;
+                return true; // Never execute the interpreter a second time after native side effects.
+            }
+        ++record.Counts.InterpreterEntries;
+        return false;
+    }
+    void PreserveNativeFunctions(Runtime& previous)
+    {
+        if (Config.Revision != previous.Config.Revision || !Config.PreferedCppCompile)
+            return;
+        for (auto*& function : previous.NativeFunctions)
+            if (function && function->Version.Matches(SourceVersion))
+            {
+                function->Code.BindMemory(&ProgramInstance.Memory());
+                if (function->Code.Ready())
+                    BindFunctionState(*function);
+                if (!function->Code.Ready())
+                    function->Attempted = false;
+                function->Preserved = true;
+                NativeFunctions.Add(function);
+                function = nullptr;
+            }
+    }
     bool NativeAttempted = false;
     bool Running = false, Initializing = false, HasExitCode = false, LibraryMode = false, HasExecuted = false;
     int32 ExitCode = 0;
 
     ~Runtime()
     {
+        ProgramInstance.SetCompiledDispatcher(nullptr, nullptr);
+        for (auto* function : NativeFunctions) delete function;
         // Generated field lifetime follows the runtime type, after the script's
         // Destroy body and while its methods/source metadata are still alive.
         for (auto& field : Fields)
@@ -486,7 +600,7 @@ struct VEInterpreter::Runtime
         Initializing = false;
         return result;
     }
-    bool Supported(const AssemblyProgram& program) const
+    static bool Supported(const AssemblyProgram& program)
     {
         return ProgramEntry::IsStatusMain(program) || program.Parameters.Count() == 0 ||
                (program.Parameters.Count() == 1 && !program.Parameters[0].IsOutput &&
@@ -533,7 +647,7 @@ struct VEInterpreter::Runtime
         method->Program = program;
         if (ManagedProgram)
         {
-            if (!(ProgramInstance.Root() ? ProgramInstance.PrepareObject(*ProgramInstance.Root(), program->Name.CStr())
+            if (!program->IsDeferred && !(ProgramInstance.Root() ? ProgramInstance.PrepareObject(*ProgramInstance.Root(), program->Name.CStr())
                                          : ProgramInstance.Prepare(program->Owner.CStr(), program->Name.CStr())))
             {
                 Error = EngineText(ProgramInstance.Error());
@@ -610,7 +724,7 @@ struct VEInterpreter::Runtime
             return false;
         }
         const double parseEnd = Platform::GetTimeSeconds();
-        Module = CompileModule(SourceFile, config);
+        Module = CompileModule(SourceFile, config, config.Enabled && config.JustInTimeCompile);
         const double lowerEnd = Platform::GetTimeSeconds();
         if (!Module.Success)
         {
@@ -620,6 +734,8 @@ struct VEInterpreter::Runtime
         // Runtime layout and member lookup must use the same specialized types as lowering.
         if (Module.ExpandedSource)
             SourceFile = *Module.ExpandedSource;
+        if (Module.HasDeferredBodies && Config.PreferedCppCompile)
+            SourceVersion = NodeLowerer::FunctionVersion::Describe(Module, SourceFile);
         if (!Config.Enabled)
         {
             // Code-only mode does not construct VM storage or invoke lifecycle nodes.
@@ -646,6 +762,7 @@ struct VEInterpreter::Runtime
             CppSource = ProjectConfig::CppPreamble(Config) + EngineText(cpp.Source);
             return true;
         }
+        ManagedProgram = Module.HasDeferredBodies;
         for (const auto& data : Module.Containers)
             if (data.Kind == IContainer::ContainerKind::Library)
                 for (const auto& field : data.Fields)
@@ -654,10 +771,15 @@ struct VEInterpreter::Runtime
                         FunctionLookup(SourceFile).ResolveType(field.Type).Type == TypeInfo::Kind::Struct ||
                         field.Type.IsWildcard())
                         ManagedProgram = true;
+        bool selectedGraph = false, selectedLibrary = false;
         if (Module.ProgramEntryOwner.IsEmpty() && !graphName.IsEmpty())
             for (const auto& type : Module.Containers)
-                if (type.Name.Equals(LanguageText(graphName)) && type.Kind == IContainer::ContainerKind::Graph)
-                    ManagedProgram = true;
+                if (type.Name.Equals(LanguageText(graphName)))
+                {
+                    selectedGraph = type.Kind == IContainer::ContainerKind::Graph;
+                    selectedLibrary = type.Kind == IContainer::ContainerKind::Library;
+                }
+        if (selectedGraph) ManagedProgram = true;
         if (ManagedProgram &&
             !ProgramInstance.Bind(Module,
                                   SourceFile,
@@ -667,12 +789,12 @@ struct VEInterpreter::Runtime
             Error = EngineText(ProgramInstance.Error());
             return false;
         }
-        if (ManagedProgram && Module.ProgramEntryOwner.IsEmpty() && !graphName.IsEmpty() &&
-            !ProgramInstance.CreateRoot(LanguageText(graphName).CStr()))
+        if (ManagedProgram && selectedGraph && !ProgramInstance.CreateRoot(LanguageText(graphName).CStr()))
         {
             Error = EngineText(ProgramInstance.Error());
             return false;
         }
+        if (ManagedProgram) ProgramInstance.SetCompiledDispatcher(DispatchCompiled, this);
         Text graph = Module.ProgramEntryOwner.Length() ? Module.ProgramEntryOwner : LanguageText(graphName);
         Graph = EngineText(graph);
         bool found = false;
@@ -680,7 +802,7 @@ struct VEInterpreter::Runtime
         {
             if (data.Name.Equals(graph) &&
                 (data.Kind == IContainer::ContainerKind::Graph ||
-                 (data.Kind == IContainer::ContainerKind::Library && Module.ProgramEntryOwner.Length())))
+                 (data.Kind == IContainer::ContainerKind::Library && (selectedLibrary || Module.ProgramEntryOwner.Length()))))
                 found = true;
             if (data.Kind == IContainer::ContainerKind::Library ||
                 (data.Kind == IContainer::ContainerKind::Graph && data.Name.Equals(graph)))
@@ -695,7 +817,13 @@ struct VEInterpreter::Runtime
             graph.Clear();
         if (!ManagedProgram && !InitializeFields(graph))
             return false;
-        Main = Module.ProgramEntryOwner.Length() ? Bind(graph, "main", true) : nullptr;
+        Main = Module.ProgramEntryOwner.Length() ? Bind(graph, "main", true)
+                                                : selectedLibrary ? Bind(graph, "main", false) : nullptr;
+        if (Main && Main->Program->Parameters.Count() && !ProgramEntry::IsStatusMain(*Main->Program))
+        {
+            Error = TEXT("Library main must take no parameters or one output int errorcode.");
+            return false;
+        }
         if (Error.HasChars())
             return false;
         Tick = LibraryMode ? nullptr : Bind(graph, "Tick", false);
@@ -716,8 +844,8 @@ struct VEInterpreter::Runtime
             if (function.Owner.Equals(graph) && !function.IsExternal && Supported(function))
                 if (!Bind(graph, function.Name.CStr(), true, static_cast<int>(function.Parameters.Count())))
                     return false;
-        CompiledSource = EngineText(Module.Generate());
-        if (Config.PreferedCppCompile)
+        if (!Module.HasDeferredBodies) CompiledSource = EngineText(Module.Generate());
+        if (Config.PreferedCppCompile && !Module.HasDeferredBodies)
         {
             CppGenerator::Options options;
             options.NativeLifetimePolicy = Text("VoidScriptHost::NativeLifetime");
@@ -784,6 +912,7 @@ struct VEInterpreter::LiveUpdate
         String Graph;
         ProjectConfig::Snapshot Config;
         uint64 Generation = 0;
+        NodeLowerer::Module Entered;
         Runtime* Result = nullptr;
         String SourcePath;
         Job(const StringAnsi& source,
@@ -812,7 +941,9 @@ struct VEInterpreter::LiveUpdate
         bool Run() override
         {
             Result = new Runtime;
-            Result->LoadSource(Source, Graph, Library, Application, Config, SourcePath);
+            if (Result->LoadSource(Source, Graph, Library, Application, Config, SourcePath) &&
+                Result->ManagedProgram && !Result->ProgramInstance.PrepareReplacement(Entered))
+                Result->Error = EngineText(Result->ProgramInstance.Error());
             return false;
         }
         // Retained by LiveUpdate until the finished result is consumed.
@@ -826,6 +957,8 @@ struct VEInterpreter::LiveUpdate
         uint32 Revision = 0;
         uint64 Generation = 0;
         bool Success = false;
+        Text Owner, Name, Key;
+        bool PerFunction = false;
         NativeJob(const ProjectConfig::Snapshot& config, const String& source, uint32 revision, uint64 generation)
             : Config(config), Source(source), Revision(revision), Generation(generation)
         {
@@ -845,6 +978,83 @@ struct VEInterpreter::LiveUpdate
         }
         void OnEnd() override {}
     };
+    struct OptimizationJob : Task
+    {
+        ::Source Symbols;
+        NodeLowerer::Module Prepared, Closure;
+        NodeLowerer::FunctionVersion Version;
+        AssemblyProgram Signature;
+        NodeLowerer::Result Result;
+        ProjectConfig::Snapshot Config;
+        String CppSource, Diagnostic;
+        uint64 Generation;
+        OptimizationJob(Runtime& runtime, const AssemblyProgram& signature, uint64 generation)
+            : Symbols(runtime.SourceFile), Prepared(runtime.Module), Signature(signature), Config(runtime.Config),
+              Generation(generation)
+        {
+        }
+        String ToString() const override
+        {
+            return TEXT("VoidScript function optimization");
+        }
+        void Enqueue() override
+        {
+            Task::StartNew(Function<void()>([this]() { Execute(); }));
+        }
+        bool Run() override
+        {
+            Result = NodeLowerer::CompileFunction(Symbols, Signature, true);
+            if (!Result.Success || !Config.PreferedCppCompile)
+                return false;
+            if (Signature.IsAsync || !Runtime::Supported(Signature))
+            {
+                Diagnostic = TEXT("This function ABI remains interpreted; reflected C++ calls remain native.");
+                return false;
+            }
+            // Compile one entry's dependency closure, never the entire project's bodies.
+            Closure = NodeLowerer::CompileReachable(Prepared, Symbols, Result.Optimized);
+            if (!Closure.Success)
+            {
+                Diagnostic = EngineText(Closure.Error);
+                return false;
+            }
+            for (const auto& function : Closure.Functions)
+                if (function.Callbacks.Count() ||
+                    (function.ReceiverType.Length() &&
+                     (function.Name.Equals(Text("Make")) || function.Name.Equals(Text("Copy")) ||
+                      function.Name.Equals(Text("Destroy")))))
+                {
+                    Diagnostic = TEXT("Function retains interpreter dispatch for managed lifecycle or callbacks.");
+                    return false;
+                }
+            CppGenerator::Options options;
+            options.NativeLifetimePolicy = Text("VoidScriptHost::NativeLifetime");
+            options.NativeLifetimeHeader = Text("Host/NativeLifetime.h");
+            options.Graph = Signature.ReceiverType.Length() ? Signature.Owner : Text();
+            options.EmitProgramMain = false;
+            options.EmitNativeModule = true;
+            options.BorrowedNativeState = true;
+            options.FullyOptimize = true;
+            Text root = Signature.Owner;
+            if (root.Length())
+                root.Append(".");
+            root.Append(Signature.Name);
+            options.Roots.Add(root);
+            options.Native = [](void*, const AssemblyProgram::Callee& callee, Text& error)
+            { return VoidScriptHost::EngineBindings::ResolveNative(callee, error); };
+            auto cpp = CppGenerator::Generate(Closure, Symbols, options);
+            if (cpp.Success)
+            {
+                CppSource = ProjectConfig::CppPreamble(Config) + EngineText(cpp.Source);
+                Version = NodeLowerer::FunctionVersion::Capture(Closure, Symbols);
+            }
+            else
+                Diagnostic = EngineText(cpp.Error);
+            return false;
+        }
+        void OnEnd() override {}
+    };
+    OptimizationJob* OptimizationPending = nullptr;
     NativeJob* NativePending = nullptr;
     Job* Pending = nullptr;
     String Path, Graph, LibraryPath;
@@ -903,7 +1113,35 @@ uint32 VEInterpreter::GetRevision() const
 bool VEInterpreter::GetUsingNative() const
 {
     ScopeLock lock(_mutex);
-    return _runtime && _runtime->Running && _runtime->Native.Ready();
+    return _runtime && _runtime->Running && (_runtime->Native.Ready() || _runtime->HasNativeFunctions());
+}
+Array<VEFunctionExecution> VEInterpreter::GetFunctionExecution() const
+{
+    ScopeLock lock(_mutex);
+    Array<VEFunctionExecution> result;
+    if (!_runtime)
+        return result;
+    for (const auto& record : _runtime->Dispatches)
+    {
+        auto value = record.Counts;
+        for (const auto* function : _runtime->NativeFunctions)
+            if (function->Key.Equals(record.Key))
+            {
+                value.NativeReady = function->Code.Ready();
+                value.PreservedNative = function->Preserved;
+                value.Diagnostic = function->Diagnostic;
+                break;
+            }
+        result.Add(value);
+    }
+    return result;
+}
+String VEInterpreter::GetCompilingFunction() const
+{
+    ScopeLock lock(_mutex);
+    if (!_live || !_live->NativePending)
+        return String::Empty;
+    return EngineText(_live->NativePending->Owner) + TEXT(".") + EngineText(_live->NativePending->Name);
 }
 String VEInterpreter::GetNativeDiagnostic() const
 {
@@ -913,7 +1151,7 @@ String VEInterpreter::GetNativeDiagnostic() const
 bool VEInterpreter::GetIsCompiling() const
 {
     ScopeLock lock(_mutex);
-    return _live && (_live->Pending || _live->NativePending);
+    return _live && (_live->Pending || _live->NativePending || _live->OptimizationPending);
 }
 bool VEInterpreter::ExecuteLocked(const String& name, float* value)
 {
@@ -958,7 +1196,8 @@ bool VEInterpreter::ExecuteLocked(const String& name, float* value)
         LOG(Error, "VoidScript: {0}", _lastError);
         return false;
     }
-    _lastError = String::Empty;
+    if (!_live || _live->ActiveGeneration == _live->Generation) _lastError = String::Empty;
+    InstallReadyReplacementLocked();
     return true;
 }
 Array<String> VEInterpreter::GetExecutableFunctions() const
@@ -1035,7 +1274,9 @@ bool VEInterpreter::ExecuteText(const String& name, const String& value)
         VoidScriptRuntime::ReflectionServices::TextFromBytes(const_cast<char*>(utf8.Get()), uint64_t(utf8.Length()));
     const bool success = _runtime->Run(method, &text);
     VoidScriptRuntime::ReflectionServices::ReleaseText(text);
-    _lastError = success ? String::Empty : _runtime->Error;
+    if (!success) _lastError = _runtime->Error;
+    else if (!_live || _live->ActiveGeneration == _live->Generation) _lastError = String::Empty;
+    InstallReadyReplacementLocked();
     return success;
 }
 bool VEInterpreter::IsRunningLocked() const
@@ -1067,6 +1308,12 @@ uint32 VEInterpreter::CountCallSitesLocked(const char* entry, const char* prefix
 }
 void VEInterpreter::StopCompiler()
 {
+    if (_live && _live->OptimizationPending)
+    {
+        _live->OptimizationPending->Wait();
+        _live->OptimizationPending->DeleteObject();
+        _live->OptimizationPending = nullptr;
+    }
     if (_live && _live->NativePending)
     {
         _live->NativePending->Wait();
@@ -1220,6 +1467,7 @@ bool VEInterpreter::Install(Runtime* replacement, bool preserveState)
     _compiledSource = replacement->CompiledSource;
     _cppSource = replacement->CppSource;
     _cppFullSource = String::Empty;
+    if (preserve) replacement->PreserveNativeFunctions(*_runtime);
     delete _runtime;
     _runtime = replacement;
     _lastError = String::Empty;
@@ -1228,7 +1476,10 @@ bool VEInterpreter::Install(Runtime* replacement, bool preserveState)
         ++_live->Revision;
         _live->ActiveGeneration = _live->Generation;
     }
-    LOG(Info, "VoidScript backend: {0}", _runtime->Native.Ready() ? TEXT("native C++") : TEXT("interpreter"));
+    const auto* backend = _runtime->Native.Ready() ? TEXT("native C++")
+                          : _runtime->HasNativeFunctions() ? TEXT("hybrid (per-function native C++ and interpreter)")
+                                                           : TEXT("interpreter");
+    LOG(Info, "VoidScript backend: {0}", backend);
     LOG(Info,
         "VoidScript {0} revision {1}: {2}",
         preserve ? TEXT("hot-swapped") : TEXT("started"),
@@ -1267,6 +1518,8 @@ String VEInterpreter::GetSourceText() const
 String VEInterpreter::GetCompiledSource() const
 {
     ScopeLock lock(_mutex);
+    if (_runtime && _runtime->Module.HasDeferredBodies)
+        return EngineText(_runtime->ProgramInstance.CompiledSnapshot().Generate());
     return _compiledSource;
 }
 String VEInterpreter::ResolveSourcePath() const
@@ -1468,6 +1721,8 @@ bool VEInterpreter::PrepareNative()
     if (!_runtime || !_runtime->Running || !_runtime->Config.PreferedCppCompile)
         return false;
     auto& runtime = *_runtime;
+    if (runtime.Module.HasDeferredBodies)
+        return runtime.HasNativeFunctions(); // JIT promotes already-entered functions asynchronously.
     if (runtime.Native.Ready())
         return true;
     if (!runtime.CppSource.HasChars())
@@ -1592,6 +1847,7 @@ bool VEInterpreter::CompileCpp(bool fullyOptimized)
     options.NativeLifetimeHeader = Text("Host/NativeLifetime.h");
     options.Graph = LanguageText(GraphName);
     options.EmitProgramMain = config.Executable;
+    options.FinalCompile = fullyOptimized;
     options.FullyOptimize = fullyOptimized;
     options.Native = [](void*, const AssemblyProgram::Callee& callee, Text& diagnostic) -> const VE_Reflect::Function*
     { return VoidScriptHost::EngineBindings::ResolveNative(callee, diagnostic); };
@@ -1705,25 +1961,119 @@ void VEInterpreter::UpdateNativeCompilation()
         if (_runtime && _runtime->Running && job->Revision == live.Revision && job->Generation == live.Generation &&
             job->Config.Revision == ProjectConfig::Revision())
         {
-            _runtime->NativeAttempted = false;
-            if (job->Success)
+            if (job->PerFunction)
             {
-                _runtime->Native.TakeBuild(job->Build);
-                _runtime->PrepareNative();
-                if (_runtime->Native.Ready() && !_runtime->CopyNativeState(*_runtime, true))
-                    _runtime->Native.Close();
-                if (_runtime->Native.Ready())
-                    LOG(Info, "VoidScript promoted revision {0} to native C++.", live.Revision);
+                for (auto* function : _runtime->NativeFunctions)
+                    if (function->Key.Equals(job->Key))
+                    {
+                        if (job->Success)
+                        {
+                            function->Code.TakeBuild(job->Build);
+                            if (function->Code.Load(&_runtime->ProgramInstance.Memory(), function->Diagnostic))
+                                _runtime->BindFunctionState(*function);
+                        }
+                        else
+                            function->Diagnostic = job->Diagnostic;
+                        _runtime->CppError = function->Diagnostic;
+                        break;
+                    }
+                job->DeleteObject();
+                job = nullptr;
+            }
+            if (job)
+            {
+                _runtime->NativeAttempted = false;
+                if (job->Success)
+                {
+                    _runtime->Native.TakeBuild(job->Build);
+                    _runtime->PrepareNative();
+                    if (_runtime->Native.Ready() && !_runtime->CopyNativeState(*_runtime, true))
+                        _runtime->Native.Close();
+                    if (_runtime->Native.Ready())
+                        LOG(Info, "VoidScript promoted revision {0} to native C++.", live.Revision);
+                }
+                else
+                {
+                    _runtime->NativeAttempted = true;
+                    _runtime->CppError = job->Diagnostic;
+                }
+                if (!_runtime->Native.Ready())
+                    LOG(Info, "VoidScript continues in the interpreter: {0}", _runtime->CppError);
+            }
+        }
+        if (job)
+            job->DeleteObject();
+    }
+    if (live.OptimizationPending && live.OptimizationPending->IsEnded())
+    {
+        auto* job = live.OptimizationPending;
+        live.OptimizationPending = nullptr;
+        if (_runtime && job->Generation == live.Generation && job->Config.Revision == ProjectConfig::Revision())
+        {
+            if (job->Result.Success)
+            {
+                _runtime->ProgramInstance.InstallOptimized(job->Signature,
+                                                           static_cast<AssemblyProgram&&>(job->Result.Optimized));
+                if (job->CppSource.HasChars())
+                {
+                    auto* function = new Runtime::NativeFunction;
+                    function->Owner = job->Signature.Owner;
+                    function->Name = job->Signature.Name;
+                    function->Key = NodeLowerer::FunctionVersion::CallableKey(job->Signature);
+                    function->Version = job->Version;
+                    function->Source = job->CppSource;
+                    bool exists = false;
+                    for (const auto* old : _runtime->NativeFunctions)
+                        if (old->Key.Equals(function->Key))
+                            exists = true;
+                    if (exists)
+                        delete function;
+                    else
+                        _runtime->NativeFunctions.Add(function);
+                    _runtime->CppSource = job->CppSource;
+                    _cppSource = job->CppSource;
+                }
+                else if (job->Diagnostic.HasChars())
+                {
+                    _runtime->CppError = job->Diagnostic;
+                    _runtime->DispatchFor(job->Signature).Counts.Diagnostic = job->Diagnostic;
+                }
             }
             else
-            {
-                _runtime->NativeAttempted = true;
-                _runtime->CppError = job->Diagnostic;
-            }
-            if (!_runtime->Native.Ready())
-                LOG(Info, "VoidScript continues in the interpreter: {0}", _runtime->CppError);
+                _runtime->CppError = EngineText(job->Result.Error);
         }
         job->DeleteObject();
+    }
+    if (_runtime && _runtime->Running && _runtime->Module.HasDeferredBodies)
+    {
+        if (live.Pending || live.Dirty || live.ActiveGeneration != live.Generation ||
+            _runtime->Config.Revision != ProjectConfig::Revision() || !ProjectConfig::IsEnabled())
+            return;
+        if (!live.OptimizationPending)
+        {
+            AssemblyProgram signature;
+            if (_runtime->ProgramInstance.TakeOptimizationRequest(signature))
+            {
+                live.OptimizationPending = New<LiveUpdate::OptimizationJob>(*_runtime, signature, live.Generation);
+                live.OptimizationPending->Start();
+            }
+        }
+        if (!live.NativePending && _runtime->Config.PreferedCppCompile)
+            for (auto* function : _runtime->NativeFunctions)
+                if (!function->Attempted && !function->Source.IsEmpty())
+                {
+                    function->Attempted = true;
+                    auto* job =
+                        New<LiveUpdate::NativeJob>(_runtime->Config, function->Source, live.Revision, live.Generation);
+                    job->PerFunction = true;
+                    job->Owner = function->Owner;
+                    job->Name = function->Name;
+                    job->Key = function->Key;
+                    live.NativePending = job;
+                    job->Start();
+                    break;
+                }
+        return;
     }
     if (live.NativePending || live.Pending || live.Dirty || live.ActiveGeneration != live.Generation ||
         !ProjectConfig::IsEnabled() || !ProjectConfig::UsesJit() || !_runtime || !_runtime->Running ||
@@ -1751,6 +2101,23 @@ void VEInterpreter::UpdateCompilation()
     }
     UpdateSource();
     UpdateNativeCompilation();
+}
+void VEInterpreter::InstallReadyReplacementLocked()
+{
+    if (!_live || !_live->Pending || !_live->Pending->IsEnded())
+        return;
+    // Never replace a runtime underneath an outer call or suspended continuation.
+    if (_runtime && _runtime->ManagedProgram && !_runtime->ProgramInstance.CanReplace())
+        return;
+    auto* job = _live->Pending;
+    _live->Pending = nullptr;
+    if (job->Generation == _live->Generation)
+    {
+        auto* result = job->Result;
+        job->Result = nullptr;
+        Install(result, true);
+    }
+    job->DeleteObject();
 }
 void VEInterpreter::UpdateSource()
 {
@@ -1801,18 +2168,7 @@ void VEInterpreter::UpdateSource()
             }
         }
     }
-    if (live.Pending && live.Pending->IsEnded())
-    {
-        auto* job = live.Pending;
-        live.Pending = nullptr;
-        if (job->Generation == live.Generation)
-        {
-            auto* result = job->Result;
-            job->Result = nullptr;
-            Install(result, true);
-        }
-        job->DeleteObject();
-    }
+    InstallReadyReplacementLocked();
     if (!live.Pending && live.Dirty && now - live.LastEdit >= (ReloadDelay > 0 ? ReloadDelay : 0))
     {
         live.Dirty = false;
@@ -1823,6 +2179,17 @@ void VEInterpreter::UpdateSource()
                                             live.Generation,
                                             ProjectConfig::Get(),
                                             live.Path);
+        if (_runtime && _runtime->ManagedProgram)
+        {
+            const auto entered = _runtime->ProgramInstance.CompiledSnapshot();
+            for (const auto& function : entered.Functions)
+            {
+                AssemblyProgram identity;
+                identity.Owner = function.Owner;
+                identity.Name = function.Name;
+                live.Pending->Entered.Functions.Add(static_cast<AssemblyProgram&&>(identity));
+            }
+        }
         live.Pending->Start();
         LOG(Info, "VoidScript started background source compilation generation {0}.", live.Generation);
     }
@@ -1897,4 +2264,5 @@ void VEInterpreter::OnUpdate()
         _lastError = _runtime->Error;
         LOG(Error, "VoidScript: {0}", _lastError);
     }
+    InstallReadyReplacementLocked();
 }

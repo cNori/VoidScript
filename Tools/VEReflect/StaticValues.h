@@ -5,11 +5,20 @@ namespace ReflectTool
     // Active compiler metadata supplies both readonly qualification and type.
     inline void DiscoverStaticValues(Json& data)
     {
-        for (const auto& owner : data["types"].Items)
+        for (auto& owner : data["types"].Items)
             if (Eq(owner.S("kind"),"Record") && owner.B("accessible"))
-                for (const auto& field : owner["fields"].Items)
+                for (auto& field : owner["fields"].Items)
                 {
                     const auto& type = field["type"];
+                    // Flax scripting macros declare this static registration object.
+                    // Keep its metadata without projecting a by-value property getter.
+                    if ((field.I("flags") & V::Static) && Eq(field.S("name"), "TypeInitializer") &&
+                        One(type.S("canonical"), "ScriptingTypeInitializer|const ScriptingTypeInitializer"))
+                    {
+                        if (field.S("bridge_reason").IsEmpty())
+                            field["bridge_reason"] = Json::Str(Text("Flax scripting type registration metadata"));
+                        continue;
+                    }
                     if (!(field.I("flags") & V::Static) || field.I("access") != 1 ||
                         !field.S("bridge_reason").IsEmpty() || !owner.S("bridge_reason").IsEmpty() ||
                         !field.B("accessible") || !type["layers"].Items.Count() ||

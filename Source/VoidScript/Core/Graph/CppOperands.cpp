@@ -12,7 +12,7 @@ auto CppGenerator::Backend::Reg(size_t reg, K type) -> Text
     Text n("r");
     n.Append(Number(reg).CStr());
     n.Append("_");
-    n.Append(type == K::Pointer ? "address" : ScalarName(type));
+    n.Append(type == K::Pointer ? "address" : type == K::Half ? "half" : ScalarName(type));
     return n;
 }
 
@@ -56,6 +56,8 @@ auto CppGenerator::Backend::Literal(const P& p) -> Text
     }
     if (t.Type == K::Enum)
         return Cast(Type(t).CStr(), text);
+    if (t.Type == K::Bit && t.PackedBitCarrier() != K::Unresolved)
+        return Cast(Type(t).CStr(), Cast(ScalarName(t.PackedBitCarrier()), text));
     if (const char* cpp = ScalarName(t.Type))
         return Cast(cpp, text);
     Fail("Unsupported constant literal type: ");
@@ -123,7 +125,8 @@ auto CppGenerator::Backend::CallbackOperand(const AssemblyProgram::Callback& cal
     return result;
 }
 
-auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output, K written) -> Text
+auto CppGenerator::Backend::Operand(
+    const P& p, const State& state, bool output, K written, PackedWordBit* wordBit) -> Text
 {
     for (const auto& callback : Current->Callbacks)
         if (callback.Symbol.Equals(p.ParamiterText))
@@ -228,7 +231,8 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
     const auto compositeMember =
         [&](const Text& root, const TypeInfo& rootType, const Text& expression, Text& result) -> bool
     {
-        if ((!rootType.Format && rootType.Type != K::Struct && rootType.Type != K::Graph && !rootType.IsArray()) ||
+        if ((!rootType.Format && rootType.Type != K::Struct && rootType.Type != K::Graph &&
+             !rootType.IsArray() && !rootType.IsWildcard() && !rootType.IsPackedBitArray()) ||
             p.ParamiterText.Length() <= root.Length() ||
             (p.ParamiterText[root.Length()] != '.' && p.ParamiterText[root.Length()] != '[') ||
             !p.ParamiterText.Substring(0, root.Length()).Equals(root))
@@ -243,12 +247,46 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
                 size_t end = at + 1;
                 while (end < p.ParamiterText.Length() && p.ParamiterText[end] != ']')
                     ++end;
-                if (end == p.ParamiterText.Length() || !type.IsArray())
+                if (end == p.ParamiterText.Length() || (!type.IsArray() && !type.IsPackedBitArray()))
                     return false;
                 P index;
                 index.ParamiterText = p.ParamiterText.Substring(at + 1, end - at - 1);
                 index.DefincionType = TypeInfo::FromName("ulong");
-                if (type.Format)
+                if (type.IsPackedBitArray() && type.PackedBitCount() <= 64)
+                {
+                    if (end + 1 != p.ParamiterText.Length())
+                        return false;
+                    Text checked("vs_checked_index(");
+                    checked.Append(Operand(index, state));
+                    checked.Append(",");
+                    checked.Append(Number(type.PackedBitCount()));
+                    checked.Append(")");
+                    if (output)
+                    {
+                        if (!wordBit)
+                            return Fail("Indexed bit writes require a store instruction.");
+                        wordBit->Index = checked;
+                        wordBit->Carrier = type.PackedBitCarrier();
+                    }
+                    else
+                    {
+                        Text read("((static_cast<uint64_t>(");
+                        read.Append(result);
+                        read.Append(")>>");
+                        read.Append(checked);
+                        read.Append(")&UINT64_C(1))");
+                        result = read;
+                    }
+                    return true;
+                }
+                if (type.IsPackedBitArray())
+                {
+                    result.Append("[");
+                    result.Append(Operand(index, state));
+                    result.Append("]");
+                    type = TypeInfo::FromName("bit");
+                }
+                else if (type.Format)
                 {
                     const auto& tree = *type.Format;
                     const auto& shape = tree.Nodes[tree.Root];
@@ -306,14 +344,19 @@ auto CppGenerator::Backend::Operand(const P& p, const State& state, bool output,
                         }
                 if (!found)
                     return false;
-                result = GraphData(result);
+                if (root.Equals(Text("this")) && at == root.Length() + 1 &&
+                    PC < ReceiverAccess.Count() && ReceiverAccess[PC])
+                    result = Text("__ve_receiver_data");
+                else
+                    result = GraphData(result);
                 result.Append("->");
                 result.Append(Name(member));
                 type = next;
                 at = end;
                 continue;
             }
-            if (!MemoryLayout::Member(type, member, &Symbols, Current->Declaration, next, offset))
+            MemoryLayout::BitSlice bits;
+            if (!MemoryLayout::Member(type, member, &Symbols, Current->Declaration, next, offset, &bits))
                 return false;
             result.Append(".");
             result.Append(type.Format && type.Format->Nodes[type.Format->Root].Form == TypeFormat::Kind::Array

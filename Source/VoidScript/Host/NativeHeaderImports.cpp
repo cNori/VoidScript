@@ -74,6 +74,15 @@ namespace VoidScriptHost
         process.FileName = tool;
         process.Arguments = TEXT("bind ") + Quote(header) + TEXT(" --module ") + module + TEXT(" --output ") +
                             Quote(folder) + TEXT(" --full --instance-methods --root ") + Quote(Parent(header));
+        // Scripting reflection records expose Flax string views by value. Those
+        // declarations live outside Engine/Scripting, in a public core header.
+        const String scriptingFolder = Parent(header);
+        if (scriptingFolder.EndsWith(TEXT("/Engine/Scripting"), StringSearchCase::IgnoreCase))
+        {
+            const String stringViews = Parent(scriptingFolder) / TEXT("Core/Types/StringView.h");
+            if (FileSystem::FileExists(stringViews))
+                process.Arguments += TEXT(" --root ") + Quote(stringViews);
+        }
         if (config.Path.HasChars())
             process.Arguments += TEXT(" --project ") + Quote(config.Path);
         process.Arguments += TEXT(" --");
@@ -99,8 +108,9 @@ namespace VoidScriptHost
                 TEXT("C/C++ include reflection failed ({0}): {1}\n{2}"), status, header, output.Left(12000));
             return false;
         }
+        const String scriptPath = folder / (module + TEXT(".VoidScript"));
         String script;
-        if (File::ReadAllText(folder / (module + TEXT(".VoidScript")), script))
+        if (File::ReadAllText(scriptPath, script))
         {
             error = TEXT("Reflection did not produce source declarations for ") + header;
             return false;
@@ -153,6 +163,8 @@ namespace VoidScriptHost
             error = String(StringAnsi(failure.CStr()));
             return false;
         }
+        StringAsUTF8<> diagnosticPath(scriptPath.Get(), scriptPath.Length());
+        resource->DiagnosticSourcePath = Text(diagnosticPath.Get());
         result.NativeResources.Add(owner);
         return true;
     }

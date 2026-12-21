@@ -484,7 +484,7 @@ auto CppGenerator::Backend::EmitReflection(Text& output) -> bool
         {
             if (type.IsLiteralType)
             {
-                Text literal("const_");
+                Text literal("const ");
                 literal.Append(display);
                 display = literal;
             }
@@ -617,7 +617,7 @@ auto CppGenerator::Backend::EmitReflection(Text& output) -> bool
                     fields.Append(Number(static_cast<size_t>(declaration->NativeFieldOffsetBits / 8)));
                     fields.Append(",true,");
                 }
-                else if (record)
+                else if (record && !(declaration && declaration->NativeFieldBit))
                 {
                     fields.Append("offsetof(");
                     fields.Append(payload);
@@ -632,6 +632,18 @@ auto CppGenerator::Backend::EmitReflection(Text& output) -> bool
                                   : Text("nullptr"));
                 fields.Append(",");
                 fields.Append(attrs);
+                if (field.Type.Type == K::Bit)
+                {
+                    fields.Append(",");
+                    fields.Append(declaration && declaration->HasNativeField && declaration->NativeFieldBit &&
+                                          declaration->NativeFieldOffsetBits >= 0
+                                      ? Number(static_cast<size_t>(declaration->NativeFieldOffsetBits)) : Text("-1"));
+                    fields.Append(",");
+                    fields.Append(Number(declaration && declaration->HasNativeField && declaration->NativeFieldBit &&
+                                                 declaration->NativeFieldBitWidth > 0
+                                             ? static_cast<size_t>(declaration->NativeFieldBitWidth)
+                                             : field.Type.PackedBitCount()));
+                }
                 fields.Append("},\n");
                 ++fieldCount;
             }
@@ -693,7 +705,8 @@ auto CppGenerator::Backend::EmitReflection(Text& output) -> bool
         }
         Text bases("{}");
         const auto* literal = container ? dynamic_cast<const StructDeclaration*>(container) : nullptr;
-        const bool scalarLiteral = literal && literal->HasLiteralBase;
+        TypeInfo builtinStorage;
+        const bool scalarLiteral = literal && literal->HasLiteralBase && !TypeInfo::TryBuiltin(container->Name.CStr(),builtinStorage);
         const bool literalBase = scalarLiteral || (container && !container->CompilerLiteralExtension.Name.IsEmpty());
         if (data && (data->Bases.Count() || literalBase))
         {

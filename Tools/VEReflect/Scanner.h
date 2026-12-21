@@ -221,7 +221,9 @@ namespace ReflectTool
         {
             bool bits = C.Cursor_isBitField(cursor) != 0;
             Json out = Json::Obj();
-            out["name"] = Json::Str(C.Name(cursor));
+            const Text name = C.Name(cursor);
+            const bool named = !name.IsEmpty() && !strstr(name.CStr(), "(anonymous ") && !strstr(name.CStr(), "(unnamed ");
+            out["name"] = Json::Str(named ? name : Text());
             out["qualified"] = Json::Str(Qualified(cursor));
             out["type"] = Ref(C.getCursorType(cursor));
             out["access"] = Json::Int(C.getCXXAccessSpecifier(cursor));
@@ -229,8 +231,11 @@ namespace ReflectTool
                                      (C.CXXField_isMutable && C.CXXField_isMutable(cursor) ? V::Mutable : 0));
             out["offset"] = Json::Int(isStatic ? -1 : C.Cursor_getOffsetOfField(cursor));
             out["width"] = Json::Int(bits ? C.getFieldDeclBitWidth(cursor) : -1);
-            out["accessible"] = Json::Bool(Accessible(cursor));
+            out["accessible"] = Json::Bool(Accessible(cursor) && named);
             out["source"] = C.At(cursor);
+            if (!named)
+                out["qualified"] = Json::Str(Qualified(cursor) + "::<unnamed-field@" +
+                    Num(out["source"].I("line")) + ":" + Num(out["source"].I("column")) + ">");
             out["tokens"] = C.Tokens(TU, cursor);
             CXType canonical = C.getCanonicalType(C.getCursorType(cursor));
             Text spelling = CppName(C.Spelling(canonical));
@@ -483,6 +488,97 @@ namespace ReflectTool
             else
                 Types.Items[n] = type;
         }
+        Array<CXCursor> PhysicalFields(CXType type)
+        {
+            Array<CXCursor> fields;
+            C.Type_visitFields(type, [](CXCursor field, void* context) -> unsigned
+            {
+                static_cast<Array<CXCursor>*>(context)->Add(field);
+                return 1;
+            }, &fields);
+            return fields;
+        }
+        void AddMissingPhysicalFields(Json& record, CXType type)
+        {
+            for (const auto& cursor : PhysicalFields(type))
+            {
+                const auto location = C.At(cursor);
+                const auto offset = C.Cursor_getOffsetOfField(cursor);
+                const auto name = C.Name(cursor);
+                bool seen = false;
+                for (const auto& existing : record["fields"].Items)
+                    if (!(existing.I("flags") & V::Static) && existing.I("offset") == offset &&
+                        existing["source"].I("line") == location.I("line") &&
+                        existing["source"].I("column") == location.I("column") &&
+                        existing["source"].S("file").Equals(location.S("file")) &&
+                        (existing.S("name").Equals(name) || (existing.S("name").IsEmpty() &&
+                            (strstr(name.CStr(), "(anonymous ") || strstr(name.CStr(), "(unnamed ")))))
+                    {
+                        seen = true;
+                        break;
+                    }
+                if (!seen)
+                    record["fields"].Add(Variable(cursor));
+            }
+        }
+        // Keep layout records for by-value fields and bases from included
+        // headers. Do not turn those dependencies into additional API roots.
+        void CaptureLayoutDependencies()
+        {
+            Array<CXType> pending;
+            const auto collect = [&](CXCursor record, CXType type)
+            {
+                for (const auto& field : PhysicalFields(type))
+                    pending.Add(C.getCursorType(field));
+                for (const auto& member : C.Children(record))
+                    if (Eq(C.Kind(member), "CXXBaseSpecifier"))
+                        pending.Add(C.getCursorType(member));
+            };
+            for (const auto& record : Records)
+                collect(record.Cursor, C.getCursorType(record.Cursor));
+            for (size_t next = 0; next < pending.Count(); ++next)
+            {
+                auto type = C.getCanonicalType(pending[next]);
+                while (Eq(C.TypeKind(type), "ConstantArray"))
+                    type = C.getCanonicalType(C.getArrayElementType(type));
+                if (!Eq(C.TypeKind(type), "Record") || C.Type_getSizeOf(type) < 0)
+                    continue;
+                auto cursor = C.getTypeDeclaration(type);
+                if (!C.isCursorDefinition(cursor))
+                    cursor = C.getCursorDefinition(cursor);
+                if (!C.isCursorDefinition(cursor))
+                    continue;
+                Text name = Trim(C.Spelling(type));
+                if (Starts(name, "const "))
+                    name = name.Substring(6);
+                if (Starts(name, "volatile "))
+                    name = name.Substring(9);
+                name = CppName(name);
+                if (name.IsEmpty() || Find(Types, "name", name) != SIZE_MAX)
+                    continue;
+                auto record = EmptyType(name, C.Kind(cursor), Text("Record"), C.At(cursor));
+                record["cpp_namespace"] = Json::Str(Namespace(cursor));
+                record["size"] = Json::Int(C.Type_getSizeOf(type));
+                record["alignment"] = Json::Int(C.Type_getAlignOf(type));
+                record["accessible"] = Json::Bool(Accessible(cursor));
+                record["bridge_reason"] = Json::Str(Text("Layout dependency outside the selected API roots"));
+                AddMissingPhysicalFields(record, type);
+                for (const auto& member : C.Children(cursor))
+                    if (Eq(C.Kind(member), "CXXBaseSpecifier"))
+                    {
+                        Json base = Json::Obj();
+                        const bool virtualBase = C.isVirtualBase(member) != 0;
+                        base["name"] = Json::Str(CppName(C.Spelling(C.getCanonicalType(C.getCursorType(member)))));
+                        base["access"] = Json::Int(C.getCXXAccessSpecifier(member));
+                        base["virtual"] = Json::Bool(virtualBase);
+                        base["offset"] = Json::Int(virtualBase || !C.getOffsetOfBase ? -1 : C.getOffsetOfBase(cursor, member));
+                        base["accessible"] = Json::Bool(Accessible(member));
+                        record["bases"].Add(base);
+                    }
+                PutType(record);
+                collect(cursor, type);
+            }
+        }
         void Walk(CXCursor cursor)
         {
             for (CXCursor child : C.Children(cursor))
@@ -559,6 +655,8 @@ namespace ReflectTool
                             item["values"].Add(v);
                         }
                     }
+                    if (RecordKind(kind))
+                        AddMissingPhysicalFields(item, C.getCursorType(child));
                     PutType(item);
                     if (RecordKind(kind))
                     {
@@ -626,6 +724,7 @@ namespace ReflectTool
             {
                 const auto& record = Types.Items[n];
                 if (!Eq(record.S("kind"), "Record") || !record.B("accessible") || record.I("size") <= 0 ||
+                    !record.S("bridge_reason").IsEmpty() ||
                     One(record.S("declaration"), "ClassTemplate|ClassTemplatePartialSpecialization"))
                     continue;
                 Text t = "::" + record.S("name");

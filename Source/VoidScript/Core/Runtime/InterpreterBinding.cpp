@@ -203,6 +203,8 @@ namespace VoidScriptRuntime
                                  const InterpreterHost& host,
                                  const CallBindings* bindings) -> bool
     {
+        if (program.IsDeferred || !AssemblyValidator::ValidateFinalStorage(program).Success)
+            return Fail(ExecutionError::InvalidOperand);
         SourceProgram = &program;
         Host = host;
         Bindings = bindings;
@@ -351,6 +353,7 @@ namespace VoidScriptRuntime
             PC = checked.Failure.Instruction;
             return Fail(ExecutionError::InvalidOperand, checked.Failure.Operand);
         }
+        ReceiverCell = FindCell(Text("this"));
         PC = 0;
         Error = {};
         return true;

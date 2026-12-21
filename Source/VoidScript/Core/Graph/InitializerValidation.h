@@ -201,6 +201,8 @@ struct InitializerValidation
         const auto type = input.IsLiteralType ? input : FunctionLookup(source, scope).ResolveType(input);
         if (type.Type == TypeInfo::Kind::Unresolved)
             return true; // Rechecked after specialization.
+        if (type.Type == TypeInfo::Kind::Bit)
+            return CompositeInitializer::PackBits(type, *value, nullptr, error);
         if (type.Format || type.IsArray())
         {
             TypeInfo format = type;

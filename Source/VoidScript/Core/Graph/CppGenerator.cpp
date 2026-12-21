@@ -7,8 +7,19 @@ CppGenerator::Result CppGenerator::Generate(const NodeLowerer::Module& module,
 {
     const auto& resolvedSymbols = module.ExpandedSource ? *module.ExpandedSource : symbols;
     FunctionLookup::CompilationScope lookupScope(resolvedSymbols);
-    Backend backend(module, resolvedSymbols, options);
     Result result;
+    Options effective = options;
+    if (effective.FinalCompile)
+    {
+        if (effective.BorrowedNativeState || effective.EmitNativeModule || module.HasDeferredBodies)
+        {
+            result.Error = Text("Final C++ compilation requires all bodies lowered and statically owned state; JIT borrowing and the loadable module ABI are not allowed.");
+            return result;
+        }
+        effective.FullyOptimize = true;
+        effective.OptimizeStorageAccess = true;
+    }
+    Backend backend(module, resolvedSymbols, effective);
     if (!backend.Generate(result.Source))
     {
         result.Source.Clear();

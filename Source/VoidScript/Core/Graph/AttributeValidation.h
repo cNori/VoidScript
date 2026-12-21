@@ -39,6 +39,14 @@ public:
 
 private:
     Issue& _issue;
+    Array<Issue>* _issues = nullptr;
+    bool Recover()
+    {
+        if (!_issues)
+            return false;
+        _issues->Add(_issue);
+        return true;
+    }
     AttributeValidation(const Source& source, Issue& issue) : _source(source), _issue(issue) {}
     static bool Is(const Token& token, const char* text)
     {
@@ -296,6 +304,16 @@ private:
                     return true;
         return false;
     }
+    TypeInfo FieldType(const IContainer* owner, const VariableDeclaration& field) const
+    {
+        // Enum members have the enum's identity; their storage declaration uses
+        // the underlying scalar only to define bits/layout.
+        if (field.Type == VariableDeclaration::Kind::EnumValue && owner &&
+            owner->GetKind() == IContainer::ContainerKind::Enum)
+            return FunctionLookup(_source, owner).ResolveType(
+                TypeInfo::FromName(DeclarationNames::Qualified(&_source, *owner).CStr()));
+        return FunctionLookup(_source, owner).ResolveType(field.DeclaredType);
+    }
     bool DataPath(const Tokens& tokens, const IContainer* context, TypeInfo& result) const
     {
         if (!tokens.Count() || tokens[0].kind != Token::Identifier)
@@ -323,7 +341,7 @@ private:
                 const auto* field = static_cast<const VariableDeclaration*>(anchor.Get());
                 if (field->Name.Equals(tokens[0].text))
                 {
-                    result = FunctionLookup(_source, chain[n - 1]).ResolveType(field->DeclaredType);
+                    result = FieldType(chain[n - 1], *field);
                     if (result.Type == TypeInfo::Kind::Unresolved)
                         result = field->DeclaredType;
                     found = true;
@@ -357,7 +375,7 @@ private:
                         const auto* field = static_cast<const VariableDeclaration*>(anchor.Get());
                         if (field->Name.Equals(tokens[n + 1].text))
                         {
-                            result = FunctionLookup(_source, c).ResolveType(field->DeclaredType);
+                            result = FieldType(c, *field);
                             at = n + 2;
                             found = true;
                             break;
@@ -396,7 +414,7 @@ private:
                 const auto* field = static_cast<const VariableDeclaration*>(anchor.Get());
                 if (field->Name.Equals(tokens[at + 1].text))
                 {
-                    result = FunctionLookup(_source, c).ResolveType(field->DeclaredType);
+                    result = FieldType(c, *field);
                     found = true;
                     break;
                 }
@@ -1061,37 +1079,37 @@ private:
         const auto* owner = dynamic_cast<const IContainer*>(anchor.Get());
         if (!owner)
             return true;
-        if (!SectionsAt(owner->Attributes, DeclarationTargets(*owner), owner))
+        if (!SectionsAt(owner->Attributes, DeclarationTargets(*owner), owner) && !Recover())
             return false;
         for (const auto& field : owner->Fields)
-            if (!Variable(*static_cast<const VariableDeclaration*>(field.Get()), owner))
+            if (!Variable(*static_cast<const VariableDeclaration*>(field.Get()), owner) && !Recover())
                 return false;
         for (const auto& parameter : owner->TemplateParameters)
-            if (!Format(parameter.Type, owner))
+            if (!Format(parameter.Type, owner) && !Recover())
                 return false;
         for (const auto& property : owner->Properties)
         {
             const auto* p = static_cast<const PropertyDeclaration*>(property.Get());
-            if (!Variable(*p, owner))
+            if (!Variable(*p, owner) && !Recover())
                 return false;
-            if (p->Getter && !Visit(p->Getter))
+            if (p->Getter && !Visit(p->Getter) && !Recover())
                 return false;
-            if (p->Setter && !Visit(p->Setter))
+            if (p->Setter && !Visit(p->Setter) && !Recover())
                 return false;
         }
         if (const auto* node = dynamic_cast<const NodeDeclaration*>(owner))
             for (const auto& instance : node->Instances)
             {
-                if (!SectionsAt(instance->Attributes, "node_usage,node_instance,call,expression", owner))
+                if (!SectionsAt(instance->Attributes, "node_usage,node_instance,call,expression", owner) && !Recover())
                     return false;
                 for (const auto& pin : instance->Pins)
-                    if (!SectionsAt(pin.Attributes, "argument,pin_usage,expression,value", owner))
+                    if (!SectionsAt(pin.Attributes, "argument,pin_usage,expression,value", owner) && !Recover())
                         return false;
             }
-        if (owner->GetKind() != IContainer::ContainerKind::Tag && !Scan(*owner))
+        if (owner->GetKind() != IContainer::ContainerKind::Tag && !Scan(*owner) && !Recover())
             return false;
         for (const auto& child : owner->Declarations)
-            if (!Visit(child))
+            if (!Visit(child) && !Recover())
                 return false;
         return true;
     }
@@ -1119,9 +1137,10 @@ public:
         }
         return false;
     }
-    static bool Validate(const Source& source, Issue& issue)
+    static bool Validate(const Source& source, Issue& issue, Array<Issue>* issues = nullptr)
     {
         AttributeValidation check(source, issue);
+        check._issues = issues;
         for (const auto& anchor : source.Anchors)
             if (!check.Index(anchor, Text()))
                 return false;
@@ -1132,8 +1151,8 @@ public:
                                nullptr))
                 return false;
         for (const auto& anchor : source.Anchors)
-            if (!check.Visit(anchor))
+            if (!check.Visit(anchor) && !check.Recover())
                 return false;
-        return true;
+        return !issues || issues->Count() == 0;
     }
 };

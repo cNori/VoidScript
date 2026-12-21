@@ -25,6 +25,17 @@ namespace VoidScriptRuntime
         ExecutionState InvokeGraphEntry(
             uintptr_t graph, const char* method, const char* entry, void* const* args = nullptr, size_t count = 0);
         bool Prepare(const char* owner, const char* method);
+        // Precompile previously used functions and retained callees without executing user code.
+        bool PrepareReplacement(const NodeLowerer::Module& previous);
+        bool CanReplace() const;
+        // Called by the host at an execution safe point. Requests are immutable snapshots.
+        bool TakeOptimizationRequest(AssemblyProgram& signature);
+        bool InstallOptimized(const AssemblyProgram& signature, AssemblyProgram body);
+        size_t CompiledFunctionCount() const;
+        NodeLowerer::Module CompiledSnapshot() const;
+        using CompiledDispatcher = bool (*)(void*, const AssemblyProgram&, uintptr_t,
+                                           void* const*, size_t, ExecutionState&);
+        void SetCompiledDispatcher(CompiledDispatcher, void* context);
         bool CreateRoot(const char* type);
         GraphLifetime::Reference* Root() const;
         bool PrepareObject(GraphLifetime::Reference&, const char* method);

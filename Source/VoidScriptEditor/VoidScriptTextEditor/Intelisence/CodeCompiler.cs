@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using System.Threading;
 
@@ -9,6 +11,7 @@ namespace VoidScript.Editor
         internal bool Success;
         internal string Error, Assembly;
         internal double Milliseconds;
+        internal CodeLanguage.Entry[] NativeSymbols = Array.Empty<CodeLanguage.Entry>();
     }
     // Compiler snapshots use the real project/type/lowering pipeline. No runtime
     // is created or lifecycle node invoked. Native includes build/load cached reflection bridges.
@@ -31,7 +34,22 @@ namespace VoidScript.Editor
                 try
                 {
                     var result = VECodeTools.CompileBuffer(source, _path);
-                    return new CodeCompileResult { Success = result.Success, Error = result.Error ?? "", Assembly = result.Assembly ?? "", Milliseconds = result.Milliseconds };
+                    var imports = new List<CodeLanguage.Entry>();
+                    foreach (var file in (result.NativeSources ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        try
+                        {
+                            foreach (var symbol in CodeSymbolTransport.Source(File.ReadAllText(file)))
+                                imports.Add(new CodeLanguage.Entry { Symbol = symbol, Path = file, ReadOnly = true });
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                    return new CodeCompileResult
+                    {
+                        Success = result.Success, Error = result.Error ?? "", Assembly = result.Assembly ?? "",
+                        Milliseconds = result.Milliseconds, NativeSymbols = imports.ToArray()
+                    };
                 }
                 finally { Interlocked.Decrement(ref _activeCount); }
             }, _lifetime.Token, "compile " + _path);

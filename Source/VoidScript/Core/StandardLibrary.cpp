@@ -53,7 +53,7 @@ Source StandardLibrary::Compose(const Source& source, const Text& librarySource,
         return defaults;
     return Compose(source, defaults, compilerDefaults);
 }
-Source StandardLibrary::Compose(const Source& source, const Source& defaults, bool compilerDefaults)
+Source StandardLibrary::Compose(const Source& source, const Source& defaults, bool compilerDefaults, bool preserveDeclarations)
 {
     Source combined = source;
     if (source.HasErrors())
@@ -69,7 +69,7 @@ Source StandardLibrary::Compose(const Source& source, const Source& defaults, bo
         auto* container = dynamic_cast<IContainer*>(anchor.Get());
         if (!container)
             continue;
-        if (SameTopName(source, DeclarationNames::Qualify(*container, Text())))
+        if (!preserveDeclarations && SameTopName(source, DeclarationNames::Qualify(*container, Text())))
         {
             // Separate native headers can extend the same API library. Preserve
             // overloads while importing repeated declarations only once.
@@ -95,7 +95,7 @@ Source StandardLibrary::Compose(const Source& source, const Source& defaults, bo
         }
         container->IsCompilerDefault = compilerDefaults;
         LockCore(anchor);
-        if (container->Name.Equals(Text("FlowControl")))
+        if (!preserveDeclarations && container->Name.Equals(Text("FlowControl")))
         {
             // Clone only this tiny library before filtering default imports.
             Source flow;

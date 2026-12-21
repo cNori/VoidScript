@@ -32,7 +32,7 @@ namespace VoidScript.Editor
         private static bool Identifier(string text) => text.Length > 0 && (char.IsLetter(text[0]) || text[0] == '_') && text.All(CodeLanguage.IsIdentifier);
         private static bool Container(string word) => word == "graph" || word == "blueprint" || word == "struct" || word == "interface" || word == "library" || word == "enum";
         private static bool Function(string word) => word == "node" || word == "asm" || word == "macro" || word == "event";
-        private bool Type(string name) => _types.Contains(name) || CodeLanguage.IsTypeName(name) || CodeLanguage.LiteralTypes.Contains(name) || name.StartsWith("const_", StringComparison.Ordinal) || name == "Wildcard" || name == "pointer" || name == "exec";
+        private bool Type(string name) => _types.Contains(name) || CodeLanguage.IsTypeName(name) || CodeLanguage.LiteralTypes.Contains(name) || name == "Wildcard" || name == "pointer" || name == "exec";
         private string Word(int at) => at >= 0 && at < _tokens.Count ? _tokens[at].Text : "";
         private int End(int at, int limit) => _close.TryGetValue(at, out int end) && end < limit ? end : limit;
         private Scope NewScope(int start, int end, Scope parent, bool container = false)

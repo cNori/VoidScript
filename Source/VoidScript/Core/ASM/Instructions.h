@@ -150,6 +150,7 @@ public:
 
         FlowKind DefincionFlow = Input;
         TypeInfo DefincionType;
+        bool IsBitField = false;
         const VariableDeclaration* StorageDeclaration = nullptr;
         SyntaxKind Syntax = SyntaxKind::Unknown;
         OperandKind Operand = OperandKind::Unresolved;

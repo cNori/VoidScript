@@ -447,7 +447,10 @@ bool FunctionLookup::TryResolveType(const TypeInfo& input,
     for (auto& node : format->Nodes)
         if (node.Form == TypeFormat::Kind::Named)
         {
+            const auto shape = node.Type.ArrayShape;
             node.Type = ResolveNamedType(TypeInfo::FromName(node.SourceName.CStr()), context);
+            if (node.Type.Type == TypeInfo::Kind::Bit)
+                node.Type.ArrayShape = shape;
             if (node.Type.SymbolId)
                 node.SourceName = node.Type.Name;
             if (node.Type.Type == TypeInfo::Kind::Unresolved && !node.Type.Name.Equals(Text("exec")))
@@ -1082,7 +1085,7 @@ bool FunctionLookup::AcceptsRestriction(const TypeInfo& restriction,
                 Text value = actual.Format ? actual.Format->Spelling(actual.Format->Root) : actual.Name;
                 if (actual.IsLiteralType && !actual.Format)
                 {
-                    value = Text("const_");
+                    value = Text("const ");
                     value.Append(actual.Name);
                 }
                 for (const auto& old : *captures)

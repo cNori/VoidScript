@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,11 +16,12 @@ namespace VoidScript.Editor
         private static LLMLinkPipeServer _server;
         private static ContextMenuButton _button;
         private static FlaxEditor.Editor _editor;
-        private static string _root,_marker,_pipe,_endpoint,_status="{}";
+        private static string _root,_marker,_pipe,_endpoint,_status="{}",_runtimeStatus="{}";
+        private static long _nextRuntimeSample;
         private static bool _reloading;
         private static volatile bool _closing;
         private static int _rpcCompiles;
-        private static readonly string[] Methods={"project.info","editor.status","compiler.compile","file.read","file.write","server.methods","standard.source","source.open","source.inspect","source.addDeclaration","source.addMember","source.setField","source.readField","source.generate","source.lower","node.generate","node.build","node.resolve","node.specialize","node.assembly","graph.open","graph.declare","graph.addNode","graph.inspect","graph.generate","graph.setInput","graph.setAttributes","graph.removeNode","graph.members","graph.assembly","assembly.validate","assembly.preprocess","assembly.inlineAccessors","assembly.registers","assembly.execute","assembly.resume"};
+        private static readonly string[] Methods={"project.info","editor.status","runtime.status","compiler.compile","file.read","file.write","server.methods","standard.source","source.open","source.inspect","source.addDeclaration","source.addMember","source.setField","source.readField","source.generate","source.lower","node.generate","node.build","node.resolve","node.specialize","node.assembly","graph.open","graph.declare","graph.addNode","graph.inspect","graph.generate","graph.setInput","graph.setAttributes","graph.removeNode","graph.members","graph.assembly","assembly.validate","assembly.preprocess","assembly.inlineAccessors","assembly.registers","assembly.execute","assembly.resume"};
         internal static void Initialize(FlaxEditor.Editor editor, string endpointFile = null)
         {
             _editor=editor;_root=Path.GetFullPath(Globals.ProjectFolder);_reloading=false;_closing=false;
@@ -54,6 +56,29 @@ namespace VoidScript.Editor
                 string error=_server.LastError;_server.Dispose();_server=null;_button.Text="VoidScript: Start MCP Link";
                 if(!string.IsNullOrEmpty(error))FlaxEngine.Debug.LogWarning("VoidScript MCP link: "+error);
             }
+            if(_server!=null&&Environment.TickCount64>=_nextRuntimeSample)
+            {
+                _nextRuntimeSample=Environment.TickCount64+100;
+                var runtimes=new List<object>();
+                void Visit(Actor actor)
+                {
+                    foreach(var script in actor.Scripts)
+                        if(script is VEInterpreter runtime)
+                        {
+                            var functions=new List<object>();
+                            foreach(var entry in runtime.GetFunctionExecution())
+                                functions.Add(new{owner=entry.Owner,name=entry.Name,nativeCalls=entry.NativeCalls,
+                                    interpreterEntries=entry.InterpreterEntries,failedNativeCalls=entry.FailedNativeCalls,
+                                    nativeReady=entry.NativeReady,preservedNative=entry.PreservedNative,diagnostic=entry.Diagnostic});
+                            runtimes.Add(new{actor=actor.Name,id=runtime.ID.ToString(),revision=runtime.Revision,running=runtime.Running,
+                                usingNative=runtime.UsingNative,isCompiling=runtime.IsCompiling,
+                                compilingFunction=runtime.CompilingFunction,error=runtime.LastError,functions});
+                        }
+                    foreach(var child in actor.Children)Visit(child);
+                }
+                foreach(var scene in Level.Scenes)Visit(scene);
+                Volatile.Write(ref _runtimeStatus,JsonSerializer.Serialize(new{ok=true,isPlayMode=FlaxEditor.Editor.IsPlayMode,runtimes}));
+            }
             Volatile.Write(ref _status,JsonSerializer.Serialize(new{ok=true,editorConnected=true,linkRunning=_server!=null,projectRoot=_root,projectFile=VoidScriptProject.FilePath,pipe=_pipe,processId=Environment.ProcessId,isPlayMode=FlaxEditor.Editor.IsPlayMode,isCompilingScripts=ScriptsBuilder.IsCompiling,sourceCompileJobs=CodeCompiler.ActiveCount,rpcCompileJobs=Volatile.Read(ref _rpcCompiles),backgroundJobs=EditorBackgroundWork.Describe(),isReloading=_reloading}));
         }
         private static string Field(JsonElement parameters,string name,bool required=false)
@@ -78,7 +103,11 @@ namespace VoidScript.Editor
                 if(!root.TryGetProperty("id",out var requestId))return "{}";id=requestId.Clone();
                 string method=root.GetProperty("method").GetString();var args=root.GetProperty("params");
                 object result;
-                if(method=="editor.status"||method=="project.info")
+                if(method=="runtime.status")
+                {
+                    using var status=JsonDocument.Parse(Volatile.Read(ref _runtimeStatus));result=status.RootElement.Clone();
+                }
+                else if(method=="editor.status"||method=="project.info")
                 {
                     using var status=JsonDocument.Parse(Volatile.Read(ref _status));result=status.RootElement.Clone();
                 }

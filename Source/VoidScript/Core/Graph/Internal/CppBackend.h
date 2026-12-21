@@ -79,7 +79,13 @@ struct CppGenerator::Backend
     Text Reg(size_t reg, K type);
     Text Literal(const P& p);
     Text CallbackOperand(const AssemblyProgram::Callback& callback);
-    Text Operand(const P& p, const State& state, bool output = false, K written = K::Unresolved);
+    struct PackedWordBit
+    {
+        Text Index;
+        K Carrier = K::Unresolved;
+    };
+    Text Operand(const P& p, const State& state, bool output = false, K written = K::Unresolved,
+                 PackedWordBit* wordBit = nullptr);
 
     Text MemoryBound(const MemoryRange::Bound& bound, const State& state, Text& body);
     bool MemorySpan(const P& range, const State& state, const Text& base, const char* prefix, Text& body);
@@ -93,6 +99,9 @@ struct CppGenerator::Backend
     size_t StructuredBranches = 0, StructuredLoops = 0, UnstructuredFunctions = 0;
     bool StructureBody(const Text& flat, const VEUtils::Array<size_t>& offsets, Text& structured);
 
+    // C++ access planning only: VASM and its instruction order remain unchanged.
+    VEUtils::Array<unsigned char> ReceiverAccess; // 0=ordinary, 1=resolve payload, 2=reuse payload.
+    bool PlanStorageAccess();
     bool Body(Text& output);
     Text FormatInitializer(const TypeInfo& input, const VariableDeclaration::Value* value, bool typedArray = false);
 
@@ -128,7 +137,8 @@ struct CppGenerator::Backend
 
     // Only host-supported scalar entry signatures are exposed;
     // generated functions still call one another directly with their normal types.
-    bool EmitNativeModule(Text& output);
+    bool EmitNativeModule(Text& output, const Text* cookedRoot = nullptr);
+    bool EmitCookedModule(Text& output);
 
     bool Generate(Text& output);
 };

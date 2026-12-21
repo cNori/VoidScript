@@ -50,8 +50,9 @@ namespace VoidScriptRuntime
             for (const auto& slot : Program->Slots)
                 if (slot.Name.Equals(name) && !slot.IsInput && !slot.IsOutput && slot.Declaration &&
                     slot.Declaration->HasDefault && slot.Declaration->Default &&
-                    (slot.Declaration->Default->IsArray || slot.Declaration->Default->IsGroup) &&
-                    (slot.Type.IsArray() || slot.Type.Format || slot.Type.Type == TypeInfo::Kind::Struct))
+                    (slot.Type.Type == TypeInfo::Kind::Bit ||
+                     ((slot.Declaration->Default->IsArray || slot.Declaration->Default->IsGroup) &&
+                      (slot.Type.IsArray() || slot.Type.Format || slot.Type.Type == TypeInfo::Kind::Struct))))
                 {
                     cell.Initializer = slot.Declaration;
                     cell.InitializerType = slot.Type;
@@ -121,7 +122,7 @@ namespace VoidScriptRuntime
                     if (AssemblyValidator::Resolve(probe, context).Success)
                     {
                         auto arrayType = probe.Code[0].Paramiters[1].DefincionType;
-                        if (arrayType.IsArray())
+                        if (arrayType.IsArray() || arrayType.IsPackedBitArray())
                         {
                             const size_t current = CellCount++;
                             const size_t receiver = AddCell(base, false, false, false, false, &arrayType);
@@ -133,6 +134,7 @@ namespace VoidScriptRuntime
                             auto& element = Cells[current];
                             element.IsArrayElement = true;
                             element.InlineArray = !arrayType.Format;
+                            element.PackedBitCount = arrayType.PackedBitCount();
 
                             element.Receiver = receiver;
                             element.MemberType = *type;
@@ -246,8 +248,9 @@ namespace VoidScriptRuntime
                         continue;
                     TypeInfo fieldType;
                     size_t offset = 0;
+                    MemoryLayout::BitSlice bits;
                     if (!MemoryLayout::Member(
-                            *receiverType, member, Host.Symbols, Program->Declaration, fieldType, offset))
+                            *receiverType, member, Host.Symbols, Program->Declaration, fieldType, offset, &bits))
                         continue;
                     const size_t current = CellCount++;
                     const size_t receiver = AddCell(receiverName, false, false, false, false, receiverType);
@@ -263,6 +266,12 @@ namespace VoidScriptRuntime
                     field.MemberOffset = offset;
 
                     field.Storage = {nullptr, layout.Size, Interpreter::ScalarType(layout.Primitive), readOnly};
+                    if (bits.Width)
+                        field.Storage = {nullptr, (bits.Offset + bits.Width + 7) / 8,
+                                         Interpreter::ScalarType(fieldType), readOnly || bits.ReadOnly,
+                                         bits.Offset, bits.Width, true};
+                    else if (fieldType.PackedBitCarrier() != TypeInfo::Kind::Unresolved)
+                        field.Storage.BitWidth = static_cast<unsigned>(fieldType.PackedBitCount());
                     return current;
                 }
         }
@@ -384,7 +393,24 @@ namespace VoidScriptRuntime
                 for (const auto& slot : Program->Slots)
                     if (slot.Name.Equals(name) && slot.IsAddressTaken)
                         addressTaken = true;
-                if (type && (addressTaken || (!parameter && type->Type == TypeInfo::Kind::Enum)) &&
+                if (type && type->PackedBitCount() > 64)
+                {
+                    MemoryLayout::Info layout;
+                    if (!MemoryLayout::Get(*type, Host.Symbols, Program->Declaration, layout))
+                        return None;
+                    if (!parameter)
+                    {
+                        cell.Owned = calloc(1, layout.Size);
+                        if (!cell.Owned)
+                        {
+                            Fail(ExecutionError::OutOfMemory);
+                            return None;
+                        }
+                    }
+                    cell.Storage = {cell.Owned, layout.Size, Scalar::Opaque, readOnly};
+                }
+                else if (type && (addressTaken || (!parameter && (type->Type == TypeInfo::Kind::Enum ||
+                                                                 type->Type == TypeInfo::Kind::Bit))) &&
                     Interpreter::ScalarSize(Interpreter::ScalarType(*type)))
                 {
                     const size_t width = Interpreter::ScalarSize(Interpreter::ScalarType(*type));
@@ -426,6 +452,8 @@ namespace VoidScriptRuntime
         // Host capacity may exceed the object's size. Value copies and memory
         // payloads use the type's width, not the available backing capacity.
         const size_t scalarSize = Interpreter::ScalarSize(cell.Storage.Type);
+        if (type && type->Type == TypeInfo::Kind::Bit && scalarSize && !cell.Storage.BitWidth)
+            cell.Storage.BitWidth = static_cast<unsigned>(type->PackedBitCount());
         if (scalarSize)
             cell.Storage.Size = scalarSize;
         // Managed out values use the caller's constructed storage, as native out T& does.
@@ -568,7 +596,16 @@ namespace VoidScriptRuntime
             {
                 auto& cell = Cells[n];
                 Text error;
-                if (cell.InitializerType.Format || cell.InitializerType.Type == TypeInfo::Kind::Struct)
+                if (cell.InitializerType.Type == TypeInfo::Kind::Bit)
+                {
+                    CompositeInitializer::BitBytes bytes;
+                    if (!CompositeInitializer::PackBits(cell.InitializerType, *cell.Initializer->Default, &bytes, error))
+                        return Fail(ExecutionError::InvalidType);
+                    memset(cell.Storage.Address, 0, cell.Storage.Size);
+                    if (bytes.Count())
+                        memcpy(cell.Storage.Address, &bytes[0], bytes.Count());
+                }
+                else if (cell.InitializerType.Format || cell.InitializerType.Type == TypeInfo::Kind::Struct)
                 {
                     if (!cell.Composite.Configure(cell.InitializerType,
                                                   Host.Symbols,

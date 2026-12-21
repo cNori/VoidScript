@@ -1,1 +1,1 @@
-struct Flag : const_bool {} library BadInitializer { Flag Value = "false"; }
+struct Flag : const bool {} library BadInitializer { Flag Value = "false"; }

@@ -63,6 +63,7 @@ public:
     // Compiler-derived native field metadata; not serialized into editable source.
     bool HasNativeField = false, NativeFieldAccessible = false, NativeFieldStatic = false, NativeFieldBit = false;
     int64_t NativeFieldOffsetBits = -1;
+    int32_t NativeFieldBitWidth = -1;
     TypeInfo DeclaredType;
     VEUtils::String Name;
     VEUtils::Array<Source::AttributeSection> Attributes;

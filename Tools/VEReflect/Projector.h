@@ -364,7 +364,10 @@ namespace ReflectTool
                 {
                     const Text reader = StaticReaderName(f), type = Type(f["result"]);
                     append("[External(\"C++\", " + Quote(f.S("signature")) + ")]\nnode " + reader + "(out " + type + " value) pure;");
-                    append(type + " " + f.S("name") + "\n{\n    [External(\"C++\", " + Quote(f.S("signature")) + ")]\n    get\n    {\n        node result = " + reader + "();\n        " + CopyPropertyResult(f["result"]) + "\n    }\n}");
+                    // Preserve the native reader for Flax string view constants.
+                    // A property wrapper would require an unsupported record temporary.
+                    if (!One(BaseType(f["result"]), "StringAnsiView|StringView"))
+                        append(type + " " + f.S("name") + "\n{\n    [External(\"C++\", " + Quote(f.S("signature")) + ")]\n    get\n    {\n        node result = " + reader + "();\n        " + CopyPropertyResult(f["result"]) + "\n    }\n}");
                 }
                 else append(Replace(Accepted[n].Body,Text("& nativeThis"),Text("& this")));
             }
@@ -407,9 +410,18 @@ namespace ReflectTool
                 if (f.I("flags") & V::Static)
                     out.Append("; static");
                 if (f.I("flags") & V::BitField)
-                    out.Append("; bit width " + Num(f.I("width")));
+                {
+                    const auto width = f.I("width");
+                    out.Append("; bit width " + Num(width));
+                    if (width > 0)
+                    {
+                        value = Text(f["type"]["layers"].Items[0].I("qualifiers") & V::Const ? "const bit" : "bit");
+                        if (width != 1)
+                            value.Append("[" + Num(width) + "]");
+                    }
+                }
                 out.Append("\n");
-                if (!value.IsEmpty() && !(f.I("flags") & V::Static))
+                if (!value.IsEmpty() && Ident(f.S("name")) && !(f.I("flags") & V::Static))
                     out.Append("    " + value + " " + f.S("name") + ";\n");
                 else
                 {

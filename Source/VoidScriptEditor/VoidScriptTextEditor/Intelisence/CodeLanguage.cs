@@ -25,7 +25,7 @@ namespace VoidScript.Editor
     {
         internal string Text, Detail, Path, Origin, Source;
         internal int Line;
-        internal bool IsCallable;
+        internal bool IsCallable, ReadOnly;
     }
     internal sealed class DeclarationEdit
     {
@@ -89,12 +89,13 @@ namespace VoidScript.Editor
     internal static partial class CodeLanguage
     {
         internal static readonly HashSet<string> Keywords = new HashSet<string>((
-            "tag namespace using graph struct union enum interface library blueprint node asm macro event global base this in out const pure async local softref public private protected internal goto return get set typeof true false null const_bool const_byte const_ubyte const_short const_ushort const_int const_uint const_long const_ulong const_half const_float const_double const_char const_char8 const_char16").Split(' '));
-        internal static readonly HashSet<string> LiteralTypes = new HashSet<string>(("bool byte ubyte short ushort int uint long ulong half float double char char16").Split(' '));
+            "tag namespace using graph struct union enum interface library blueprint node asm macro event global base this in out const pure async local softref public private protected internal goto return get set typeof true false null").Split(' '));
+        internal static readonly HashSet<string> LiteralTypes = new HashSet<string>(("bit bool byte ubyte short ushort int uint long ulong half float double char char16").Split(' '));
         internal sealed class Entry
         {
             internal VECodeSymbol Symbol;
             internal string Path, Source;
+            internal bool ReadOnly;
         }
         private static Task<Entry[]> _libraries;
         private sealed class CachedFile { internal long Stamp, Length; internal Entry[] Entries; }
@@ -344,7 +345,7 @@ namespace VoidScript.Editor
             while (prefix >= 0 && (before[prefix].Text == "const" || before[prefix].Text == "in" || before[prefix].Text == "out" || before[prefix].Text == "softref")) prefix--;
             // A closed container body is not a synthetic type group followed by a new name.
             if (prefix >= 0 && (Container(before[prefix].Text) || before[prefix].Text == ":" && (prefix == 0 || !new[] {"public", "private", "protected", "internal"}.Contains(before[prefix-1].Text)))) return false;
-            return LiteralTypes.Contains(type) || type.StartsWith("const_",StringComparison.Ordinal) && LiteralTypes.Contains(type.Substring(6) == "char8" ? "char" : type.Substring(6)) || type == "exec" || IsTypeName(type) ||
+            return LiteralTypes.Contains(type) || type == "exec" || IsTypeName(type) ||
                 doc.Symbols.Any(symbol => symbol.Name == type && (Container(symbol.Kind) || symbol.Kind == "template"));
         }
         internal static bool IsAssemblyContext(CodeAnalysis doc, int caret)
@@ -417,7 +418,7 @@ namespace VoidScript.Editor
                 }
             }
             if (initializer || braces > 0 || square > 0 || round > 0) return null;
-            if (kind == "struct" && tokens.Skip(declaration + 2).Take(open - declaration - 2).Any(t => t.Text == "const" || t.Text.StartsWith("const_",StringComparison.Ordinal))) return "literal struct";
+            if (kind == "struct" && tokens.Skip(declaration + 2).Take(open - declaration - 2).Any(t => t.Text == "const")) return "literal struct";
             return kind;
         }
         private static string ReceiverType(string receiver,string owner,string function,Entry[] all,Dictionary<string,string> aliases)
@@ -463,7 +464,7 @@ namespace VoidScript.Editor
             if (kind == "enum" || kind == "union fields") return Array.Empty<string>();
             var words = new List<string> {"public", "private", "protected", "internal", "const"};
             if (kind != "interface") words.Add("softref");
-            words.AddRange(Keywords.Where(word=>word.StartsWith("const_",StringComparison.Ordinal)));
+
             if (kind == "struct") words.Add("union");
             if (kind == "interface") words.Add("event");
             else if (kind == "graph" || kind == "library" || kind == "blueprint" || kind == "struct") words.AddRange(new[] {"node", "asm", "macro", "event"});
@@ -516,7 +517,7 @@ namespace VoidScript.Editor
             Action<string, string, Entry> add = (text, detail, e) =>
             {
                 if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    results.Add(new CodeSuggestion { Text = text, IsCallable = e != null && Callable(e.Symbol.Kind), Detail = detail + (string.IsNullOrEmpty(e?.Symbol.NativeInfo) ? "" : "\n" + e.Symbol.NativeInfo), Path = e?.Path, Source = e?.Source, Line = e?.Symbol.StartLine ?? 0, Origin = !string.IsNullOrEmpty(e?.Path) ? System.IO.Path.GetFileName(e.Path) + ":" + (e.Symbol.StartLine + 1) : e != null ? e.Symbol.Kind == "instruction" ? "VASM" : "native" : detail == "keyword" ? "keyword" : detail.StartsWith("compiler", StringComparison.Ordinal) ? "compiler" : "local" });
+                    results.Add(new CodeSuggestion { Text = text, IsCallable = e != null && Callable(e.Symbol.Kind), Detail = detail + (string.IsNullOrEmpty(e?.Symbol.NativeInfo) ? "" : "\n" + e.Symbol.NativeInfo), Path = e?.Path, Source = e?.Source, ReadOnly = e?.ReadOnly ?? false, Line = e?.Symbol.StartLine ?? 0, Origin = !string.IsNullOrEmpty(e?.Path) ? System.IO.Path.GetFileName(e.Path) + ":" + (e.Symbol.StartLine + 1) : e != null ? e.Symbol.Kind == "instruction" ? "VASM" : "native" : detail == "keyword" ? "keyword" : detail.StartsWith("compiler", StringComparison.Ordinal) ? "compiler" : "local" });
             };
             if (member)
             {
@@ -578,6 +579,27 @@ namespace VoidScript.Editor
             if (end == doc.Source.Length || !IsIdentifier(doc.Source[end]))
             { if (end == 0 || !IsIdentifier(doc.Source[end - 1])) return null; end--; }
             while (end < doc.Source.Length && IsIdentifier(doc.Source[end])) end++;
+            if (doc.Tokens.Any(t => t.Trivia && position >= t.Start && position < t.End))
+                return null;
+            var tokens = doc.Tokens.Where(t => !t.Trivia && t.End <= end).ToList();
+            int last = tokens.Count - 1;
+            int first = last;
+            while (first >= 2 && tokens[first - 1].Text == "." && tokens[first - 2].Text.All(IsIdentifier))
+                first -= 2;
+            if (first >= 0 && first < last)
+            {
+                string qualified = string.Concat(tokens.Skip(first).Select(t => t.Text));
+                var definition = Entries(doc, path, librarySnapshot).Where(e =>
+                    Container(e.Symbol.Kind) && e.Symbol.QualifiedName == qualified &&
+                    (!string.IsNullOrEmpty(e.Path) || !string.IsNullOrEmpty(e.Source)))
+                    .OrderBy(e => e.Symbol.Kind == "library").FirstOrDefault();
+                if (definition != null)
+                    return new CodeSuggestion
+                    {
+                        Text = definition.Symbol.Name, Path = definition.Path, Source = definition.Source,
+                        Line = definition.Symbol.StartLine, ReadOnly = definition.ReadOnly
+                    };
+            }
             var entries = Complete(doc, path, end, out int start, librarySnapshot);
             string name = doc.Source.Substring(start, end - start);
             return entries.FirstOrDefault(e => e.Text == name && (!string.IsNullOrEmpty(e.Path) || !string.IsNullOrEmpty(e.Source)));

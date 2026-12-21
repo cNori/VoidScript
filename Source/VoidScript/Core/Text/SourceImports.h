@@ -17,6 +17,20 @@ struct SourceImports
         bool (*ResolveInclude)(void*, const Text&, const Source::Import&, Text&) = nullptr;
         bool (*ImportCpp)(void*, const Text&, Source&, Text&) = nullptr;
     };
+    static void SetDeclarationPaths(Source& source, const Text& path)
+    {
+        const auto mark = [&](auto&& self, const Source::Anchor& anchor) -> void
+        {
+            if (auto* declaration = dynamic_cast<IContainer*>(anchor.Get()))
+            {
+                declaration->DiagnosticFile = path;
+                for (const auto& child : declaration->Declarations)
+                    self(self, child);
+            }
+        };
+        for (const auto& anchor : source.Anchors)
+            mark(mark, anchor);
+    }
     static bool Load(const Text& input,
                      const Text& path,
                      const Host& host,
@@ -81,6 +95,7 @@ struct SourceImports
                 error = SourceDiagnostics::Format(SourceDiagnostics::FirstError(diagnosticStart), file, text);
                 return false;
             }
+            SetDeclarationPaths(parsed, file);
             if (root)
                 result = parsed;
             else

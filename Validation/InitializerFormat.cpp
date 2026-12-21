@@ -33,7 +33,7 @@ int main()
         {"const bool[2] Values = [];",true,""},
         {"const char[] Text = \"abc\";",true,""},
         {"const char16[] Text = u\"abc\";",true,""},
-        {"const {const_char[count] Value}[count] Text = {\"A\",\"BB\"};",true,""},
+        {"const {const char[count] Value}[count] Text = {\"A\",\"BB\"};",true,""},
         {"const {bool A,bool B}[] Values = [{true,false},{false,true}];",true,""},
         {"const {bool A,bool B}[] Values = [{true,1}];",false,"bool value"}
     };

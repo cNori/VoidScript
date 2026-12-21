@@ -125,7 +125,8 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
             return Fail("Graph member call has no explicit receiver operand.");
         firstArgument = 2;
         const bool own = op.Paramiters[1].ParamiterText.Equals(Text("this"));
-        if (own && EmitInstanceBody && GraphConstructor(Programs[target]) && !NativeConstructor(Programs[target]))
+        if (own && EmitInstanceBody && GraphConstructor(*Current) &&
+            GraphConstructor(Programs[target]) && !NativeConstructor(Programs[target]))
         {
             methodReceiver = Text("this");
             methodName = Text("__ve_");
@@ -204,6 +205,33 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
             afterCall.Append(" = ");
             afterCall.Append(temporary);
             afterCall.Append(" ? 1 : 0;\n");
+        }
+        else if (!native && Resolve(pin->DeclaredType).Type == K::Bit &&
+                 (output || pin->IsReference) && AssemblyRegister::TryParse(op.Paramiters[i].ParamiterText, booleanRegister))
+        {
+            const auto type = Resolve(pin->DeclaredType);
+            if (type.PackedBitCount() > 64)
+                return Fail("Packed bit arrays cannot be passed in a register.");
+            Text temporary("vs_bit_call_");
+            temporary.Append(Number(PC));
+            temporary.Append("_");
+            temporary.Append(Number(i));
+            body.Append("    ");
+            body.Append(Type(type));
+            body.Append(" ");
+            body.Append(temporary);
+            body.Append(" = ");
+            body.Append(output ? Text("{}") : Operand(op.Paramiters[i], state));
+            body.Append(";\n");
+            args.Append(temporary);
+            if (!pin->IsConst)
+            {
+                afterCall.Append("    ");
+                afterCall.Append(Reg(booleanRegister, type.PackedBitCarrier()));
+                afterCall.Append(" = ");
+                afterCall.Append(temporary);
+                afterCall.Append(";\n");
+            }
         }
         else if (!native && pin->DeclaredType.Format && pin->DeclaredType.IsArray() &&
                  StorageType(op.Paramiters[i]).IsArray() && !StorageType(op.Paramiters[i]).Format)
@@ -336,7 +364,7 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
             if (target != None)
                 usedLabels[target] = 1;
         }
-    if (!Analyze())
+    if (!Analyze() || !PlanStorageAccess())
         return false;
     if (States[Current->Code.Count() - 1].Reachable)
     {
@@ -349,6 +377,7 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
     }
     if (NativeEntryPC)
         usedLabels[NativeEntryPC] = 1;
+    PC = Current->Code.Count(); // Non-instruction lifecycle emission cannot use a region payload.
     if (Current->Declaration && !Current->Declaration->LiteralBaseField.IsEmpty())
         output.Append(LiteralBaseInitialization(*Current));
     Text body;
@@ -366,6 +395,12 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
         const auto& op = Current->Code[PC];
         const auto& state = States[PC];
         const auto after = Transfer(op, state);
+        if (ReceiverAccess[PC] == 1)
+        {
+            body.Append("    __ve_receiver_data=vs_graph_get(");
+            body.Append(ReceiverObject());
+            body.Append(");\n");
+        }
         if (op.Kind == I::Label)
         {
             if (usedLabels[PC])
@@ -458,7 +493,17 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
         {
             expression = Operand(op.Paramiters[1], state);
             const auto type = StorageType(op.Paramiters[1]);
-            if (op.Kind == I::Load && (type.IsArray() || type.Type == K::Struct))
+            const size_t width = type.PackedBitCount();
+            if (op.Paramiters[1].IsBitField && width && width < 64)
+            {
+                Text masked("(static_cast<uint64_t>(");
+                masked.Append(expression);
+                masked.Append(") & UINT64_C(");
+                masked.Append(Number((uint64_t(1) << width) - 1));
+                masked.Append("))");
+                expression = masked;
+            }
+            if (op.Kind == I::Load && (type.IsArray() || type.Type == K::Struct || type.PackedBitCount() > 64))
             {
                 Text address("const_cast<void*>(static_cast<const void*>(&(");
                 address.Append(expression.CStr());
@@ -676,11 +721,34 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
                 (source == K::Pointer) != (result == K::Pointer))
                 return Fail("pointer has no implicit conversion to or from integers or other scalar types.");
         }
-        const auto destination = Operand(op.Paramiters[dest], after, true, result);
+        PackedWordBit wordBit;
+        const auto destination = Operand(op.Paramiters[dest], after, true, result, &wordBit);
+        const size_t bitWidth = StorageType(op.Paramiters[dest]).PackedBitCount();
+        if (!AssemblyRegister::HasSyntax(op.Paramiters[dest].ParamiterText) && bitWidth && bitWidth < 64)
+        {
+            Text packed("(static_cast<uint64_t>(");
+            packed.Append(expression);
+            packed.Append(") & UINT64_C(");
+            packed.Append(Number((uint64_t(1) << bitWidth) - 1));
+            packed.Append("))");
+            expression = packed;
+        }
         body.Append("    ");
         body.Append(destination.CStr());
         body.Append(" = ");
-        if (StorageType(op.Paramiters[dest]).Type == K::Enum)
+        if (!wordBit.Index.IsEmpty())
+        {
+            Text update("vs_update_word_bit(static_cast<uint64_t>(");
+            update.Append(destination);
+            update.Append("),");
+            update.Append(wordBit.Index);
+            update.Append(",");
+            update.Append(expression);
+            update.Append(")");
+            body.Append(Cast(ScalarName(wordBit.Carrier), update));
+        }
+        else if (StorageType(op.Paramiters[dest]).Type == K::Enum &&
+                 !AssemblyRegister::HasSyntax(op.Paramiters[dest].ParamiterText))
             body.Append(Cast(Type(StorageType(op.Paramiters[dest])).CStr(), expression));
         else if (const char* type = ScalarName(result))
             body.Append(Cast(type, expression).CStr());
@@ -709,6 +777,14 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
             body = static_cast<Text&&>(entered);
         }
     }
+    for (const auto access : ReceiverAccess)
+        if (access == 1)
+        {
+            output.Append("    ");
+            output.Append(RecordName(Current->Owner));
+            output.Append("::Data* __ve_receiver_data;\n");
+            break;
+        }
     for (size_t r = 0; r < 100; ++r)
         for (size_t t = 1; t < 32; ++t)
             if (Used[r][t])
@@ -739,7 +815,8 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
                 output.Append(Initializer(local));
             }
             else if (slot.Declaration && slot.Declaration->HasDefault && slot.Declaration->Default &&
-                     (slot.Declaration->Default->IsArray || slot.Declaration->Default->IsGroup))
+                     (slot.Type.Type == K::Bit || slot.Declaration->Default->IsArray ||
+                      slot.Declaration->Default->IsGroup))
             {
                 output.Append("=");
                 output.Append(FormatInitializer(slot.Type, slot.Declaration->Default.Get()));

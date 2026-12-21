@@ -45,6 +45,8 @@ API_STRUCT(Namespace = "VoidScript.Editor") struct VOIDSCRIPTEDITOR_API VECodeCo
     API_FIELD() String Error;
     /// <summary>Typed optimized VoidAssembly from this source snapshot.</summary>
     API_FIELD() String Assembly;
+    /// <summary>Newline-separated generated source paths for native dependencies of the compiled buffer.</summary>
+    API_FIELD() String NativeSources;
     /// <summary>Elapsed compiler time.</summary>
     API_FIELD() double Milliseconds = 0;
 };

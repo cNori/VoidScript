@@ -3,6 +3,29 @@
 #include "Engine/Platform/CriticalSection.h"
 #include "Engine/Core/Collections/Array.h"
 
+/// Per-function dispatch counters for the current source revision. Inlined calls
+/// execute inside their native parent's unit and do not enter dispatch separately.
+API_STRUCT(Namespace = "VoidScript") struct VOIDSCRIPT_API VEFunctionExecution
+{
+    DECLARE_SCRIPTING_TYPE_MINIMAL(VEFunctionExecution);
+    /// Declaring graph or library.
+    API_FIELD() String Owner;
+    /// Callable name; overloaded functions have separate entries.
+    API_FIELD() String Name;
+    /// Invocations that actually entered the generated native module.
+    API_FIELD() uint64 NativeCalls = 0;
+    /// Entries routed to the instruction interpreter.
+    API_FIELD() uint64 InterpreterEntries = 0;
+    /// Native invocations that reported failure; never retried in the interpreter.
+    API_FIELD() uint64 FailedNativeCalls = 0;
+    /// Whether a matching native unit is currently loaded and callable.
+    API_FIELD() bool NativeReady = false;
+    /// Whether this native unit was reused from the previous source revision.
+    API_FIELD() bool PreservedNative = false;
+    /// Reason native compilation is unavailable or failed for this function.
+    API_FIELD() String Diagnostic;
+};
+
 /// Hosts a marked VoidScript program entry, graph callbacks or a library module.
 API_CLASS(Namespace = "VoidScript", Attributes = "FlaxEngine.Category(\"VoidScript\")")
 class VOIDSCRIPT_API VEInterpreter : public Script
@@ -31,6 +54,7 @@ private:
     String _cppSource, _cppFullSource;
     String ResolveSourcePath() const;
     void UpdateSource();
+    void InstallReadyReplacementLocked();
     void StopCompiler();
     void UpdateNativeCompilation();
     void LibraryState(String& key, int64& stamp, uint64& size) const;
@@ -54,7 +78,7 @@ public:
     API_FIELD() String StandardLibraryPath;
     /// Optional application library composed alongside the standard library. Watched for saved edits.
     API_FIELD() String ApplicationLibraryPath;
-    /// Fallback graph name. A [ProgramEnttry] global library selects its own main automatically.
+    /// Optional graph or library owner for lifecycle callbacks. A selected library may provide main(out int errorcode).
     API_FIELD() String GraphName = TEXT("");
     /// Watch saved source changes while running.
     API_FIELD() bool AutoReload = true;
@@ -68,6 +92,10 @@ public:
     API_PROPERTY() bool GetRunning() const;
     /// Whether the running instance executes generated C++.
     API_PROPERTY() bool GetUsingNative() const;
+    /// Actual dispatch counters, not just DLL readiness. Counters reset on a source swap.
+    API_FUNCTION() Array<VEFunctionExecution> GetFunctionExecution() const;
+    /// Function whose native unit is currently compiling, if any.
+    API_PROPERTY() String GetCompilingFunction() const;
     /// Native compiler/loader diagnostics when the interpreter fallback is selected.
     API_PROPERTY() String GetNativeDiagnostic() const;
     /// Whether main has successfully returned an integer status.
@@ -84,7 +112,7 @@ public:
     API_FUNCTION() bool Compile();
     /// Generate native C++ without running it. Full mode removes functions outside runtime-root reachability.
     API_FUNCTION() bool CompileCpp(bool fullyOptimized = false);
-    /// Build and select the preferred native backend before the first explicit invocation; preserve existing state or keep the interpreter on failure.
+    /// Check native readiness. JIT functions enter through the interpreter, then promote independently when optimized code is current.
     API_FUNCTION() bool PrepareNative();
     /// Generated C++ snapshot for the requested optimization mode.
     API_FUNCTION() String GetCppSource(bool fullyOptimized = false) const;

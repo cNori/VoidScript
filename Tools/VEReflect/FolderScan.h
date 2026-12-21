@@ -86,6 +86,7 @@ namespace ReflectTool
                 Scanner scanner(clang, unit.Handle, roots);
                 scanner.Walk(clang.getTranslationUnitCursor(unit.Handle));
                 // Lifecycle traits must be proven in the same include environment.
+                scanner.CaptureLayoutDependencies();
                 scanner.Lifecycle(file, probe, flags);
                 void* target = clang.getTranslationUnitTargetInfo(unit.Handle);
                 Text triple = clang.String(clang.TargetInfo_getTriple(target));
@@ -112,7 +113,7 @@ namespace ReflectTool
                         types.Put(record.S("name"), result.Types.Items.Count());
                         result.Types.Add(record);
                     }
-                    else if (!cpp && !result.Types.Items[old].S("bridge_reason").IsEmpty())
+                    else if (!cpp && record.S("bridge_reason").IsEmpty() && !result.Types.Items[old].S("bridge_reason").IsEmpty())
                         result.Types.Items[old] = record;
                 }
                 for (auto& function : scanner.Functions.Items)

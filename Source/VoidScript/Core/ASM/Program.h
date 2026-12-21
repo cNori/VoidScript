@@ -119,6 +119,10 @@ struct AssemblyProgram
     // Opaque identity of the already-bound receiver/instance context. Empty
     // means unbound, so receiver-dependent accessor calls cannot be inlined.
     Text Receiver;
+    Text VersionKey; // Cached callable identity; never tokenize source on execution.
+    bool IsDeferred = false, IsOptimized = false;
+    const NodeDeclaration* SourceDeclaration = nullptr;
+    VEUtils::Array<const NodeDeclaration*> SourceDependencies;
     VEUtils::Array<Slot> Slots;
     VEUtils::Array<AssemblyInstruction> Code;
     VEUtils::Array<Origin> Origins;

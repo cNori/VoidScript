@@ -210,7 +210,8 @@ namespace VoidScriptHost
                                           const String& path,
                                           Source& result,
                                           Array<String>& files,
-                                          String& error)
+                                          String& error,
+                                          const Array<String>* existing)
     {
         SourceImports::Host host;
         host.Context = const_cast<Snapshot*>(&config);
@@ -277,11 +278,12 @@ namespace VoidScriptHost
             diagnostic = Text(failure.ToStringAnsi().Get());
             return okay;
         };
-        SourceImports::Array<Text> loaded;
+        SourceImports::Array<Text> loaded, previous;
+        if(existing) for(const auto& file:*existing) previous.Add(Text(file.ToStringAnsi().Get()));
         Text diagnostic;
         String root = path.IsEmpty() ? config.Root / TEXT("Untitled.VoidScript") : Resolve(config, path);
         StringAsUTF8<> utf8(source.Get(), source.Length());
-        if (!SourceImports::Load(Text(utf8.Get()), Text(root.ToStringAnsi().Get()), host, result, loaded, diagnostic))
+        if (!SourceImports::Load(Text(utf8.Get()), Text(root.ToStringAnsi().Get()), host, result, loaded, diagnostic, &previous))
         {
             error = Host(diagnostic);
             return false;

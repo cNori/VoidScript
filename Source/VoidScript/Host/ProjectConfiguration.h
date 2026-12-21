@@ -32,7 +32,8 @@ namespace VoidScriptHost
                                const String& path,
                                Source& result,
                                Array<String>& files,
-                               String& error);
+                               String& error,
+                               const Array<String>* existing = nullptr);
         static bool CollectSources(const Snapshot&, Array<String>& files, String& error);
         static String Resolve(const Snapshot&, const String& path);
         static String UnitName(const String& sourcePath);

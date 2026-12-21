@@ -346,8 +346,9 @@ auto NodeLowerer::Builder::Build(AssemblyProgram& output, Text& error) -> bool
                 return true;
             const auto type =
                 _symbols ? FunctionLookup(*_symbols, _sourceRoot).ResolveType(local.DeclaredType) : local.DeclaredType;
-            if ((local.Default->IsArray || local.Default->IsGroup) &&
-                (type.IsArray() || type.Format || type.Type == TypeInfo::Kind::Struct))
+            if (type.Type == TypeInfo::Kind::Bit ||
+                ((local.Default->IsArray || local.Default->IsGroup) &&
+                 (type.IsArray() || type.Format || type.Type == TypeInfo::Kind::Struct)))
                 return true; // Initialized by the typed composite slot, as in FlowLocals.
             Text value;
             if (!Operand(Tokens(local.Default->Tokens), local, value))
@@ -452,6 +453,7 @@ auto NodeLowerer::Builder::Build(AssemblyProgram& output, Text& error) -> bool
         error = _error;
         return false;
     }
+    _program.SourceDependencies = _dependencies;
     output = static_cast<AssemblyProgram&&>(_program);
     return true;
 }

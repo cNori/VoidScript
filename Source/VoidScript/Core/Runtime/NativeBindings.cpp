@@ -213,11 +213,11 @@ namespace VoidScriptRuntime
             }
             for (size_t i = first; i < pins.Count() && i < expected; ++i)
             {
-                const auto& expected = i - first < function.Parameters.Count ? function.Parameters[i-first].Type : function.Result;
+                const auto& nativeType = i - first < function.Parameters.Count ? function.Parameters[i-first].Type : function.Result;
                 const bool callbackPointer = (function.Flags & VE_Reflect::DelegateEvent) && i - first < function.Parameters.Count &&
-                    pins[i]->DeclaredType.Type == TypeInfo::Kind::Pointer && !pins[i]->IsReference && expected.Layers.Count &&
-                    expected.Layers[0].Type == K::Pointer && expected.Size == sizeof(void*);
-                if (!callbackPointer && !Parameter(*pins[i],expected,i-first==function.Parameters.Count)) ++distance;
+                    pins[i]->DeclaredType.Type == TypeInfo::Kind::Pointer && !pins[i]->IsReference && nativeType.Layers.Count &&
+                    nativeType.Layers[0].Type == K::Pointer && nativeType.Size == sizeof(void*);
+                if (!callbackPointer && !Parameter(*pins[i],nativeType,i-first==function.Parameters.Count)) ++distance;
             }
             return distance == 0;
         }
@@ -422,10 +422,12 @@ namespace VoidScriptRuntime
                                     {
                                         variable->HasNativeField = true;
                                         variable->NativeFieldOffsetBits = member.OffsetBits;
+                                        variable->NativeFieldBitWidth = member.BitWidth;
                                         variable->NativeFieldStatic = (member.Flags & VE_Reflect::Static) != 0;
                                         variable->NativeFieldBit = (member.Flags & VE_Reflect::BitField) != 0;
                                         variable->NativeFieldAccessible =
-                                            member.Accessibility == VE_Reflect::Access::Public && member.Address;
+                                            member.Accessibility == VE_Reflect::Access::Public &&
+                                            (member.Address || variable->NativeFieldBit);
                                     }
                 auto requested = TypeInfo::FromName(variable->DeclaredType.Name.CStr());
                 requested.ArrayShape = variable->DeclaredType.ArrayShape;
@@ -668,3 +670,4 @@ namespace VoidScriptRuntime
         return message;
     }
 } // namespace VoidScriptRuntime
+

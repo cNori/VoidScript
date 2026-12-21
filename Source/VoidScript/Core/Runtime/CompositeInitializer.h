@@ -8,6 +8,59 @@ public:
     using Text = TypeFormat::Text;
     using Value = VariableDeclaration::Value;
     using Values = VEUtils::Array<const Value*>;
+    using BitBytes = VEUtils::Array<unsigned char>;
+    static bool BitLiteral(const Value& value, bool& one)
+    {
+        if (value.IsArray || value.IsGroup)
+            return false;
+        Text text;
+        for (const auto& token : value.Tokens)
+            if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
+                text.Append(token.text);
+        while (text.Length() > 2 && text[0] == '(' && text[text.Length() - 1] == ')')
+            text = text.Substring(1, text.Length() - 2);
+        one = text.Equals(Text("true")) || text.Equals(Text("1"));
+        return one || text.Equals(Text("false")) || text.Equals(Text("0"));
+    }
+    static bool PackBits(const TypeInfo& type, const Value& value, BitBytes* output, Text& error)
+    {
+        const bool array = !type.ArrayShape.IsEmpty();
+        if (array && (!value.IsArray || value.Elements.Count() > type.PackedBitCount()))
+        {
+            error = Text("Packed bit initializer requires a list within its declared width.");
+            return false;
+        }
+        const size_t count = array ? value.Elements.Count() : 1;
+        if (output)
+        {
+            output->Clear();
+            if (!output->Resize(count / 8 + (count % 8 != 0)))
+            {
+                error = Text("Cannot allocate packed bit initializer.");
+                return false;
+            }
+        }
+        for (size_t n = 0; n < count; ++n)
+        {
+            bool one = false;
+            const auto* bit = array ? value.Elements[n].Get() : &value;
+            if (!bit || !BitLiteral(*bit, one))
+            {
+                error = Text("Bit literals must be true, false, 0 or 1.");
+                return false;
+            }
+            if (one && output)
+                (*output)[n / 8] |= static_cast<unsigned char>(1u << (n % 8));
+        }
+        return true;
+    }
+    static uint64_t BitWord(const BitBytes& bytes)
+    {
+        uint64_t word = 0;
+        for (size_t n = 0; n < bytes.Count() && n < 8; ++n)
+            word |= uint64_t(bytes[n]) << (8 * n);
+        return word;
+    }
     static bool SingleFieldArray(const TypeFormat& tree, size_t root)
     {
         const auto& node = tree.Nodes[root];
@@ -28,6 +81,8 @@ public:
     {
         if (!value)
             return true;
+        if (type.Type == TypeInfo::Kind::Bit)
+            return PackBits(type, *value, nullptr, error);
         const bool scalar = type.IsNumeric() || type.IsCharacter() || type.Type == TypeInfo::Kind::Boolean;
         if (!scalar)
             return true;
@@ -175,7 +230,7 @@ public:
         TypeInfo descriptor = type;
         if (!descriptor.Format)
         {
-            Text spelling(type.IsLiteralType ? "const_" : "");
+            Text spelling(type.IsLiteralType ? "const " : "");
             spelling.Append(type.Name);
             spelling.Append(type.ArrayShape);
             if (!TypeFormatParser::Parse(Tokenizer::Tokenize(spelling), descriptor, error, true))

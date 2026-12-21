@@ -19,7 +19,7 @@ struct TypeInfo
 {
     using Kind = VE_TypeInfo::Kind;
 
-    static constexpr size_t BuiltinCount = (size_t)Kind::__BuiltinCount + 1;
+    static constexpr size_t BuiltinCount = (size_t)Kind::__BuiltinCount + 2;
     Kind Type = Kind::Unresolved;
     // Built-ins use their canonical name; user types retain their qualified symbol spelling.
     VEUtils::String Name;
@@ -35,7 +35,7 @@ struct TypeInfo
     // These are binding metadata, never syntax or guessed struct packing.
     uint64_t NativeSymbol = 0;
     size_t NativeSize = 0, NativeAlignment = 0;
-    bool IsLiteralType = false;          // const_int etc. name the compiler literal, distinct from readonly storage.
+    bool IsLiteralType = false;          // Internal scalar literal marker; source spelling is const T.
     bool NativeRequiresLifetime = false; // Native object cannot be constructed/copied as raw VM bytes.
 
     static const char* BuiltinName(Kind kind) noexcept
@@ -70,6 +70,8 @@ struct TypeInfo
             return "char16";
         case Kind::Boolean:
             return "bool";
+        case Kind::Bit:
+            return "bit";
         case Kind::Event:
             return "Event";
         case Kind::Pointer:
@@ -85,16 +87,22 @@ struct TypeInfo
     {
         if (!name)
             return false;
+        if (!strcmp(name, "bit"))
+        {
+            output.Type = Kind::Bit;
+            output.Name.Assign(name);
+            return true;
+        }
         if (!strcmp(name, "Event"))
         {
             output.Type = Kind::Event;
             output.Name.Assign(name);
             return true;
         }
-        if (!strncmp(name, "const_", 6))
+        if (!strncmp(name, "const ", 6))
         {
             TypeInfo literal;
-            if (!TryBuiltin(name + 6, literal) || (!literal.IsCoreValue() && literal.Type != Kind::Boolean))
+            if (!TryBuiltin(name + 6, literal) || (!literal.IsCoreValue() && literal.Type != Kind::Boolean && literal.Type != Kind::Pointer && literal.Type != Kind::Bit))
                 return false;
             literal.IsLiteralType = true;
             output = static_cast<TypeInfo&&>(literal);
@@ -176,7 +184,7 @@ struct TypeInfo
             if (name && index-- == 0)
                 return TryBuiltin(name, output);
         }
-        return TryBuiltin("Event", output);
+        return TryBuiltin(index == 0 ? "Event" : "bit", output);
     }
 
     static bool TryUserDefined(Kind kind, const char* qualifiedName, size_t symbolId, TypeInfo& output)
@@ -193,7 +201,7 @@ struct TypeInfo
 
     bool IsBuiltin() const noexcept
     {
-        return (Type >= Kind::Double && Type <= Kind::Wildcard) || Type == Kind::Event;
+        return (Type >= Kind::Double && Type <= Kind::Wildcard) || Type == Kind::Event || Type == Kind::Bit;
     }
     bool IsUserDefined() const noexcept
     {
@@ -201,7 +209,40 @@ struct TypeInfo
     }
     bool IsArray() const noexcept
     {
-        return !ArrayShape.IsEmpty();
+        return Type != Kind::Bit && !ArrayShape.IsEmpty();
+    }
+    size_t PackedBitCount() const noexcept
+    {
+        if (Type != Kind::Bit)
+            return 0;
+        if (ArrayShape.IsEmpty())
+            return 1;
+        size_t count = 0;
+        if (ArrayShape.Length() < 3 || ArrayShape[0] != '[' || ArrayShape[ArrayShape.Length() - 1] != ']')
+            return 0;
+        for (size_t n = 1; n + 1 < ArrayShape.Length(); ++n)
+        {
+            const char ch = ArrayShape[n];
+            if (ch < '0' || ch > '9' || count > (SIZE_MAX - size_t(ch - '0')) / 10)
+                return 0;
+            count = count * 10 + size_t(ch - '0');
+        }
+        return count;
+    }
+    bool IsPackedBitArray() const noexcept
+    {
+        return Type == Kind::Bit && !ArrayShape.IsEmpty();
+    }
+    Kind PackedBitCarrier() const noexcept
+    {
+        const size_t count = PackedBitCount();
+        if (!count || count > 64)
+            return Kind::Unresolved;
+        if (count <= 8)
+            return Kind::UnsignedByte;
+        if (count <= 16)
+            return Kind::UnsignedShort;
+        return count <= 32 ? Kind::UnsignedInt : Kind::UnsignedLong;
     }
     bool IsFloatingPoint() const noexcept
     {
@@ -213,7 +254,8 @@ struct TypeInfo
     }
     bool IsUnsignedInteger() const noexcept
     {
-        return !IsArray() && Type >= Kind::UnsignedLong && Type <= Kind::UnsignedByte;
+        return !IsArray() && ((Type >= Kind::UnsignedLong && Type <= Kind::UnsignedByte) ||
+                              (Type == Kind::Bit && PackedBitCarrier() != Kind::Unresolved));
     }
     bool IsInteger() const noexcept
     {
@@ -231,7 +273,7 @@ struct TypeInfo
     // containers are not eligible as an enum's underlying core value type.
     bool IsCoreValue() const noexcept
     {
-        return IsNumeric() || IsCharacter();
+        return Type != Kind::Bit && (IsNumeric() || IsCharacter());
     }
     bool IsWildcard() const noexcept
     {
@@ -249,6 +291,8 @@ struct TypeInfo
             return 0;
         switch (Type)
         {
+        case Kind::Bit:
+            return PackedBitCarrier() == Kind::Unresolved ? 0 : unsigned(PackedBitCount());
         case Kind::Double:
         case Kind::SignedLong:
         case Kind::UnsignedLong:
@@ -377,6 +421,8 @@ struct TypeFormat
             {
                 key.Append(node.Type.IsLiteralType ? "literal:" : "type:");
                 key.Append(node.Type.Name);
+                if (node.Type.Type == TypeInfo::Kind::Bit)
+                    key.Append(node.Type.ArrayShape);
                 if (node.Type.Type == TypeInfo::Kind::Unresolved && !node.Type.Name.Equals(Text("exec")))
                     TypesResolved = false;
                 if (!node.Type.IsBuiltin() && !node.Type.IsGenericCategory() && !node.Type.Name.Equals(Text("exec")) &&
@@ -459,11 +505,13 @@ struct TypeFormat
     {
         const auto& node = Nodes[index];
         Text result;
-        if (node.ReadOnly && !suppressConst && !(node.Form == Kind::Named && node.Type.IsLiteralType))
+        if (node.ReadOnly && !suppressConst)
             result.Append("const ");
         if (node.Form == Kind::Named)
         {
             result.Append(node.SourceName.IsEmpty() ? node.Type.Name : node.SourceName);
+            if (node.Type.Type == TypeInfo::Kind::Bit)
+                result.Append(node.Type.ArrayShape);
             return result;
         }
         if (node.Form == Kind::Group)

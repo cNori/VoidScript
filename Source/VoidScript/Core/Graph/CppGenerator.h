@@ -14,8 +14,12 @@ public:
     using NativeResolver = const VE_Reflect::Function* (*)(void*, const AssemblyProgram::Callee&, Text&);
     struct Options
     {
+        bool FinalCompile = false; // Ahead-of-time linked output: no JIT state, loader ABI or deferred bodies.
         bool FullyOptimize = false;
+        bool BorrowedNativeState = false; // JIT function mirrors borrow VM-owned state/lifetimes.
+        bool EmitCookedModule = false;    // Statically linked host registry; compatible with FinalCompile.
         bool EmitNativeModule = false;    // Versioned loadable-module ABI; suppresses OS main.
+        bool OptimizeStorageAccess = true; // Reuse only proven straight-line receiver payloads; prebind JIT globals.
         bool StructureControlFlow = true; // Shared CFG proofs; conservative fallback preserves raw jumps.
         bool EmitProgramMain = true;      // Disable the OS entry wrapper when embedding an exported program.
         Text Graph;

@@ -94,6 +94,7 @@ public:
         // Editor policy only: readonly source remains inspectable and debuggable.
         bool IsReadOnlySource = false;
         bool IsImportedSource = false;
+        VEUtils::String DiagnosticFile;
         IAnchor() = default;
         explicit IAnchor(const LineArray& lines) : Lines(lines) {}
         explicit IAnchor(LineArray&& lines) : Lines(static_cast<LineArray&&>(lines)) {}
@@ -143,6 +144,7 @@ public:
     struct NativeResource
     {
         virtual ~NativeResource() = default;
+        VEUtils::String DiagnosticSourcePath;
     };
     using NativeOwner = VEUtils::SharedObject<NativeResource>;
     VEUtils::Array<NativeOwner> NativeResources;

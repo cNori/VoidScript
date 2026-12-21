@@ -1,11 +1,6 @@
-#include "WildcardValue.h"
+#include "Half.h"
 #include "Interpreter.h"
-#include "CompositeValue.h"
-#include "../ASM/MemoryLayout.h"
-#include "../Graph/Variable.h"
 #include "../Graph/Containers.h"
-#include "../ASM/Validator.h"
-#include "../ASM/Optimizer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -47,61 +42,8 @@ namespace VoidScriptRuntime
             return result;
         }
 
-        auto FromHalf(uint16_t h) -> float
-        {
-            uint32_t sign = uint32_t(h & 0x8000) << 16, exp = (h >> 10) & 31, frac = h & 1023, bits;
-            if (!exp)
-            {
-                if (!frac)
-                    bits = sign;
-                else
-                {
-                    int e = -14;
-                    while (!(frac & 1024))
-                    {
-                        frac <<= 1;
-                        --e;
-                    }
-                    bits = sign | uint32_t(e + 127) << 23 | (frac & 1023) << 13;
-                }
-            }
-            else
-                bits = sign | ((exp == 31 ? 255u : exp + 112) << 23) | (frac << 13);
-            float result;
-            memcpy(&result, &bits, 4);
-            return result;
-        }
-
-        auto ToHalf(float f) -> uint16_t
-        {
-            uint32_t b;
-            memcpy(&b, &f, 4);
-            const uint32_t sign = (b >> 16) & 0x8000, mant = b & 0x7fffff;
-            int exp = int((b >> 23) & 255) - 127 + 15;
-            if (((b >> 23) & 255) == 255)
-                return uint16_t(sign | 0x7c00 | (mant ? 0x200 : 0));
-            if (exp >= 31)
-                return uint16_t(sign | 0x7c00);
-            uint32_t value = mant, shift = 13;
-            if (exp <= 0)
-            {
-                if (exp < -10)
-                    return uint16_t(sign);
-                value |= 0x800000;
-                shift = uint32_t(14 - exp);
-                exp = 0;
-            }
-            uint32_t rounded = value >> shift, remainder = value & ((1u << shift) - 1), halfway = 1u << (shift - 1);
-            if (remainder > halfway || (remainder == halfway && (rounded & 1)))
-                ++rounded;
-            if (rounded == 1024 && exp)
-            {
-                rounded = 0;
-                ++exp;
-            }
-            return uint16_t(sign | (uint32_t(exp) << 10) | rounded);
-        }
-
+        auto FromHalf(uint16_t h) -> float { return Half::Decode(h); }
+        auto ToHalf(float f) -> uint16_t { return Half::Encode(f); }
         auto Number(const RegisterWord& v) -> double
         {
             if (v.Type == Scalar::F64)
@@ -335,6 +277,9 @@ namespace VoidScriptRuntime
         if (t.IsArray())
             return Scalar::Opaque;
         using K = TypeInfo::Kind;
+        if (t.Type == K::Bit)
+            return t.PackedBitCount() > 64 ? Scalar::Opaque
+                : ScalarType(TypeInfo::FromName(TypeInfo::BuiltinName(t.PackedBitCarrier())));
         if (t.Type == K::Enum && t.SymbolId)
             if (const auto* enumeration =
                     dynamic_cast<const EnumDeclaration*>(reinterpret_cast<const IContainer*>(t.SymbolId)))

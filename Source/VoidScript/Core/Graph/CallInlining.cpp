@@ -9,6 +9,7 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
 {
     handled = false;
     const auto& node = *instance.Node;
+    Dependency(instance.OriginalDeclaration ? instance.OriginalDeclaration : &node);
     if (ExternalSignature::IsCpp(node) || (node.Type != NodeDeclaration::Node && node.Type != NodeDeclaration::Macro))
         return true;
     // A graph value input invokes user Copy and destroys its temporary on
@@ -285,6 +286,7 @@ auto NodeLowerer::Builder::InlineGraph(const NodeInstance& instance,
 auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) -> bool
 {
     const auto& node = *instance.Node;
+    Dependency(instance.OriginalDeclaration ? instance.OriginalDeclaration : &node);
     const auto* declaring =
         _symbols
             ? NodeLowerer::FindOwner(*_symbols, instance.OriginalDeclaration ? *instance.OriginalDeclaration : node)
@@ -387,13 +389,30 @@ auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) ->
     origin.Instance = instance.Name.Length() ? instance.Name : prefix;
     Text entry = prefix;
     entry.Append("_entry");
-    if (node.Type == NodeDeclaration::Assembly && !instance.Receiver.Length() &&
-        node.CompilerValueOperation == IContainer::ValueOperation::None &&
-        !(declaring && declaring->GetKind() == IContainer::ContainerKind::Graph))
+    bool inlineAssembly = node.Type == NodeDeclaration::Assembly && !instance.Receiver.Length() &&
+                          node.CompilerValueOperation == IContainer::ValueOperation::None &&
+                          !(declaring && declaring->GetKind() == IContainer::ContainerKind::Graph);
+    AssemblyProgram assembly;
+    if (inlineAssembly)
     {
-        AssemblyProgram assembly;
-        if (!ReadAsm(node, origin.Instance, assembly))
-            return false;
+        if (!ReadAsm(node, origin.Instance, assembly)) return false;
+        // A call-bearing ASM body keeps its declared frame and resolved callees.
+        for (const auto& instruction : assembly.Code)
+            if (instruction.Kind == I::Call)
+                inlineAssembly = false;
+        // A declared parameter has real addressable storage at a call boundary.
+        // Inlining its address into a scalar register temporary cannot preserve that ABI.
+        for (size_t p = 0; p < node.Pins.Count(); ++p)
+        {
+            Text address = node.GetPin(p)->Name;
+            address.Append(".Data");
+            for (const auto& instruction : assembly.Code)
+                for (const auto& operand : instruction.Paramiters)
+                    if (operand.ParamiterText.Equals(address)) inlineAssembly = false;
+        }
+    }
+    if (inlineAssembly)
+    {
         for (size_t p = 0; p < node.Pins.Count(); ++p)
         {
             const auto* formal = node.GetPin(p);

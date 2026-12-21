@@ -672,6 +672,7 @@ int Run(int argc, char** argv)
                 Text instanceFile = o.Output + "/" + o.Module + ".instantiations.h";
                 Instantiate(scanner, o.Instantiations, umbrella, instanceFile, flags);
                 Text lifecycleFile = o.Output + "/" + o.Module + ".lifecycle.h";
+                scanner.CaptureLayoutDependencies();
                 scanner.Lifecycle(umbrella, lifecycleFile, flags);
                 void* target = clang.getTranslationUnitTargetInfo(tu.Handle);
                 triple = clang.String(clang.TargetInfo_getTriple(target));

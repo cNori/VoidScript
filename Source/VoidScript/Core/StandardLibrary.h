@@ -18,5 +18,6 @@ public:
     // Reuse already parsed file declarations without flattening their source anchors.
     static VOID_SCRIPT_CORE_API Source Compose(const Source& source,
                                                const Source& librarySource,
-                                               bool compilerDefaults = true);
+                                               bool compilerDefaults = true,
+                                               bool preserveDeclarations = false);
 };

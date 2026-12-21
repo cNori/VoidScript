@@ -418,11 +418,18 @@ namespace
             {
                 const Text base = text.Substring(0, open - 1), index = text.Substring(open, text.Length() - open - 1);
                 P array;
-                if (BoundName(program, context, lookup, base, array) && array.DefincionType.IsArray())
+                if (BoundName(program, context, lookup, base, array) &&
+                    (array.DefincionType.IsArray() || array.DefincionType.IsPackedBitArray()))
                 {
                     TypeInfo element;
                     size_t count = 0;
-                    if (array.DefincionType.Format)
+                    const bool packed = array.DefincionType.IsPackedBitArray();
+                    if (packed)
+                    {
+                        element = TypeInfo::FromName("bit");
+                        count = array.DefincionType.PackedBitCount();
+                    }
+                    else if (array.DefincionType.Format)
                     {
                         const auto& tree = *array.DefincionType.Format;
                         const auto& shape = tree.Nodes[tree.Root];
@@ -471,6 +478,7 @@ namespace
                     out.Operand = K::Variable;
                     out.DefincionType = element;
                     out.IsReadOnly = array.IsReadOnly;
+                    out.IsBitField = packed;
                     out.TypeResolved = ResolveType(out.DefincionType, context);
                     return true;
                 }
@@ -498,13 +506,15 @@ namespace
                 {
                     TypeInfo field;
                     size_t offset = 0;
+                    MemoryLayout::BitSlice bits;
                     if (MemoryLayout::Member(
-                            receiver.DefincionType, member, context.Symbols, context.Scope, field, offset))
+                            receiver.DefincionType, member, context.Symbols, context.Scope, field, offset, &bits))
                     {
                         out.Operand = K::Variable;
                         out.DefincionType = field;
                         out.TypeResolved = ResolveType(out.DefincionType, context);
-                        out.IsReadOnly = receiver.IsReadOnly;
+                        out.IsReadOnly = receiver.IsReadOnly || bits.ReadOnly;
+                        out.IsBitField = bits.Width != 0;
                         return true;
                     }
                 }
@@ -971,6 +981,8 @@ namespace
                     if (!found)
                         return fail(V::Error::UnknownSymbol, "Cannot resolve address source");
                 }
+                if (base.IsBitField)
+                    return fail(V::Error::InvalidSyntax, "A packed bitfield does not have a byte address");
                 TypeInfo graphBuffer;
                 Text storage;
                 if (BoundName(program, context, lookup, text, p))
@@ -1208,6 +1220,52 @@ AssemblyValidator::Result AssemblyValidator::Resolve(AssemblyProgram& input, con
     input = static_cast<AssemblyProgram&&>(program);
     return result;
 }
+AssemblyValidator::Result AssemblyValidator::ValidateFinalStorage(const AssemblyProgram& program)
+{
+    AssemblyNameIndex slots(program.Slots.Count());
+    for (size_t n = 0; n < program.Slots.Count(); ++n)
+        slots.Add(program.Slots[n].Name,n);
+    for (size_t i = 0; i < program.Code.Count(); ++i)
+    {
+        const auto& op = program.Code[i];
+        if (op.Kind == I::Label) continue;
+        for (size_t p = 0; p < op.Paramiters.Count(); ++p)
+        {
+            if ((op.Kind == I::Call && p == 0) || op.Kind == I::Link ||
+                (op.Kind == I::Jump && p + 1 == op.Paramiters.Count())) continue;
+            const auto& text = op.Paramiters[p].ParamiterText;
+            Text previous;
+            for (const auto& token : Tokenizer::Tokenize(text))
+            {
+                if (token.IsTrivia() || token.kind == Tokenizer::Token::EndOfFile) continue;
+                const bool member = previous.Equals(Text("."));
+                previous = token.text;
+                if (member || token.kind != Tokenizer::Token::Identifier) continue;
+                const size_t index = slots.Find(token.text);
+                if (index == SIZE_MAX)
+                {
+                    if (token.text.Length() < 9 || !token.text.Substring(0,9).Equals(Text("__vs_slot"))) continue;
+                    bool declared = false;
+                    for (const auto& formal : program.Parameters) declared = declared || formal.Name.Equals(token.text);
+                    for (const auto& field : program.Fields) declared = declared || field.Name.Equals(token.text);
+                    if (declared) continue;
+                    Text message("Undeclared compiler storage is not a VASM variable: "); message.Append(token.text);
+                    return Failure(program,i,p,Error::UnknownSymbol,message);
+                }
+                const auto& slot = program.Slots[index];
+                bool parameter = false;
+                if (slot.IsInput || slot.IsOutput)
+                    for (const auto& formal : program.Parameters)
+                        parameter = parameter || formal.Name.Equals(slot.SourceName);
+                if (parameter) continue;
+                Text message("Local storage has not been lowered to VASM registers or explicit memory: ");
+                message.Append(slot.SourceName); message.Append(" ("); message.Append(slot.Name); message.Append(").");
+                return Failure(program,i,p,Error::UnknownSymbol,message);
+            }
+        }
+    }
+    Result result; result.Success = true; return result;
+}
 AssemblyValidator::Result AssemblyValidator::Validate(const AssemblyProgram& program, const Context& context)
 {
     Result result;
@@ -1304,7 +1362,8 @@ AssemblyValidator::Result AssemblyValidator::Validate(const AssemblyProgram& pro
                            Error::TypeMismatch,
                            Text("rcast bit reinterpretation requires equal source and destination byte sizes."));
         if (op.Kind == I::Store &&
-            (op.Paramiters[1].DefincionType.IsArray() || op.Paramiters[1].DefincionType.Type == TypeInfo::Kind::Struct))
+            (op.Paramiters[1].DefincionType.IsArray() || op.Paramiters[1].DefincionType.Type == TypeInfo::Kind::Struct ||
+             op.Paramiters[1].DefincionType.PackedBitCount() > 64))
             return Failure(program,
                            i,
                            1,
@@ -1339,6 +1398,9 @@ AssemblyValidator::Result AssemblyValidator::Validate(const AssemblyProgram& pro
                 if (!Signature(program, context, op.Paramiters[0], count, p - 1, expected))
                     return Failure(program, i, p, Error::UnresolvedType, Text("Call parameter type is unresolved."));
                 const auto& actual = op.Paramiters[p];
+                if (actual.IsBitField)
+                    return Failure(program, i, p, Error::OperandKind,
+                                   Text("Load a packed bitfield into a register before passing it to a call."));
                 if (actual.Operand == K::Discard)
                 {
                     if (expected.Flow != P::Output)

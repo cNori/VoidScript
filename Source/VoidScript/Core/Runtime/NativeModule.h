@@ -16,7 +16,8 @@ struct VE_NativeModule
 {
     static constexpr uint64_t Magic = UINT64_C(0x564f49444e415431);
     uint64_t Identity = Magic;
-    uint32_t Version = 2, Bytes = sizeof(VE_NativeModule), PointerBytes = sizeof(void*);
+    static constexpr uint32_t ABI = 3;
+    uint32_t Version = ABI, Bytes = sizeof(VE_NativeModule), PointerBytes = sizeof(void*);
     void* (*Create)() = nullptr;
     void (*Release)(void*) = nullptr;
     bool (*CanInvoke)(const char*, const char*, size_t) = nullptr;
@@ -26,7 +27,7 @@ struct VE_NativeModule
     void (*BindMemory)(void*) = nullptr;
     static bool Valid(const VE_NativeModule* module)
     {
-        return module && module->Identity == Magic && module->Version == 2 &&
+        return module && module->Identity == Magic && module->Version == ABI &&
                module->Bytes == sizeof(VE_NativeModule) && module->PointerBytes == sizeof(void*) && module->Create &&
                module->Release && module->CanInvoke && module->Invoke && module->StateCount && module->State;
     }
@@ -37,7 +38,7 @@ struct VE_NativeModule
         using K = VE_TypeInfo::Kind;
         if (type->Type > K::Unresolved && type->Type < K::__BuiltinCount)
             return type->Type != K::Pointer;
-        if (type->Type == K::Enum)
+        if (type->Type == K::Enum || type->Type == K::Bit)
             return true;
         if (type->Type == K::Array)
             return Plain(type->Element, depth + 1);
@@ -56,7 +57,8 @@ struct VE_NativeModule
             return 0;
         uint64_t hash = type->Id ^ uint64_t(type->Size) ^ (uint64_t(type->Alignment) << 32);
         for (const auto& field : type->Fields)
-            hash = (hash ^ VE_TypeInfo::Hash(field.Name) ^ field.Offset ^ Layout(field.Value.Type, depth + 1)) *
+            hash = (hash ^ VE_TypeInfo::Hash(field.Name) ^ field.Offset ^ uint64_t(field.OffsetBits) ^ field.BitWidth ^
+                    Layout(field.Value.Type, depth + 1)) *
                    UINT64_C(1099511628211);
         for (const auto& dimension : type->Dimensions)
             hash = (hash ^ dimension.Count) * UINT64_C(1099511628211);
@@ -66,3 +68,7 @@ struct VE_NativeModule
     }
 };
 using VE_GetNativeModule = const VE_NativeModule* (*)();
+// Optional function-JIT extension. The ordinary module ABI remains unchanged.
+// Generated functions borrow host-owned storage; they do not initialize or destroy it.
+using VE_ResolveFunctionState = void* (*)(void*, const char*, size_t, size_t);
+using VE_BindFunctionState = bool (*)(void*, VE_ResolveFunctionState);

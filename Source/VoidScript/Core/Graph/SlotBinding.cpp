@@ -31,7 +31,12 @@ auto NodeLowerer::Builder::Slot(const VariableDeclaration& declaration,
     slot.IsReference = declaration.IsReference;
     slot.IsReadOnly = declaration.IsConst;
     slot.Declaration = &declaration;
-    slot.IsAddressTaken = bool(declaration.Construct) || declaration.Type == VariableDeclaration::Kind::Local;
+    // Being declared local does not take a scalar's address. Actual address
+    // operands are discovered after inlining, before register assignment.
+    const bool scalar = slot.Type.IsCoreValue() || slot.Type.Type == TypeInfo::Kind::Boolean ||
+                        slot.Type.Type == TypeInfo::Kind::Enum || slot.Type.Type == TypeInfo::Kind::Pointer;
+    slot.IsAddressTaken = bool(declaration.Construct) ||
+                          (declaration.Type == VariableDeclaration::Kind::Local && !scalar);
     const auto name = slot.Name;
     _program.Slots.Add(static_cast<AssemblyProgram::Slot&&>(slot));
     return name;

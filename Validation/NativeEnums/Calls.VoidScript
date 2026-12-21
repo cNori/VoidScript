@@ -17,6 +17,12 @@ library EnumChecks
         ret;
     }
 
+    asm NativeRoundTrip(out bool value)
+    {
+        call EnumFixture.IsLeft, EnumFixture.MouseButton.Left, value;
+        ret;
+    }
+
     node Test(out bool result)
     {
         Initial();
@@ -26,6 +32,7 @@ library EnumChecks
         node passed = Pass(EnumFixture.MouseButton.Left);
         node inlineOkay = EnumFixture.IsLeft(passed.value);
         node defaultOkay = EnumFixture.IsLeft(DefaultButton);
+        node rawOkay = NativeRoundTrip();
         node small = EnumFixture.EchoSmall(EnumFixture.SignedSmall.Negative);
         node smallOkay = EnumFixture.IsNegative(small.value);
         node wide = EnumFixture.EchoWide(EnumFixture.Wide.Maximum);
@@ -34,8 +41,8 @@ library EnumChecks
         node plainOkay = EnumFixture.IsPlain(plain.value);
         EnumFixture.SetRight(Button);
         node right = EnumFixture.Read(Button);
-        bool.Assign(result, bool.And(inlineOkay.value, bool.And(defaultOkay.value,
+        bool.Assign(result, bool.And(rawOkay.value, bool.And(inlineOkay.value, bool.And(defaultOkay.value,
             bool.And(smallOkay.value, bool.And(wideOkay.value, bool.And(plainOkay.value,
-            bool.And(literal.value, bool.And(left.value, right.value))))))));
+            bool.And(literal.value, bool.And(left.value, right.value)))))))));
     }
 }

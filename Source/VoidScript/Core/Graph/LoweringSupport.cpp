@@ -134,8 +134,8 @@ namespace VoidScriptLoweringDetail
     auto TypeName(const TypeInfo& type) -> Text
     {
         Text result;
-        if (type.IsLiteralType && (type.Name.Length() < 6 || !type.Name.Substring(0, 6).Equals(Text("const_"))))
-            result.Append("const_");
+        if (type.IsLiteralType)
+            result.Append("const ");
         result.Append(type.Name);
         result.Append(type.ArrayShape.CStr());
         return result;
@@ -155,7 +155,7 @@ namespace VoidScriptLoweringDetail
                 for (const auto& token : attribute.Tokens)
                     output.Append(token.text.CStr());
         }
-        if (field.IsReadOnly)
+        if (field.IsReadOnly && !field.Type.IsLiteralType)
             output.Append("const ");
         output.Append(TypeName(field.Type).CStr());
         if (declaration && declaration->IsReference)

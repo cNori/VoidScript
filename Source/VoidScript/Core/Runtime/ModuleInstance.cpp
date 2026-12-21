@@ -6,6 +6,7 @@
 #include "TypeRegistry.h"
 #include "Callback.h"
 #include "../Graph/Lookup.h"
+#include "../Graph/ExternalSignature.h"
 #include <stdio.h>
 #include <string.h>
 namespace VoidScriptRuntime
@@ -38,6 +39,7 @@ namespace VoidScriptRuntime
             void* NativeData = nullptr;
             const VE_Reflect::Type* NativeType = nullptr;
             void* NativeWatch = nullptr;
+            bool Destroying = false;
         };
         struct NativeDispatch
         {
@@ -62,6 +64,7 @@ namespace VoidScriptRuntime
             VEUtils::Array<CopyPlan> CopyPlans;
             Impl* Owner;
             Graph* Self;
+            RuntimeStorage Receiver;
             const AssemblyProgram* Program;
             CallBindings Calls;
             Interpreter VM;
@@ -89,11 +92,39 @@ namespace VoidScriptRuntime
         MemoryHeap Heap;
         GraphLifetime Graphs;
         VEUtils::Array<Graph*> Proxies;
+        VEUtils::Array<Graph*> RetiredGraphs;
+        bool DrainingRetiredGraphs = false;
         VEUtils::Array<GraphLifetime::Handle> Handles;
         VEUtils::Array<Cell> Globals;
         VEUtils::Array<Method*> Methods;
         VEUtils::Array<GraphLifetime::Handle> NativeGone;
+        struct FunctionBody
+        {
+            const AssemblyProgram* Signature;
+            AssemblyProgram Body;
+            bool OptimizationRequested = false;
+        };
+        VEUtils::Array<FunctionBody*> Bodies;
+        VEUtils::Array<AssemblyProgram*> DynamicSignatures;
+        CompiledDispatcher Compiled = nullptr;
+        void* CompiledContext = nullptr;
         size_t ActiveRuns = 0;
+        const AssemblyProgram* Materialize(const AssemblyProgram& signature)
+        {
+            if (!signature.IsDeferred) return &signature;
+            for (const auto* body : Bodies)
+                if (body->Signature == &signature) return &body->Body;
+            auto result = NodeLowerer::CompileFunction(Symbols, signature, false);
+            if (!result.Success)
+            {
+                Failure = signature.Owner; Failure.Append("."); Failure.Append(signature.Name);
+                Failure.Append(": "); Failure.Append(result.Error);
+                return nullptr;
+            }
+            auto* body = new FunctionBody{&signature, static_cast<AssemblyProgram&&>(result.Optimized)};
+            Bodies.Add(body);
+            return &body->Body;
+        }
         Text Failure;
         bool Initializing = false, Closing = false;
         Impl(const NodeLowerer::Module& m, const Source& s, NativeResolver n, void* c)
@@ -118,6 +149,7 @@ namespace VoidScriptRuntime
                 Handles.RemoveAt(Handles.Count() - 1);
                 Graphs.Destroy(handle);
             }
+            DrainRetiredGraphs();
             for (auto* method : Methods)
                 delete method;
             for (auto* graph : Proxies)
@@ -126,6 +158,8 @@ namespace VoidScriptRuntime
                     SharedGraphControl::FromSlot(reinterpret_cast<void**>(graph->Handle.Identity)));
                 delete graph;
             }
+            for (auto* body : Bodies) delete body;
+            for (auto* signature : DynamicSignatures) delete signature;
         }
         bool Fail(const char* value)
         {
@@ -156,6 +190,11 @@ namespace VoidScriptRuntime
             }
             if (type.IsWildcard())
                 return sizeof(WildcardValue);
+            if (type.PackedBitCount() > 64)
+            {
+                const size_t count = type.PackedBitCount();
+                return count / 8 + (count % 8 != 0);
+            }
             return Interpreter::ScalarSize(Interpreter::ScalarType(type));
         }
         static RuntimeStorage View(Cell& field, bool initializing = false)
@@ -171,11 +210,12 @@ namespace VoidScriptRuntime
                 return {&field.GraphValue, sizeof(field.GraphValue), Scalar::Opaque, readOnly};
             if (field.Type.Format || field.Type.Type == TypeInfo::Kind::Struct)
                 return {field.Composite.Data(), field.Composite.Size(), Scalar::Opaque, readOnly};
-            if (field.Type.IsArray())
+            if (field.Type.IsArray() || field.Type.PackedBitCount() > 64)
                 return {field.Array.Data(), field.Array.Size(), Scalar::Opaque, readOnly};
             if (field.Type.IsWildcard())
                 return {&field.Any, sizeof(WildcardValue), Scalar::Opaque, readOnly};
-            return {&field.Bits, Size(field.Type), Interpreter::ScalarType(field.Type), readOnly};
+            return {&field.Bits, Size(field.Type), Interpreter::ScalarType(field.Type), readOnly,
+                    0, static_cast<unsigned>(field.Type.PackedBitCount())};
         }
         static Cell* Find(VEUtils::Array<Cell>& fields, const char* name)
         {
@@ -288,7 +328,7 @@ namespace VoidScriptRuntime
             }
             else if (cell.Type.Type != TypeInfo::Kind::Graph && !Size(cell.Type))
                 return Fail("Unsupported module field storage type.");
-            if (!cell.Type.Format && cell.Type.IsArray())
+            if (!cell.Type.Format && (cell.Type.IsArray() || cell.Type.PackedBitCount() > 64))
             {
                 Text error;
                 if (!cell.Array.Configure(cell.Type, error))
@@ -344,7 +384,8 @@ namespace VoidScriptRuntime
                 }
             if (!strcmp(name, "this") && method.Self)
             {
-                out = {&method.Self->Object, sizeof(method.Self->Object), Scalar::Opaque, false};
+                out = method.Receiver.Address ? method.Receiver
+                                             : RuntimeStorage{&method.Self->Object, sizeof(method.Self->Object), Scalar::Opaque, false};
                 return true;
             }
             if (method.Self && !strncmp(name, "this.", 5))
@@ -395,7 +436,8 @@ namespace VoidScriptRuntime
             auto* graph = owner.Instance(reinterpret_cast<uintptr_t>(receiver));
             // Final release invalidates external handles before running Destroy, but
             // that executing method still owns a valid borrowed self context.
-            if (!graph && method.Self && method.Self->Handle.Identity == reinterpret_cast<uintptr_t>(receiver))
+            if (!graph && method.Self && method.Self->Destroying &&
+                method.Self->Handle.Identity == reinterpret_cast<uintptr_t>(receiver))
                 graph = method.Self;
             if (!graph)
                 return false;
@@ -415,6 +457,12 @@ namespace VoidScriptRuntime
             host.Symbols = &Symbols;
             host.Memory = &Heap;
             host.Context = &method;
+            if (method.Self)
+            {
+                if (!method.Receiver.Address)
+                    method.Receiver = {&method.Self->Object, sizeof(method.Self->Object), Scalar::Opaque, false};
+                host.Receiver = &method.Receiver;
+            }
             host.Resolve = Resolve;
             host.ResolveMember = ResolveMember;
             host.AssemblyExecutor = Execute;
@@ -574,6 +622,21 @@ namespace VoidScriptRuntime
                     continue;
                 if (!cell.Declaration || !cell.Declaration->HasDefault || !cell.Declaration->Default)
                     continue;
+                if (cell.Type.Type == TypeInfo::Kind::Bit)
+                {
+                    CompositeInitializer::BitBytes bytes;
+                    Text error;
+                    if (!CompositeInitializer::PackBits(cell.Type, *cell.Declaration->Default, &bytes, error))
+                    {
+                        Failure = error;
+                        return false;
+                    }
+                    const auto storage = View(cell, true);
+                    memset(storage.Address, 0, storage.Size);
+                    if (bytes.Count())
+                        memcpy(storage.Address, &bytes[0], bytes.Count());
+                    continue;
+                }
                 if (cell.Type.IsArray())
                 {
                     Text error;
@@ -590,11 +653,13 @@ namespace VoidScriptRuntime
                     return Fail("Graph and Wildcard fields must be constructed explicitly.");
                 Text operand = self ? Text("this.") : Text();
                 operand.Append(cell.Name.CStr());
-                AssemblyProgram::Slot slot;
-                slot.Name = slot.SourceName = operand;
-                slot.Type = cell.Type;
-                slot.IsOutput = true;
-                initializer.Slots.Add(slot);
+                AssemblyProgram::Field field;
+                field.Name = cell.Name;
+                field.Owner = initializer.Owner;
+                field.Type = cell.Type;
+                field.IsGlobal = !self;
+                field.Declaration = cell.Declaration;
+                initializer.Fields.Add(field);
                 Text literal;
                 for (const auto& token : cell.Declaration->Default->Tokens)
                     literal.Append(token.text.CStr());
@@ -637,18 +702,29 @@ namespace VoidScriptRuntime
                 Initializing = false;
             return okay || Fail("Cannot execute module field initializers.");
         }
-        const AssemblyProgram* Target(const AssemblyProgram::Callee& callee) const
+        const AssemblyProgram* Target(const AssemblyProgram::Callee& callee)
         {
             for (const auto& f : Module.Functions)
                 if (f.Declaration == callee.Declaration)
                     return &f;
-            for (const auto& f : Module.Functions)
-                if (f.Declaration == callee.TargetDeclaration)
-                    return &f;
+            for (const auto* f : DynamicSignatures)
+                if (f->Declaration == callee.Declaration) return f;
+            if (callee.Declaration && callee.Declaration->Type != NodeDeclaration::Event &&
+                !ExternalSignature::IsCpp(*callee.Declaration))
+            {
+                auto prepared = NodeLowerer::PrepareFunction(Symbols, *callee.Declaration, callee.TargetDeclaration);
+                if (!prepared.Success) { Failure = prepared.Error; return nullptr; }
+                auto* signature = new AssemblyProgram(static_cast<AssemblyProgram&&>(prepared.Optimized));
+                DynamicSignatures.Add(signature);
+                return signature;
+            }
             return nullptr;
         }
-        Method* Bind(const AssemblyProgram& program, Graph* self)
+        Method* Bind(const AssemblyProgram& signature, Graph* self)
         {
+            const auto* compiled = Materialize(signature);
+            if (!compiled) return nullptr;
+            const auto& program = *compiled;
             for (auto* old : Methods)
                 if (old && old->Program == &program && old->Self == self)
                     return old;
@@ -667,6 +743,18 @@ namespace VoidScriptRuntime
                 }
             if (!reused)
                 Methods.Add(method);
+            struct PendingMethod
+            {
+                Impl& Owner;
+                Method* Value;
+                bool Linked = false;
+                ~PendingMethod()
+                {
+                    if (Linked) return;
+                    for (auto*& cached : Owner.Methods) if (cached == Value) cached = nullptr;
+                    delete Value;
+                }
+            } pending{*this, method};
             for (size_t n = 0; n < program.Callees.Count(); ++n)
             {
                 const auto& callee = program.Callees[n];
@@ -762,8 +850,13 @@ namespace VoidScriptRuntime
                             target = &candidate;
                             break;
                         }
-                    if (!target)
-                        continue;
+                    if (!target && operand.CallableDeclaration)
+                    {
+                        AssemblyProgram::Callee callee;
+                        callee.Declaration = operand.CallableDeclaration;
+                        target = Target(callee);
+                    }
+                    if (!target) continue;
                     VEUtils::Array<CallParameter> parameters;
                     if (target->ReceiverType.Length())
                     {
@@ -811,6 +904,7 @@ namespace VoidScriptRuntime
                 Describe(program, diagnostic);
                 return nullptr;
             }
+            pending.Linked = true;
             return method;
         }
         static bool IsGraphCopy(const AssemblyProgram& function)
@@ -1057,7 +1151,8 @@ namespace VoidScriptRuntime
             }
         }
         ExecutionState Run(
-            const AssemblyProgram& program, Graph* self, void* const* args, size_t count, const char* entry = nullptr)
+            const AssemblyProgram& signature, Graph* self, void* const* args, size_t count,
+            const char* entry = nullptr, GraphLifetime::Reference* receiver = nullptr)
         {
             FunctionLookup::CompilationScope scope(Symbols);
             struct ActiveRun
@@ -1066,11 +1161,24 @@ namespace VoidScriptRuntime
                 ~ActiveRun()
                 {
                     if (--Owner.ActiveRuns == 0)
+                    {
                         Owner.DrainNativeGone();
+                        Owner.DrainRetiredGraphs();
+                    }
                 }
             };
             ++ActiveRuns;
             ActiveRun active{*this};
+            ExecutionState nativeState = ExecutionState::Empty;
+            if (!Closing && !entry && Compiled &&
+                Compiled(CompiledContext, signature, self ? self->Handle.Identity : 0, args, count, nativeState))
+            {
+                if (nativeState == ExecutionState::Failed) Fail("Compiled function invocation failed.");
+                return nativeState;
+            }
+            const auto* compiled = Materialize(signature);
+            if (!compiled) return ExecutionState::Failed;
+            const auto& program = *compiled;
             if (program.CompilerValueOperation)
                 return ValueOperation(program, args, count) ? ExecutionState::Completed : ExecutionState::Failed;
             if (Marked(program, "NativeCppConstructor") || Marked(program, "NativeCppCopyConstructor"))
@@ -1142,7 +1250,19 @@ namespace VoidScriptRuntime
             auto* method = Bind(program, self);
             if (!method)
                 return ExecutionState::Failed;
-            auto state = method->VM.Invoke(args, count, entry);
+            if (method->VM.State() == ExecutionState::Running || method->VM.State() == ExecutionState::Suspended)
+            {
+                Fail("Node instance is already executing or suspended.");
+                return ExecutionState::Failed;
+            }
+            // Borrow the caller's wrapper, not the instance metadata's copied
+            // view. Destroy/Make can replace this handle while parent calls run.
+            if (self)
+                method->Receiver = {receiver ? static_cast<void*>(receiver) : &self->Object,
+                                    sizeof(GraphLifetime::Reference), Scalar::Opaque, false};
+            const auto state = method->VM.Invoke(args, count, entry);
+            if (self && state != ExecutionState::Suspended)
+                method->Receiver = {&self->Object, sizeof(self->Object), Scalar::Opaque, false};
             if (state != ExecutionState::Completed)
                 Describe(program, method->VM.Diagnostic());
             return state;
@@ -1157,6 +1277,7 @@ namespace VoidScriptRuntime
                     owner.Handles.RemoveAt(n);
                     break;
                 }
+            graph->Destroying = true;
             if (!graph->SkipDestroy)
                 if (const auto* destructor = owner.Function(graph->Type->Name.CStr(), "Destroy"))
                     owner.Run(*destructor, graph, nullptr, 0);
@@ -1168,14 +1289,53 @@ namespace VoidScriptRuntime
                         cell.Type, cell.Inline.Address, owner.Symbols, graph->Type->Declaration);
                 cell.Inline = {};
             }
-            for (auto*& method : owner.Methods)
-                if (method && method->Self == graph)
-                {
-                    delete method;
-                    method = nullptr;
-                }
+            graph->Destroying = false;
             DisposeNative(*graph);
-            delete graph;
+            // Payload/fields are finalized now, as in C++. Only execution
+            // metadata is retired until no invocation can still reference it.
+            owner.RetiredGraphs.Add(graph);
+            if (!owner.ActiveRuns)
+                owner.DrainRetiredGraphs();
+        }
+        void DrainRetiredGraphs()
+        {
+            if (DrainingRetiredGraphs)
+                return;
+            struct DrainGuard
+            {
+                bool& Active;
+                ~DrainGuard()
+                {
+                    Active = false;
+                }
+            } guard{DrainingRetiredGraphs};
+            DrainingRetiredGraphs = true;
+            for (size_t n = 0; n < RetiredGraphs.Count();)
+            {
+                auto* graph = RetiredGraphs[n];
+                bool busy = false;
+                for (const auto* method : Methods)
+                    if (method && method->Self == graph &&
+                        (method->VM.State() == ExecutionState::Running || method->VM.State() == ExecutionState::Suspended))
+                        busy = true;
+                if (busy && !Closing)
+                {
+                    ++n;
+                    continue;
+                }
+                RetiredGraphs.RemoveAt(n);
+                // Releasing VM locals can run another graph destructor and
+                // grow/reuse the method table. Keep indices, never references
+                // into that table, across deletion.
+                for (size_t m = 0; m < Methods.Count(); ++m)
+                    if (Methods[m] && Methods[m]->Self == graph)
+                    {
+                        auto* retired = Methods[m];
+                        Methods[m] = nullptr;
+                        delete retired;
+                    }
+                delete graph;
+            }
         }
         Graph* Construct(const Text& type, uintptr_t& destination)
         {
@@ -1250,7 +1410,8 @@ namespace VoidScriptRuntime
                     else
                         memcpy(address, old.Address, old.Size);
                 }
-                cell.Inline = {address, old.Size, old.Type, false};
+                cell.Inline = old;
+                cell.Inline.Address = address;
             }
             return true;
         }
@@ -1421,6 +1582,7 @@ namespace VoidScriptRuntime
             if (!target.Program)
                 return CallError::InvalidTarget;
             Graph* self = nullptr;
+            GraphLifetime::Reference* receiverAddress = nullptr;
             for (const auto* call : method.NativeCalls)
                 if (&call->Program == target.Program)
                     return owner.InvokeNativeGraph(method, *call, args, count);
@@ -1432,6 +1594,7 @@ namespace VoidScriptRuntime
                 if (!count || !args[0])
                     return CallError::MissingReceiver;
                 auto& receiver = *static_cast<GraphLifetime::Reference*>(args[0]);
+                receiverAddress = &receiver;
                 auto identity = receiver.Identity();
                 if (IsGraphCopy(*target.Program) && count == 2 &&
                     !static_cast<const GraphLifetime::Reference*>(args[1])->IsValid())
@@ -1467,7 +1630,7 @@ namespace VoidScriptRuntime
                 if (instruction.Kind == AssemblyInstruction::Label)
                     entry = instruction.Paramiters[0].ParamiterText.CStr();
             }
-            return owner.Run(*target.Program, self, args, count, entry) == ExecutionState::Completed
+            return owner.Run(*target.Program, self, args, count, entry, receiverAddress) == ExecutionState::Completed
                        ? CallError::None
                        : CallError::InvalidSignature;
         }
@@ -1533,6 +1696,124 @@ namespace VoidScriptRuntime
         const auto* function = _impl->Function(self->Type->Name.CStr(), name);
         return function ? _impl->Run(*function, self, args, count, entry) : ExecutionState::Failed;
     }
+    bool ModuleInstance::CanReplace() const
+    {
+        if (!_impl || _impl->ActiveRuns)
+            return false;
+        for (const auto* method : _impl->Methods)
+            if (method && method->VM.State() == ExecutionState::Suspended)
+                return false;
+        return true;
+    }
+    bool ModuleInstance::PrepareReplacement(const NodeLowerer::Module& previous)
+    {
+        if (!CanReplace())
+            return false;
+        _impl->Failure.Clear();
+        VEUtils::Array<const AssemblyProgram*> pending;
+        const auto require = [&](const AssemblyProgram* function)
+        {
+            if (!function)
+                return;
+            for (const auto* queued : pending)
+                if (queued == function)
+                    return;
+            pending.Add(function);
+        };
+        for (const auto& function : _impl->Module.Functions)
+            for (const auto& old : previous.Functions)
+                if (function.Owner.Equals(old.Owner) && function.Name.Equals(old.Name))
+                {
+                    require(&function);
+                    break;
+                }
+        for (size_t n = 0; n < pending.Count(); ++n)
+        {
+            const auto* body = _impl->Materialize(*pending[n]);
+            if (!body)
+                return false;
+            for (const auto& callee : body->Callees)
+                require(_impl->Target(callee));
+            for (const auto& instruction : body->Code)
+                if (instruction.Kind == AssemblyInstruction::Call && instruction.Paramiters.Count())
+                {
+                    AssemblyProgram::Callee callee;
+                    callee.Declaration = instruction.Paramiters[0].CallableDeclaration;
+                    require(_impl->Target(callee));
+                }
+            for (const auto& callback : body->Callbacks)
+            {
+                AssemblyProgram::Callee callee;
+                callee.Declaration = callback.Declaration;
+                require(_impl->Target(callee));
+            }
+            if (!_impl->Failure.IsEmpty())
+                return false;
+        }
+        return true;
+    }
+    bool ModuleInstance::TakeOptimizationRequest(AssemblyProgram& signature)
+    {
+        if (!_impl || _impl->ActiveRuns) return false;
+        for (auto* body : _impl->Bodies)
+            if (!body->Body.IsOptimized && !body->OptimizationRequested)
+            {
+                body->OptimizationRequested = true;
+                signature = *body->Signature;
+                return true;
+            }
+        return false;
+    }
+    bool ModuleInstance::InstallOptimized(const AssemblyProgram& signature, AssemblyProgram body)
+    {
+        if (!_impl || _impl->ActiveRuns || body.IsDeferred || !body.IsOptimized ||
+            body.Declaration != signature.Declaration) return false;
+        for (const auto* method : _impl->Methods)
+            if (method && method->VM.State() == ExecutionState::Suspended) return false;
+        for (auto* cached : _impl->Bodies)
+            if (cached->Signature->Declaration == signature.Declaration)
+            {
+                // Bound call plans contain pointers into the old body, including parameter types.
+                for (auto* method : _impl->Methods) delete method;
+                _impl->Methods.Clear();
+                _impl->LifecyclePlans.Clear();
+                cached->Body = static_cast<AssemblyProgram&&>(body);
+                return true;
+            }
+        return false;
+    }
+    size_t ModuleInstance::CompiledFunctionCount() const
+    {
+        return _impl ? _impl->Bodies.Count() : 0;
+    }
+    NodeLowerer::Module ModuleInstance::CompiledSnapshot() const
+    {
+        if (!_impl) return {};
+        auto module = _impl->Module;
+        for (auto* body : _impl->Bodies)
+        {
+            bool found = false;
+            for (auto& signature : module.Functions)
+                if (signature.Declaration == body->Signature->Declaration)
+                { signature = body->Body; found = true; break; }
+            if (!found) module.Functions.Add(body->Body);
+        }
+        VEUtils::Array<AssemblyProgram> compiled;
+        module.IsOptimized = true;
+        for (const auto& function : module.Functions)
+            if (!function.IsDeferred)
+            {
+                compiled.Add(function);
+                module.IsOptimized = module.IsOptimized && function.IsOptimized;
+            }
+        module.Functions = static_cast<decltype(compiled)&&>(compiled);
+        module.HasDeferredBodies = false;
+        return module;
+    }
+    void ModuleInstance::SetCompiledDispatcher(CompiledDispatcher dispatch, void* context)
+    {
+        if (_impl) { _impl->Compiled = dispatch; _impl->CompiledContext = context; }
+    }
     bool ModuleInstance::Prepare(const char* owner, const char* name)
     {
         if (!_impl)
@@ -1576,7 +1857,7 @@ namespace VoidScriptRuntime
             return ExecutionState::Failed;
         }
         const auto* function = _impl->Function(self->Type->Name.CStr(), name);
-        return function ? _impl->Run(*function, self, args, count) : ExecutionState::Failed;
+        return function ? _impl->Run(*function, self, args, count, nullptr, &object) : ExecutionState::Failed;
     }
     GraphLifetime::Reference* ModuleInstance::Root() const
     {
@@ -1615,7 +1896,10 @@ namespace VoidScriptRuntime
     }
     bool ModuleInstance::MoveStateFrom(ModuleInstance& previous)
     {
-        return _impl && previous._impl && _impl->MoveState(*previous._impl);
+        if (!_impl || !previous._impl) return false;
+        if (_impl->ActiveRuns || previous._impl->ActiveRuns)
+            return _impl->Fail("Cannot replace function state during execution.");
+        return _impl->MoveState(*previous._impl);
     }
     RuntimeStorage ModuleInstance::Storage(const char* name) const
     {

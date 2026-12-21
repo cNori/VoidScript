@@ -56,7 +56,9 @@ namespace VoidScriptRuntime
             arg.Size = expected.Size;
         }
         RuntimeStorage storage;
-        if (arg.Kind == OperandKind::Indirect ||
+        if (arg.Kind == OperandKind::Address)
+            storage = {&arg.Constant.Bits, sizeof(uintptr_t), Scalar::Pointer, true};
+        else if (arg.Kind == OperandKind::Indirect ||
             (arg.Kind == OperandKind::Cell && self.Cells[arg.Index].Receiver != None))
         {
             // Bind validates shape; dynamic indices/receivers only exist at execution.

@@ -76,6 +76,8 @@ namespace VoidScriptCppDetail
     {
         switch (t)
         {
+        case K::Half:
+            return "VoidScriptRuntime::Half";
         case K::Double:
             return "double";
         case K::Float:
@@ -109,7 +111,7 @@ namespace VoidScriptCppDetail
 
     auto Floating(K t) -> bool
     {
-        return t == K::Float || t == K::Double;
+        return t == K::Half || t == K::Float || t == K::Double;
     }
 
     auto Unsigned(K t) -> const char*

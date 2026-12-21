@@ -3,6 +3,16 @@ namespace VoidScriptRuntime
 {
     auto Interpreter::Impl::Storage(Operand& p) -> RuntimeStorage
     {
+        if (p.Kind == OperandKind::Address)
+        {
+            Operand base;
+            base.Kind = OperandKind::Cell;
+            base.Index = p.Index;
+            const auto storage = Storage(base);
+            if (!storage.Address) return {};
+            p.Constant = {uint64_t(reinterpret_cast<uintptr_t>(storage.Address)), Scalar::Pointer};
+            return {&p.Constant.Bits, sizeof(uintptr_t), Scalar::Pointer, true};
+        }
         if (p.Kind == OperandKind::Indirect)
         {
             const auto& address = Regs[p.Range.End.Register];
@@ -26,6 +36,8 @@ namespace VoidScriptRuntime
         if (p.Kind == OperandKind::Cell)
         {
             auto& cell = Cells[p.Index];
+            if (p.Index == ReceiverCell && Host.Receiver)
+                return *Host.Receiver;
             if (cell.Receiver != None)
             {
                 Operand parent;
@@ -40,6 +52,20 @@ namespace VoidScriptRuntime
                     RegisterWord index;
                     if (!Read(cell.ElementIndex, index))
                         return {};
+                    if (cell.PackedBitCount)
+                    {
+                        if (Floating(index.Type) || index.Type == Scalar::Pointer || index.Type == Scalar::Opaque ||
+                            (Signed(index.Type) && Integer(index) < 0) || index.Bits >= cell.PackedBitCount)
+                            return {};
+                        // Native fields may start partway through their first byte.
+                        const auto inByte = static_cast<unsigned>(index.Bits % 8) + arrayStorage.BitOffset;
+                        const size_t byte = size_t(index.Bits / 8) + inByte / 8;
+                        if (byte >= arrayStorage.Size)
+                            return {};
+                        return {static_cast<unsigned char*>(arrayStorage.Address) + byte,
+                                1, Scalar::U8, cell.Storage.ReadOnly || arrayStorage.ReadOnly,
+                                inByte % 8, 1, true};
+                    }
                     void* data = arrayStorage.Address;
                     size_t count = arrayStorage.Size / cell.Storage.Size;
                     if (!cell.InlineArray)
@@ -106,7 +132,7 @@ namespace VoidScriptRuntime
                 if (!object || !Host.ResolveMember ||
                     !Host.ResolveMember(Host.Context, object, cell.Member.CStr(), &cell.MemberType, member))
                     return {};
-                if (member.Type != cell.Storage.Type || member.Size < cell.Storage.Size)
+                if (member.Type != cell.Storage.Type || (!member.BitWidth && member.Size < cell.Storage.Size))
                     return {};
                 member.ReadOnly = member.ReadOnly || cell.Storage.ReadOnly;
                 return member;
@@ -160,9 +186,21 @@ namespace VoidScriptRuntime
         }
         const RuntimeStorage s = Storage(p);
         const size_t size = Interpreter::ScalarSize(s.Type);
-        if (!size || !s.Address || s.Size < size)
+        if (!size || !s.Address || (!s.BitWidth && s.Size < size))
             return Fail(ExecutionError::InvalidType);
         value = {0, s.Type};
+        if (s.BitWidth)
+        {
+            const auto* bytes = static_cast<const unsigned char*>(s.Address);
+            if (s.BitWidth > 64 || (s.BitOffset + s.BitWidth + 7) / 8 > s.Size)
+                return Fail(ExecutionError::InvalidType);
+            for (unsigned bit = 0; bit < s.BitWidth; ++bit)
+            {
+                const unsigned source = s.BitOffset + bit;
+                value.Bits |= uint64_t((bytes[source / 8] >> (source % 8)) & 1u) << bit;
+            }
+            return true;
+        }
         memcpy(&value.Bits, s.Address, size);
         if (s.Type == Scalar::Boolean)
             value = {uint64_t(value.Bits != 0), Scalar::I32};
@@ -183,8 +221,25 @@ namespace VoidScriptRuntime
         if (s.ReadOnly)
             return Fail(ExecutionError::ReadOnlyStorage);
         const size_t size = Interpreter::ScalarSize(s.Type);
-        if (!s.Address || !size || s.Size < size)
+        if (!s.Address || !size || (!s.BitWidth && s.Size < size))
             return Fail(ExecutionError::InvalidType);
+        if (s.BitWidth)
+        {
+            if (value.Type == Scalar::Unset || value.Type == Scalar::Pointer || value.Type == Scalar::Opaque ||
+                Floating(value.Type) || s.BitWidth > 64 || (s.BitOffset + s.BitWidth + 7) / 8 > s.Size)
+                return Fail(ExecutionError::TypeMismatch);
+            auto* bytes = static_cast<unsigned char*>(s.Address);
+            if (!s.IsBitSlice)
+                memset(bytes, 0, s.Size);
+            for (unsigned bit = 0; bit < s.BitWidth; ++bit)
+            {
+                const unsigned target = s.BitOffset + bit;
+                const auto mask = static_cast<unsigned char>(1u << (target % 8));
+                auto& byte = bytes[target / 8];
+                byte = static_cast<unsigned char>((byte & ~mask) | ((value.Bits >> bit & 1u) ? mask : 0));
+            }
+            return true;
+        }
         if ((s.Type == Scalar::Pointer) != (value.Type == Scalar::Pointer))
             return Fail(ExecutionError::TypeMismatch);
         const bool compatible =

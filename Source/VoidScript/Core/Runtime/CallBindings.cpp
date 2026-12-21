@@ -283,7 +283,8 @@ namespace VoidScriptRuntime
             return CallError::InvalidSignature;
         size_t index = AssemblyCallTarget::DefaultEntry;
         const bool defaultEntry =
-            (!label || !*label) && program.Code.Count() && (program.HasImplicitEntry || !program.Entries.Count());
+            (!label || !*label) && (program.Code.Count() || program.IsDeferred) &&
+            (program.HasImplicitEntry || !program.Entries.Count());
         if (!defaultEntry)
         {
             if ((!label || !*label) && program.Entries.Count() == 1)

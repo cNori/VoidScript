@@ -16,12 +16,12 @@
 
 // Default VoidScript standard library. Canonical, editable language source.
 // The host supplies core scalar types; all operations below use the fixed ISA.
-struct double : const_double
+struct double
 {
-	asm Make(out double value) pure
+	asm Make()
 	{
 		move r0, 0.0d;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in double& target, in double value)
@@ -277,12 +277,12 @@ struct double : const_double
 	}
 }
 
-struct float : const_float
+struct float
 {
-	asm Make(out float value) pure
+	asm Make()
 	{
 		move r0, 0.0f;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in float& target, in float value)
@@ -538,12 +538,12 @@ struct float : const_float
 	}
 }
 
-struct half : const_half
+struct half
 {
-	asm Make(out half value) pure
+	asm Make()
 	{
 		move r0, 0.0h;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in half& target, in half value)
@@ -799,12 +799,12 @@ struct half : const_half
 	}
 }
 
-struct long : const_long
+struct long
 {
-	asm Make(out long value) pure
+	asm Make()
 	{
 		move r0, 0l;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in long& target, in long value)
@@ -1064,12 +1064,12 @@ struct long : const_long
 	}
 }
 
-struct int : const_int
+struct int
 {
-	asm Make(out int value) pure
+	asm Make()
 	{
 		move r0, 0i;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in int& target, in int value)
@@ -1329,12 +1329,12 @@ struct int : const_int
 	}
 }
 
-struct short : const_short
+struct short
 {
-	asm Make(out short value) pure
+	asm Make()
 	{
 		move r0, 0s;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in short& target, in short value)
@@ -1594,12 +1594,12 @@ struct short : const_short
 	}
 }
 
-struct byte : const_byte
+struct byte
 {
-	asm Make(out byte value) pure
+	asm Make()
 	{
 		move r0, 0sb;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in byte& target, in byte value)
@@ -1859,12 +1859,12 @@ struct byte : const_byte
 	}
 }
 
-struct ulong : const_ulong
+struct ulong
 {
-	asm Make(out ulong value) pure
+	asm Make()
 	{
 		move r0, 0ul;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in ulong& target, in ulong value)
@@ -2117,12 +2117,12 @@ struct ulong : const_ulong
 	}
 }
 
-struct uint : const_uint
+struct uint
 {
-	asm Make(out uint value) pure
+	asm Make()
 	{
 		move r0, 0u;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in uint& target, in uint value)
@@ -2375,12 +2375,12 @@ struct uint : const_uint
 	}
 }
 
-struct ushort : const_ushort
+struct ushort
 {
-	asm Make(out ushort value) pure
+	asm Make()
 	{
 		move r0, 0us;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in ushort& target, in ushort value)
@@ -2633,12 +2633,12 @@ struct ushort : const_ushort
 	}
 }
 
-struct ubyte : const_ubyte
+struct ubyte
 {
-	asm Make(out ubyte value) pure
+	asm Make()
 	{
 		move r0, 0b;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in ubyte& target, in ubyte value)
@@ -2891,12 +2891,12 @@ struct ubyte : const_ubyte
 	}
 }
 
-struct char : const_char
+struct char
 {
-	asm Make(out char value) pure
+	asm Make()
 	{
 		move r0, 0b;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in char& target, in char value)
@@ -2998,12 +2998,12 @@ struct char : const_char
 	}
 }
 
-struct char16 : const_char16
+struct char16
 {
-	asm Make(out char16 value) pure
+	asm Make()
 	{
 		move r0, 0us;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in char16& target, in char16 value)
@@ -3105,12 +3105,12 @@ struct char16 : const_char16
 	}
 }
 
-struct bool : const_bool
+struct bool
 {
-	asm Make(out bool value) pure
+	asm Make()
 	{
 		move r0, false;
-		store r0, value;
+		store r0, this;
 		ret;
 	}
 	asm Assign(in bool& target, in bool value)
@@ -3211,7 +3211,7 @@ library FlowControl : global
 	// before incrementing so LastIndex == int.MaxValue cannot overflow.
 	macro ForLoop(in exec execute, in int FirstIndex = 0, in int LastIndex = 1, out exec LoopBody, out int Index, out exec Completed)
 	{
-		node index = int.Make();
+		local { int index; }
 		node control = Branch(int.LessEqual(index, LastIndex))
 		{
 			true:
@@ -3256,8 +3256,7 @@ library FlowControl : global
 	// continuation after LoopBody. Execute resets the flag for reuse.
 	macro ForLoopWithBreak(in exec execute, in int FirstIndex = 0, in int LastIndex = 1, in exec Break, out exec LoopBody, out int Index, out exec Completed)
 	{
-		node index = int.Make();
-		node broken = bool.Make();
+		local { int index; bool broken; }
 		node control = Branch(bool.And(bool.Not(broken), int.LessEqual(index, LastIndex)))
 		{
 			true:
@@ -3326,6 +3325,24 @@ library wildcard
         ret;
     }
 }
+
+struct Pointer
+{
+    asm Assign(in pointer& target, in pointer value)
+    {
+        load r0, value;
+        store r0, target;
+        ret;
+    }
+    asm IsNull(in pointer value, out bool result) pure
+    {
+        load r0, value;
+        equal r1, r0, null;
+        store r1, result;
+        ret;
+    }
+}
+
 
 // Flat vector storage. Only [0, Size) contains constructed values.
 // Compiler-generated Element operations implement typed value lifecycle.

@@ -63,9 +63,16 @@ public:
         VEUtils::Array<AssemblyProgram::Field> Fields;
         VEUtils::Array<TypeInfo> Bases; // Retained type references; no guessed byte offsets.
     };
+    struct CompilationIssue
+    {
+        AssemblyProgram::Text Message;
+        ErrorPosition Position;
+    };
     struct Module
     {
         bool Success = false;
+        bool HasDeferredBodies = false, IsOptimized = false;
+        VEUtils::Array<CompilationIssue> Issues; // Independent semantic/function failures, in source order.
         AssemblyProgram::Text Error;
         ErrorPosition Position;
         VEUtils::SharedObject<Source> ExpandedSource;
@@ -101,7 +108,23 @@ public:
     static Module LowerModule(const Source&,
                               bool optimize = true,
                               const CompilationScheduler* scheduler = nullptr,
-                              bool executable = true);
+                              bool executable = true,
+                              bool deferBodies = false);
+    // Preparation parses/resolves module structure; bodies compile independently.
+    static Result PrepareFunction(const Source&, const NodeDeclaration&, const NodeDeclaration* original = nullptr);
+    static Result CompileFunction(const Source&, const AssemblyProgram& signature, bool optimize);
+    static Module CompileReachable(const Module&, const Source&, const AssemblyProgram& root);
+    struct FunctionVersion
+    {
+        struct Dependency { AssemblyProgram::Text Name, Tokens; };
+        AssemblyProgram::Text Schema;
+        VEUtils::Array<Dependency> Dependencies;
+        static AssemblyProgram::Text CallableKey(const AssemblyProgram&);
+        static FunctionVersion Capture(const Module&, const Source&);
+        static FunctionVersion Describe(const Module&, const Source&);
+        bool Matches(const FunctionVersion& source) const;
+        bool Matches(const Module&, const Source&) const;
+    };
     // Rebuild instruction-to-declaration indices after editing/optimizing Code.
     static void BindOperands(AssemblyProgram&);
     // Scalar temporaries become registers. Compiler-projected native records

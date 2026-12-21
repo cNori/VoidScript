@@ -41,7 +41,8 @@ struct VE_TypeInfo
         Group,
         Library,
         Exec,
-        Event
+        Event,
+        Bit
     };
     enum class Access : uint8_t
     {
@@ -169,6 +170,8 @@ struct VE_TypeInfo::Field
     bool HasOffset = false; // Library globals and semantic-only members have no instance offset.
     const char* DefaultValue = nullptr;
     View<Attribute> Attributes;
+    int64_t OffsetBits = -1;
+    size_t BitWidth = 0;
 };
 struct VE_TypeInfo::Parameter
 {

@@ -229,7 +229,24 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
                                     result.Error.Append(global.Name.CStr());
                                     return result;
                                 }
-                            parameter.ParamiterText = global.Name;
+                            // Qualifying the global must retain address/member/index syntax.
+                            // Dropping .Data turns a pointer argument back into the array itself
+                            // when final validation resolves the instruction again.
+                            Text qualified = global.Name;
+                            Text declared = global.Owner;
+                            declared.Append("."); declared.Append(global.Declaration->Name);
+                            const Text roots[] = {global.Name, declared, global.Declaration->Name};
+                            for (const auto& root : roots)
+                                if (parameter.ParamiterText.Length() >= root.Length() &&
+                                    parameter.ParamiterText.Substring(0, root.Length()).Equals(root) &&
+                                    (parameter.ParamiterText.Length() == root.Length() ||
+                                     parameter.ParamiterText[root.Length()] == '.' ||
+                                     parameter.ParamiterText[root.Length()] == '['))
+                                {
+                                    qualified.Append(parameter.ParamiterText.Substring(root.Length()));
+                                    break;
+                                }
+                            parameter.ParamiterText = static_cast<Text&&>(qualified);
                             bool found = false;
                             for (const auto& existing : result.Raw.Fields)
                                 if (existing.Declaration == global.Declaration)
@@ -237,7 +254,8 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
                             if (!found)
                             {
                                 auto typed = global;
-                                typed.Type = parameter.DefincionType;
+                                // A member/.Data operand does not change the global
+                                // declaration storage into its member/pointer type.
                                 result.Raw.Fields.Add(typed);
                             }
                             break;
@@ -272,6 +290,42 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
             return result;
         result.Optimization.MovesRemoved += removed;
         result.Optimization.ConstantsPropagated += propagated;
+        // Compiler-allocated registers are not part of a node's observable
+        // register interface. A register never read by any instruction needs
+        // no remaining move definitions after copy/constant propagation.
+        bool allocated[100] = {}, read[100] = {};
+        for (const auto& value : result.Optimized.RegisterValues)
+            if (value.Register < 100) allocated[value.Register] = true;
+        for (const auto& op : result.Optimized.Code)
+            if (op.Kind != I::Label)
+                for (size_t p = 0; p < op.Paramiters.Count(); ++p)
+                {
+                    if ((op.Kind == I::Move && p == 0) || (op.Kind == I::Call && p == 0) ||
+                        op.Kind == I::Link || (op.Kind == I::Jump && p + 1 == op.Paramiters.Count())) continue;
+                    for (const auto& token : Tokenizer::Tokenize(op.Paramiters[p].ParamiterText))
+                    {
+                        const size_t reg = AssemblyRegister::Parse(token.text);
+                        if (reg < 100) read[reg] = true;
+                    }
+                }
+        AssemblyProgram compact = result.Optimized;
+        compact.Code.Clear(); compact.Origins.Clear(); compact.Operands.Clear();
+        for (size_t n = 0; n < result.Optimized.Code.Count(); ++n)
+        {
+            const auto& op = result.Optimized.Code[n];
+            const size_t reg = op.Kind == I::Move ? AssemblyRegister::Parse(op.Paramiters[0].ParamiterText) : SIZE_MAX;
+            if (reg < 100 && allocated[reg] && !read[reg])
+            {
+                ++result.Optimization.MovesRemoved;
+                continue;
+            }
+            compact.Code.Add(op); compact.Origins.Add(result.Optimized.Origins[n]);
+        }
+        result.Optimized = static_cast<AssemblyProgram&&>(compact);
+        if (!AssemblyOptimizer::OptimizeRegisterCopies(result.Optimized,
+                declaration.Type != NodeDeclaration::Assembly, removed, propagated, result.Error))
+            return result;
+        result.Optimization.MovesRemoved += removed;
         result.Optimization.After = result.Optimized.Code.Count();
     }
     VS_PHASE("moves");
@@ -294,6 +348,59 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
         result.Position = ValidationPosition(declaration, result.Optimized, finalValid.Failure);
         return result;
     }
+    const auto storageValid = AssemblyValidator::ValidateFinalStorage(result.Optimized);
+    if (!storageValid.Success)
+    {
+        result.Error = storageValid.Failure.Message;
+        result.Position = ValidationPosition(declaration,result.Optimized,storageValid.Failure);
+        return result;
+    }
+    if (retainRaw && optimize)
+    {
+        const auto rawStorage = AssemblyValidator::ValidateFinalStorage(result.Raw);
+        if (!rawStorage.Success)
+        {
+            result.Error = rawStorage.Failure.Message;
+            result.Position = ValidationPosition(declaration,result.Raw,rawStorage.Failure);
+            return result;
+        }
+    }
+    // Raw ASM and high-level calls share the same exact, resolved callee catalogue.
+    // Native linking/code generation must not depend on which source syntax made a call.
+    const auto bindCalls = [&](AssemblyProgram& program)
+    {
+        for (const auto& instruction : program.Code)
+        {
+            if (instruction.Kind != I::Call || !instruction.Paramiters.Count())
+                continue;
+            const auto& operand = instruction.Paramiters[0];
+            if (!operand.CallableDeclaration)
+                continue;
+            bool known = false;
+            for (const auto& callee : program.Callees)
+                if (callee.Symbol.Equals(operand.ParamiterText) && callee.Declaration == operand.CallableDeclaration)
+                    known = true;
+            if (known)
+                continue;
+            AssemblyProgram::Callee callee;
+            callee.Symbol = operand.ParamiterText;
+            callee.DisplayName = callee.Symbol;
+            callee.Declaration = operand.CallableDeclaration;
+            callee.TargetDeclaration = operand.CallableDeclaration;
+            callee.IsPure = operand.CallableDeclaration->IsPure;
+            const auto* calledOwner = source ? FindOwner(*source, *callee.Declaration) : nullptr;
+            if (calledOwner && calledOwner->GetKind() == IContainer::ContainerKind::Graph &&
+                callee.Declaration->CompilerValueOperation == IContainer::ValueOperation::None)
+            {
+                callee.Owner = DeclarationNames::Qualified(source, *calledOwner);
+                callee.HasReceiver = true;
+            }
+            program.Callees.Add(static_cast<AssemblyProgram::Callee&&>(callee));
+        }
+    };
+    bindCalls(result.Optimized);
+    if (retainRaw && optimize)
+        bindCalls(result.Raw);
     VS_PHASE("validate");
     BindOperands(result.Optimized);
     if (retainRaw && !optimize)
@@ -301,6 +408,13 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
     if (!retainRaw)
         result.Raw = AssemblyProgram();
     VS_PHASE("bind");
+    result.Optimized.SourceDeclaration = sourceRoot ? sourceRoot : &declaration;
+    result.Optimized.IsOptimized = optimize;
+    result.Raw.IsOptimized = false;
+    for (const auto& instruction : result.Optimized.Code)
+        if (instruction.Kind == I::Call && instruction.Paramiters.Count() &&
+            instruction.Paramiters[0].CallableDeclaration)
+            result.Optimized.SourceDependencies.Add(instruction.Paramiters[0].CallableDeclaration);
     result.Success = true;
     return result;
 }

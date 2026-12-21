@@ -16,6 +16,7 @@ namespace VoidScriptRuntime
 {
     class NativeBindings;
     class ModuleInstance;
+    class AutomationProgram;
 } // namespace VoidScriptRuntime
 namespace VoidScriptRuntime
 {
@@ -37,6 +38,7 @@ class VEUtils
     friend class TagDeclaration;
     friend class AttributeValidation;
     friend struct InitializerValidation;
+    friend struct DeclarationValidation;
     friend struct NodeInstance;
     friend struct PinInstance;
     friend class VariableDeclaration;
@@ -49,6 +51,7 @@ class VEUtils
     friend class DeclarationNames;
     friend class VoidScriptRuntime::NativeBindings;
     friend class VoidScriptRuntime::ModuleInstance;
+    friend class VoidScriptRuntime::AutomationProgram;
     friend struct AssemblyProgram;
     friend class AssemblyOptimizer;
     friend class AssemblyControlFlow;

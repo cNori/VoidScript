@@ -107,6 +107,18 @@ struct MemoryLayout
             info.Alignment = alignof(VoidScriptRuntime::GraphLifetime::Reference);
             return true;
         }
+        if (type.Type == TypeInfo::Kind::Bit)
+        {
+            const size_t count = type.PackedBitCount();
+            if (!count)
+                return false;
+            const auto carrier = type.PackedBitCarrier();
+            if (carrier != TypeInfo::Kind::Unresolved)
+                return Get(TypeInfo::FromName(TypeInfo::BuiltinName(carrier)), source, scope, info, depth + 1);
+            info.Size = count / 8 + (count % 8 != 0);
+            info.Alignment = 1;
+            return true;
+        }
         if (type.IsArray())
         {
             MemoryRange range;
@@ -240,12 +252,18 @@ struct MemoryLayout
         info.Alignment = alignment;
         return true;
     }
+    struct BitSlice
+    {
+        unsigned Offset = 0, Width = 0;
+        bool ReadOnly = false;
+    };
     static bool Member(const TypeInfo& input,
                        const Text& name,
                        const Source* source,
                        const IContainer* scope,
                        TypeInfo& type,
-                       size_t& offset)
+                       size_t& offset,
+                       BitSlice* bits = nullptr)
     {
         const auto resolved = source ? FunctionLookup(*source, scope).ResolveType(input) : input;
         if (resolved.Format)
@@ -301,7 +319,18 @@ struct MemoryLayout
                 if (!field->Name.Equals(name))
                     continue;
                 if (!field->HasNativeField || !field->NativeFieldAccessible || field->NativeFieldStatic ||
-                    field->NativeFieldBit || field->NativeFieldOffsetBits < 0 || field->NativeFieldOffsetBits % 8)
+                    field->NativeFieldOffsetBits < 0)
+                    return false;
+                if (field->NativeFieldBit)
+                {
+                    if (!bits || field->NativeFieldBitWidth <= 0 || field->NativeFieldBitWidth > 64 ||
+                        field->DeclaredType.PackedBitCount() != static_cast<size_t>(field->NativeFieldBitWidth))
+                        return false;
+                    bits->Offset = static_cast<unsigned>(field->NativeFieldOffsetBits % 8);
+                    bits->Width = static_cast<unsigned>(field->NativeFieldBitWidth);
+                    bits->ReadOnly = field->IsConst;
+                }
+                else if (field->NativeFieldOffsetBits % 8)
                     return false;
                 type = FunctionLookup(*source, record).ResolveType(field->DeclaredType);
                 offset = static_cast<size_t>(field->NativeFieldOffsetBits / 8);

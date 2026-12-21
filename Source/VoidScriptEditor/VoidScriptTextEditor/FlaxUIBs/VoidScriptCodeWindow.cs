@@ -280,7 +280,7 @@ namespace VoidScript.Editor
                 Diagnostics = new string[0], Tokens = CodeLanguage.Tokenize(_code.Text)
             };
             string selected = _completion.Items.Count > 0 ? _completion.Items[_completion.Selected].Text : null;
-            _completion.Items = CodeLanguage.Complete(_completionAnalysis, _path, _code.Caret, out _completionStart);
+            _completion.Items = CodeLanguage.Complete(_completionAnalysis, _path, _code.Caret, out _completionStart, SymbolSnapshot());
             int index = _completion.Items.FindIndex(item => item.Text == selected);
             _completion.Selected = Math.Max(0, index);
             _completion.Active = _showCompletion && _completion.Items.Count > 0;
@@ -338,12 +338,28 @@ namespace VoidScript.Editor
             string compile = !AutoCompileEnabled ? "Auto compile: off" : _compileJob != null ? "Auto compile: compiling..." : Compilation != null ? Compilation.Success ? "Auto compile: OK (" + Math.Round(Compilation.Milliseconds) + " ms)" : "Auto compile: " + _info.Items.Count(d => d.Severity == "error") + " error(s)" : _analysis.Diagnostics.Length > 0 ? "Auto compile: waiting for valid syntax" : "Auto compile: waiting for edits...";
             _info.SetText(compile + "\n" + detail + (detail.Length > 0 ? "\n" : "") + (_analysis.Diagnostics.Length > 0 ? string.Join("\n", _analysis.Diagnostics.Take(5)) : "Parser: OK") + "\nCtrl+S save | Ctrl+Space complete | Tab accept | F12 declaration | Ctrl+Z undo | F5 compile" + (!CodeLanguage.Libraries.IsCompleted ? " | Indexing project..." : ""));
         }
+        private CodeLanguage.Entry[] SymbolSnapshot()
+        {
+            var project = CodeLanguage.Libraries;
+            var imports = Compilation?.NativeSymbols ?? Array.Empty<CodeLanguage.Entry>();
+            if (project.Status == TaskStatus.RanToCompletion)
+                return imports.Length == 0 ? project.Result : imports.Concat(project.Result).ToArray();
+            return imports;
+        }
+
+        private void ApplyHighlightSymbols()
+        {
+            var own = _analysis?.Symbols ?? Array.Empty<VECodeSymbol>();
+            var imported = Compilation?.NativeSymbols ?? Array.Empty<CodeLanguage.Entry>();
+            _code.SetSymbols(own.Concat(imported.Select(e => e.Symbol)).ToArray());
+        }
+
         private void GoToDefinition() { TryGoToDefinition(_code.Caret); }
         private bool TryGoToDefinition(int position)
         {
             var current = _analysis?.Source == _code.Text ? _analysis : new CodeAnalysis
             {Source = _code.Text, Tokens = CodeLanguage.Tokenize(_code.Text), Symbols = _analysis?.Symbols ?? Array.Empty<VECodeSymbol>()};
-            var entry = CodeLanguage.FindDefinition(current, _path, position);
+            var entry = CodeLanguage.FindDefinition(current, _path, position, SymbolSnapshot());
             if (entry == null) return false;
             string name = entry.Text;
             bool generated = string.IsNullOrEmpty(entry.Path);
@@ -357,7 +373,7 @@ namespace VoidScript.Editor
                 if (!File.Exists(path) || File.ReadAllText(path) != entry.Source) File.WriteAllText(path, entry.Source);
             }
             var target = Open(path); int offset = 0;
-            if (generated)
+            if (generated || entry.ReadOnly)
             {
                 target.AutoCompileEnabled = false;
                 target._code.IsReadOnly = true;
@@ -380,7 +396,7 @@ namespace VoidScript.Editor
             {
                 if (_pending.Status == TaskStatus.RanToCompletion && _pendingVersion == _version)
                 {
-                    _analysis = _pending.Result; _code.SetSymbols(_analysis.Symbols);
+                    _analysis = _pending.Result; ApplyHighlightSymbols();
 
                     UpdateCompletion(); ShowInfo();
                 }
@@ -395,6 +411,8 @@ namespace VoidScript.Editor
                 {
                     _compileResult = _compileJob.Status == TaskStatus.RanToCompletion ? _compileJob.Result : new CodeCompileResult { Success = false, Error = _compileJob.Exception?.GetBaseException().Message ?? "Compilation failed." };
                     _compileResultVersion = _compileJobVersion;
+                    ApplyHighlightSymbols();
+                    UpdateCompletion();
                 }
                 _compileJob = null; ShowInfo();
             }

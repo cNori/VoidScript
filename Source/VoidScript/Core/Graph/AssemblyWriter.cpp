@@ -5,6 +5,16 @@ using namespace VoidScriptLoweringDetail;
 
 AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) const
 {
+    if (IsDeferred)
+    {
+        Text error("Function body has not been compiled yet."); Diagnostic::Write(error); return {};
+    }
+    auto storage = AssemblyValidator::ValidateFinalStorage(*this);
+    if (!storage.Success)
+    {
+        Diagnostic::Write(storage.Failure.Message);
+        return {};
+    }
     Text result;
     if (includeData)
     {
@@ -20,7 +30,7 @@ AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) cons
                 if (!field.IsGlobal)
                 {
                     result.Append("    ");
-                    if (field.IsReadOnly)
+                    if (field.IsReadOnly && !field.Type.IsLiteralType)
                         result.Append("const ");
                     result.Append(TypeName(field.Type).CStr());
                     result.Append(" ");
@@ -73,7 +83,7 @@ AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) cons
             for (const auto& token : attribute.Tokens)
                 result.Append(token.text.CStr());
         result.Append(parameter.IsOutput ? "out " : "in ");
-        if (parameter.IsReadOnly)
+        if (parameter.IsReadOnly && !parameter.Type.IsLiteralType)
             result.Append("const ");
         result.Append(TypeName(parameter.Type).CStr());
         if (parameter.IsReference)
@@ -122,6 +132,20 @@ AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) cons
             }
         }
         for (auto& parameter : display.Paramiters)
+            for (const auto& slot : Slots)
+                if (slot.IsInput || slot.IsOutput)
+                    if (parameter.ParamiterText.Length() > slot.Name.Length() &&
+                        parameter.ParamiterText.Substring(0,slot.Name.Length()).Equals(slot.Name) &&
+                        (parameter.ParamiterText[slot.Name.Length()] == '.' || parameter.ParamiterText[slot.Name.Length()] == '['))
+                        for (const auto& formal : Parameters)
+                            if (formal.Name.Equals(slot.SourceName))
+                            {
+                                Text named = formal.Name;
+                                named.Append(parameter.ParamiterText.Substring(slot.Name.Length()));
+                                parameter.ParamiterText = static_cast<Text&&>(named);
+                                break;
+                            }
+        for (auto& parameter : display.Paramiters)
             for (const auto& callback : Callbacks)
                 if (parameter.ParamiterText.Equals(callback.Symbol))
                 {
@@ -139,9 +163,24 @@ AssemblyProgram::Text AssemblyProgram::GenerateStructured(bool includeData) cons
 }
 AssemblyProgram::Text NodeLowerer::Module::Generate() const
 {
+    for (const auto& function : Functions)
+        if (function.IsDeferred)
+        {
+            AssemblyProgram::Text error("Compile deferred function bodies before exporting VASM.");
+            Diagnostic::Write(error); return {};
+        }
     Text output;
     if (!Success)
         return output;
+    for (const auto& function : Functions)
+    {
+        auto storage = AssemblyValidator::ValidateFinalStorage(function);
+        if (!storage.Success)
+        {
+            Diagnostic::Write(storage.Failure.Message);
+            return {};
+        }
+    }
     Source layoutSource;
     layoutSource.Anchors = SourceOwners;
     VoidScriptRuntime::RuntimeTypeRegistry layouts(*this, layoutSource);

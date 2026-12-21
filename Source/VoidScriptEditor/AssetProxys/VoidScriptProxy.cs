@@ -4,6 +4,7 @@ using System.IO;
 using FlaxEditor;
 using FlaxEditor.Content;
 using FlaxEditor.Windows;
+using FlaxEditor.GUI.ContextMenu;
 using FlaxEngine;
 
 namespace VoidScript.Editor
@@ -12,6 +13,7 @@ namespace VoidScript.Editor
     public sealed class VoidScriptContentPlugin : EditorPlugin
     {
         private VoidScriptProxy _proxy;
+        private ContextMenuButton _generateProject;
         private bool _stopping;
 
         /// <inheritdoc />
@@ -19,11 +21,13 @@ namespace VoidScript.Editor
         {
             base.InitializeEditor();
             VoidScriptProject.Load(Globals.ProjectFolder, Editor.GameProject.Name);
+            _generateProject = Editor.UI.MenuTools.ContextMenu.AddButton("VoidScript: Generate Project File", GenerateProjectFile);
             _proxy = new VoidScriptProxy();
             Editor.ContentDatabase.AddProxy(_proxy, true);
             NativeContentHost.Initialize(Editor);
             TextEditorHost.Initialize(Editor);
             LLMLinkEditor.Initialize(Editor);
+            CookCompilation.Initialize();
             _stopping = false;
             Editor.Windows.MainWindowClosing += BeginShutdown;
             ScriptsBuilder.ScriptsReloadBegin += BeginShutdown;
@@ -39,6 +43,9 @@ namespace VoidScript.Editor
             Editor.Windows.MainWindowClosing -= BeginShutdown;
             ScriptsBuilder.ScriptsReloadBegin -= BeginShutdown;
             BeginShutdown();
+            _generateProject?.Dispose();
+            _generateProject = null;
+            CookCompilation.Dispose();
             Phase("text windows and background jobs", TextEditorHost.Dispose);
             Phase("LLMLink requests", LLMLinkEditor.Dispose);
             Phase("native content proxy", NativeContentHost.Dispose);
@@ -51,6 +58,13 @@ namespace VoidScript.Editor
             });
             Phase("project settings", VoidScriptProject.Unload);
             base.DeinitializeEditor();
+        }
+        private void GenerateProjectFile()
+        {
+            // Load uses the shared source/reflection builder when missing and
+            // never replaces an existing descriptor, even if it is invalid.
+            if (VoidScriptProject.Load(Globals.ProjectFolder, Editor.GameProject.Name))
+                VoidScriptCodeWindow.Open(VoidScriptProject.FilePath);
         }
         private void BeginShutdown()
         {

@@ -15,6 +15,8 @@ auto CppGenerator::Backend::Resolve(const TypeInfo& t) const -> TypeInfo
 
 auto CppGenerator::Backend::RegisterKind(const TypeInfo& t) const -> K
 {
+    if (t.Type == K::Bit)
+        return t.PackedBitCount() > 64 ? K::Struct : t.PackedBitCarrier();
     if (t.Type == K::Enum)
     {
         MemoryLayout::Info layout;
@@ -87,6 +89,21 @@ auto CppGenerator::Backend::Type(const TypeInfo& source) -> Text
         FormatDefinitions.Append(definition);
         DefinedFormats.Add(node.Key);
         return name;
+    }
+    if (t.Type == K::Bit)
+    {
+        const size_t count = t.PackedBitCount();
+        if (!count)
+            return Fail("Unresolved packed bit width."), Text();
+        Text result(count <= 64 ? "vs_bit_value<" : "vs_packed_bits<");
+        if (count <= 64)
+        {
+            result.Append(ScalarName(t.PackedBitCarrier()));
+            result.Append(",");
+        }
+        result.Append(Number(count));
+        result.Append(">");
+        return result;
     }
     if (t.IsWildcard())
     {
@@ -373,6 +390,8 @@ auto CppGenerator::Backend::NativeBase(const Text& owner, const char* native, si
 
 auto CppGenerator::Backend::ReceiverFields() const -> Text
 {
+    if (PC < ReceiverAccess.Count() && ReceiverAccess[PC])
+        return Text("__ve_receiver_data->");
     return Text(EmitInstanceBody ? "vs_graph_get(*this)->" : "vs_graph_get(self)->");
 }
 

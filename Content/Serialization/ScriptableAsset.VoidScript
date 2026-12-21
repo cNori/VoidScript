@@ -23,7 +23,7 @@ library SourceReflection
     macro ForEach(in exec execute,in ulong count,
         out exec LoopBody,out ulong Index,out exec Completed)
     {
-        node index = ulong.Make();
+        local { ulong index; }
         node control = Branch(execute,ulong.Less(index,count))
         {
             true:
@@ -49,23 +49,6 @@ library SourceReflection
             ulong.Assign(index,0ul);
             goto control.execute;
         }
-    }
-}
-
-library pointer
-{
-    asm Assign(in pointer& target, in pointer value)
-    {
-        load r0, value;
-        store r0, target;
-        ret;
-    }
-    asm IsNull(in pointer value, out bool result) pure
-    {
-        load r0, value;
-        equal r1, r0, null;
-        store r1, result;
-        ret;
     }
 }
 

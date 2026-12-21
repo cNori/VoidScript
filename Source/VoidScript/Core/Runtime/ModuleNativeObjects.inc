@@ -278,7 +278,27 @@ bool NativeField(Graph& graph, const char* name, RuntimeStorage& out)
         for (const auto& field : type.Fields)
             if (!strcmp(field.Name, name))
             {
-                if (field.Accessibility != VE_Reflect::Access::Public || !field.Address || field.Type.Size <= 0)
+                if (field.Accessibility != VE_Reflect::Access::Public)
+                    return false;
+                if (field.Flags & VE_Reflect::BitField)
+                {
+                    if (field.OffsetBits < 0 || field.BitWidth <= 0 || field.BitWidth > 64)
+                        return false;
+                    const auto offset = static_cast<size_t>(field.OffsetBits / 8);
+                    const auto shift = static_cast<unsigned>(field.OffsetBits % 8);
+                    const auto width = static_cast<unsigned>(field.BitWidth);
+                    const size_t bytes = (shift + width + 7) / 8;
+                    if (type.Size < 0 || offset > static_cast<size_t>(type.Size) ||
+                        bytes > static_cast<size_t>(type.Size) - offset)
+                        return false;
+                    const bool readOnly = field.Type.Layers.Count &&
+                        (field.Type.Layers[0].Qualifiers & VE_Reflect::Const);
+                    const auto scalar = width <= 8 ? Scalar::U8 : width <= 16 ? Scalar::U16 :
+                                        width <= 32 ? Scalar::U32 : Scalar::U64;
+                    out = {static_cast<unsigned char*>(object) + offset, bytes, scalar, readOnly, shift, width, true};
+                    return true;
+                }
+                if (!field.Address || field.Type.Size <= 0)
                     return false;
                 void* address =
                     field.MutableAddress ? field.MutableAddress(object) : const_cast<void*>(field.Address(object));

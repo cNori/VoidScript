@@ -31,6 +31,8 @@ namespace VoidScriptRuntime
         size_t Size = 0;
         Scalar Type = Scalar::Unset;
         bool ReadOnly = false;
+        unsigned BitOffset = 0, BitWidth = 0;
+        bool IsBitSlice = false;
     };
     struct RegisterWord
     {
@@ -103,6 +105,9 @@ namespace VoidScriptRuntime
         const Source* Symbols = nullptr; // Optional compiler type/symbol catalogue.
         void* Context = nullptr;
         void* NativeReceiver = nullptr;
+        // Invocation-owned receiver handle. Its address can change between calls;
+        // member operands follow its current value after a lifecycle operation.
+        RuntimeStorage* Receiver = nullptr;
         ResolveRuntimeStorage Resolve = nullptr;
         ExecuteRuntimeExec Exec = nullptr;
         YieldRuntime Yield = nullptr;

@@ -131,6 +131,18 @@ auto NodeLowerer::Builder::ReadAsm(const NodeDeclaration& node, const Text& inst
 
 auto NodeLowerer::Builder::CheckAsm(const NodeDeclaration& node, const AssemblyProgram& assembly) -> bool
 {
+    for (const auto& instruction : assembly.Code)
+        if (instruction.Kind == AssemblyInstruction::Store && instruction.Paramiters.Count() == 2 &&
+            instruction.Paramiters[1].ParamiterText.Equals(Text("this")))
+        {
+            const auto* owner = _symbols ? NodeLowerer::FindOwner(*_symbols,node) : _owner;
+            TypeInfo builtin;
+            if (!owner || owner->GetKind() != IContainer::ContainerKind::Struct ||
+                !TypeInfo::TryBuiltin(owner->Name.CStr(),builtin) ||
+                !(builtin.IsCoreValue() || builtin.Type == TypeInfo::Kind::Boolean || builtin.Type == TypeInfo::Kind::Pointer))
+                return Fail("Only a built-in type implementation may store a register into this.");
+        }
+
     for (size_t i = 0; i < node.Fields.Count(); ++i)
         if (const auto* field = node.GetField(i))
         {

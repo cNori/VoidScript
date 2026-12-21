@@ -164,6 +164,15 @@ namespace VoidScriptRuntime
             if (!Layout(type, layout))
                 return Fail(error, "Composite element layout is unavailable.");
             memset(data, 0, layout.Size);
+            if (type.Type == TypeInfo::Kind::Bit && initial)
+            {
+                CompositeInitializer::BitBytes bytes;
+                if (!CompositeInitializer::PackBits(type, *initial, &bytes, error))
+                    return false;
+                if (bytes.Count())
+                    memcpy(data, &bytes[0], bytes.Count());
+                return true;
+            }
             if (type.Format)
             {
                 const auto& tree = *type.Format;

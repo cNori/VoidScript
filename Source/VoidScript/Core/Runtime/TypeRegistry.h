@@ -92,7 +92,7 @@ namespace VoidScriptRuntime
             {
                 if (type.IsLiteralType)
                 {
-                    Text literal("const_");
+                    Text literal("const ");
                     literal.Append(entry->Name);
                     entry->Name = literal;
                 }
@@ -224,6 +224,12 @@ namespace VoidScriptRuntime
                         Qualifiers(field.IsReadOnly, field.Declaration && field.Declaration->IsReference)};
                     reflected.Offset = offset;
                     reflected.HasOffset = hasOffset;
+                    if (childType.Type == TypeInfo::Kind::Bit)
+                    {
+                        reflected.BitWidth = childType.PackedBitCount();
+                        if (field.Declaration && field.Declaration->HasNativeField && field.Declaration->NativeFieldBit)
+                            reflected.OffsetBits = field.Declaration->NativeFieldOffsetBits;
+                    }
                     if (field.Declaration)
                         reflected.Attributes = Attributes(entry, field.Declaration->Attributes);
                     reflected.Accessibility = field.Declaration
@@ -253,7 +259,7 @@ namespace VoidScriptRuntime
                     entry.Bases.Add({&child->Info, 0});
                 }
                 if (const auto* structure = dynamic_cast<const StructDeclaration*>(record->Declaration))
-                    if (structure->HasLiteralBase)
+                    if (structure->HasLiteralBase && !type.IsBuiltin())
                     {
                         auto* child = GetEntry(structure->LiteralBase, declaration);
                         entry.Bases.Add({&child->Info, VE_TypeInfo::CompilerLiteral});

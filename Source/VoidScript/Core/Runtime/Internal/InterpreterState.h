@@ -60,7 +60,7 @@ namespace VoidScriptRuntime
         {
             bool IsGraphRefCount = false;
             bool IsSourceMember = false, IsArrayElement = false, InlineArray = false;
-            size_t MemberOffset = 0;
+            size_t MemberOffset = 0, PackedBitCount = 0;
             Operand ElementIndex;
             bool IsValidity = false, IsWildcardValidity = false, Validity = false, WildcardCopy = false;
             uint64_t GraphCount = 0;
@@ -119,6 +119,7 @@ namespace VoidScriptRuntime
         size_t CellCount = 0, CellCapacity = 0;
         size_t* Parameters = nullptr;
         size_t ParameterCount = 0;
+        size_t ReceiverCell = None;
         AssemblyProgram Executable;
         const AssemblyProgram* SourceProgram = nullptr;
         size_t PC = 0;

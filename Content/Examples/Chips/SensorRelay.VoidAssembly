@@ -1,0 +1,20 @@
+// Restricted chip program. The host supplies only these three live IO cells.
+// IO0: enable button. IO1: sensor strength. IO2: actuator output, clamped to 0..1.
+asm SensorRelay(in const bool& IO0, in const float& IO1, out float& IO2)
+{
+poll:
+    load r0, IO0;
+    jump r0, enabled;
+    move r1, 0.0f;
+    jump publish;
+
+enabled:
+    load r1, IO1;
+    max r1, r1, 0.0f;
+    min r1, r1, 1.0f;
+
+publish:
+    store r1, IO2;
+    yield;
+    jump poll;
+}

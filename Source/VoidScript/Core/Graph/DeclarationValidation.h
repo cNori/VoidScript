@@ -1,6 +1,9 @@
 #pragma once
 #include "Lookup.h"
+#include "ExternalSignature.h"
 #include "InitializerValidation.h"
+#include <string>
+#include <unordered_map>
 
 // Validate facts that do not depend on template substitution. Unused generators
 // still need real concrete types and declared values; calls on T stay dependent.
@@ -13,11 +16,43 @@ struct DeclarationValidation
     {
         Text Message, Token;
         const IContainer* Declaration = nullptr;
+        const IContainer* PreviousDeclaration = nullptr;
     };
-    static bool Validate(const Source& source, Issue& issue)
+    static bool Validate(const Source& source, Issue& issue, VEUtils::Array<Issue>* issues = nullptr)
     {
         FunctionLookup::CompilationScope cache(source);
+        const auto recover = [&]() -> bool
+        {
+            if (!issues)
+                return false;
+            issues->Add(issue);
+            return true;
+        };
         Strings blueprints, roots, globals, blueprintSites;
+        std::unordered_map<std::string, const IContainer*> namedTypes;
+        bool duplicateType = false;
+        const auto nativeRecord = [](const IContainer& declaration)
+        {
+            for (const auto& section : declaration.Attributes)
+                for (const auto& attribute : section.Attributes)
+                    if (attribute.Name.Equals(Text("NativeCppType")))
+                        return declaration.NativeCatalogue || declaration.IsCompilerDefault;
+            return false;
+        };
+        const auto nativeCompanion = [](const IContainer& declaration)
+        {
+            if (declaration.GetKind() != IContainer::ContainerKind::Library ||
+                (!declaration.NativeCatalogue && !declaration.IsCompilerDefault) ||
+                declaration.Fields.Count() || !declaration.Declarations.Count())
+                return false;
+            for (const auto& child : declaration.Declarations)
+            {
+                const auto* node = dynamic_cast<const NodeDeclaration*>(child.Get());
+                if (node == nullptr || !ExternalSignature::IsCpp(*node))
+                    return false;
+            }
+            return true;
+        };
         const auto add = [](Strings& values, const Text& value) { DeclarationNames::Add(values, value); };
         const auto index = [&](auto&& self, const Source::Anchor& anchor, const Text& prefix) -> void
         {
@@ -25,6 +60,29 @@ struct DeclarationValidation
             if (!container)
                 return;
             const Text qualified = DeclarationNames::Qualify(*container, prefix);
+            using Kind = IContainer::ContainerKind;
+            const auto kind = container->GetKind();
+            if ((kind == Kind::Graph || kind == Kind::Struct || kind == Kind::Interface ||
+                 kind == Kind::Blueprint || kind == Kind::Library || kind == Kind::Enum) &&
+                !container->Name.IsEmpty())
+            {
+                auto first = namedTypes.emplace(qualified.CStr(), container);
+                const auto* previous = first.first->second;
+                if (!first.second && nativeCompanion(*previous) && nativeRecord(*container))
+                    first.first->second = container;
+                else if (!first.second && previous != container &&
+                         !(nativeRecord(*previous) && nativeCompanion(*container)) &&
+                         (!duplicateType || issues))
+                {
+                    issue.Message = Text("Type name already declared: ");
+                    issue.Message.Append(qualified);
+                    issue.Token = container->Name;
+                    issue.Declaration = container;
+                    issue.PreviousDeclaration = first.first->second;
+                    duplicateType = true;
+                    recover();
+                }
+            }
             Text root;
             for (size_t n = 0; n < qualified.Length() && qualified[n] != '.'; ++n)
                 root.Append(qualified[n]);
@@ -40,6 +98,8 @@ struct DeclarationValidation
         };
         for (const auto& anchor : source.Anchors)
             index(index, anchor, Text());
+        if (duplicateType)
+            return false;
         const auto contains = [](const Strings& names, const Text& value)
         {
             for (const auto& name : names)
@@ -254,8 +314,10 @@ struct DeclarationValidation
                 return lookup.TryResolveType(input, resolved, error, container) || unresolved(input.Name, *container);
             };
             for (const auto& parameter : container->TemplateParameters)
-                if (!type(type, parameter.Type))
+                if (!type(type, parameter.Type) && !recover())
                     return false;
+            VEUtils::Array<unsigned char> invalidFields;
+            invalidFields.Resize(container->Fields.Count());
             for (size_t n = 0; n < container->Fields.Count(); ++n)
                 if (!type(type, container->GetField(n)->DeclaredType))
                 {
@@ -263,10 +325,14 @@ struct DeclarationValidation
                     issue.Message.Append(DeclarationNames::Join(DeclarationNames::Qualified(&source, *container),
                                                                 container->GetField(n)->Name));
                     issue.Message.Append(".");
-                    return false;
+                    invalidFields[n] = 1;
+                    if (!recover())
+                        return false;
                 }
             for (size_t n = 0; n < container->Fields.Count(); ++n)
             {
+                if (invalidFields[n])
+                    continue; // An unresolved type cannot give useful initializer diagnostics.
                 const auto* field = container->GetField(n);
                 Text error;
                 if (!InitializerValidation::Check(source, *container, *field, dependent, error))
@@ -277,12 +343,13 @@ struct DeclarationValidation
                     issue.Message.Append(error);
                     issue.Token = field->Name;
                     issue.Declaration = container;
-                    return false;
+                    if (!recover())
+                        return false;
                 }
             }
             for (const auto& propertyAnchor : container->Properties)
                 if (const auto* property = dynamic_cast<const PropertyDeclaration*>(propertyAnchor.Get()))
-                    if (!type(type, property->DeclaredType))
+                    if (!type(type, property->DeclaredType) && !recover())
                         return false;
             bool generator = false;
             for (const auto* owner : chain)
@@ -430,21 +497,21 @@ struct DeclarationValidation
                         }
                     }
             for (const auto& child : container->Declarations)
-                if (!self(self, child, chain, parameters, dependent))
+                if (!self(self, child, chain, parameters, dependent) && !recover())
                     return false;
             for (const auto& child : container->Properties)
                 if (const auto* property = dynamic_cast<const PropertyDeclaration*>(child.Get()))
                 {
-                    if (property->Getter && !self(self, property->Getter, chain, parameters, dependent))
+                    if (property->Getter && !self(self, property->Getter, chain, parameters, dependent) && !recover())
                         return false;
-                    if (property->Setter && !self(self, property->Setter, chain, parameters, dependent))
+                    if (property->Setter && !self(self, property->Setter, chain, parameters, dependent) && !recover())
                         return false;
                 }
             return true;
         };
         for (const auto& anchor : source.Anchors)
-            if (!visit(visit, anchor, Chain(), Strings(), false))
+            if (!visit(visit, anchor, Chain(), Strings(), false) && !recover())
                 return false;
-        return true;
+        return !issues || issues->Count() == 0;
     }
 };

@@ -256,11 +256,34 @@ class TypeFormatParser
             node.SourceName = name;
             node.Type = TypeInfo::FromName(name.CStr());
             node.Type.Template = specialization;
+            if (readOnly && (node.Type.IsCoreValue() || node.Type.Type == TypeInfo::Kind::Boolean ||
+                             node.Type.Type == TypeInfo::Kind::Pointer || node.Type.Type == TypeInfo::Kind::Bit))
+                node.Type.IsLiteralType = true;
             node.FirstToken = first;
             node.EndToken = _at;
             node.ReadOnly = readOnly || node.Type.IsLiteralType;
             result = _tree.Nodes.Count();
             _tree.Nodes.Add(static_cast<TypeFormat::Node&&>(node));
+        }
+        if (_tree.Nodes[result].Type.Type == TypeInfo::Kind::Bit && Is("["))
+        {
+            Next();
+            if (_at >= _tree.SourceTokens.Count() || _tree.SourceTokens[_at].kind != Token::Number)
+                return Fail("A bit width must be a positive decimal count.");
+            const Text count = _tree.SourceTokens[_at].text;
+            Next();
+            if (!Is("]"))
+                return Fail("A bit field accepts exactly one width.");
+            Next();
+            if (Is("["))
+                return Fail("Bit fields accept a single width; use bit[count] for a packed array.");
+            auto& bit = _tree.Nodes[result];
+            bit.Type.ArrayShape = Text("[");
+            bit.Type.ArrayShape.Append(count);
+            bit.Type.ArrayShape.Append("]");
+            if (!bit.Type.PackedBitCount())
+                return Fail("A bit width must be a positive decimal count within the target size range.");
+            bit.EndToken = _at;
         }
         VEUtils::Array<size_t> arrays;
         while (Is("["))

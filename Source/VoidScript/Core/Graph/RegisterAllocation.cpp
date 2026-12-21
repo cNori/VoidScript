@@ -116,7 +116,7 @@ bool NodeLowerer::AssignRegisters(AssemblyProgram& input, Text& error, bool elim
             continue;
         if (slot.Type.Type == TypeInfo::Kind::Graph || slot.Type.Type == TypeInfo::Kind::Interface)
             continue; // Runtime handles carry type/ownership state, not one register word.
-        if (slot.Type.NativeSize && (slot.Type.NativeSymbol || slot.Type.Type == TypeInfo::Kind::Struct) &&
+        if (slot.Type.NativeSize && slot.Type.Type == TypeInfo::Kind::Struct &&
             !slot.Type.IsArray())
             continue; // Real native memory never occupies a scalar register.
         if (slot.Type.IsArray() ||

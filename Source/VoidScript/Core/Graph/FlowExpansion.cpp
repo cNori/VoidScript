@@ -380,8 +380,10 @@ auto NodeLowerer::Builder::FlowLocals(size_t syntax, size_t environment, const A
         binding.Operand = Slot(local, local.Name, false, false, _flowEnvironments[environment].Scope);
         binding.Writable = !local.IsConst;
         FlowValue(environment, binding);
-        if (local.HasDefault && local.Default && (local.Default->IsArray || local.Default->IsGroup) &&
-            (binding.Type.IsArray() || binding.Type.Format || binding.Type.Type == TypeInfo::Kind::Struct))
+        if (local.HasDefault && local.Default &&
+            (binding.Type.Type == TypeInfo::Kind::Bit ||
+             ((local.Default->IsArray || local.Default->IsGroup) &&
+              (binding.Type.IsArray() || binding.Type.Format || binding.Type.Type == TypeInfo::Kind::Struct))))
             return true;
         if (local.HasDefault && local.Default)
         {

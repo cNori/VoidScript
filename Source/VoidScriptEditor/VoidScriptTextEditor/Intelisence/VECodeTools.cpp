@@ -1,6 +1,7 @@
 #include "VECodeTools.h"
 #include "../../LLMLink/Json.h"
 #include "Core/Text/SourceDiagnostics.h"
+#include "Core/Text/SourceImports.h"
 #include "Core/Text/TypeFormatParser.h"
 #include "Core/Graph/Names.h"
 #include "Host/ProjectConfiguration.h"
@@ -70,7 +71,7 @@ namespace
     {
         if (field.DeclaredType.Format)
             return field.DeclaredType.Format->Spelling(field.DeclaredType.Format->Root);
-        Text type(field.DeclaredType.IsLiteralType ? "const_" : "");
+        Text type(field.DeclaredType.IsLiteralType ? "const " : "");
         type.Append(field.DeclaredType.Name);
         type.Append(field.DeclaredType.ArrayShape);
         return type;
@@ -79,7 +80,7 @@ namespace
     {
         if (type.IsArray() && !type.Format)
         {
-            Text spelling(type.IsLiteralType ? "const_" : "");
+            Text spelling(type.IsLiteralType ? "const " : "");
             spelling.Append(type.Name);
             spelling.Append(type.ArrayShape);
             TypeInfo parsed;
@@ -94,7 +95,7 @@ namespace
         const auto type = FormatType(input);
         if (type.Format)
             return TypeFormat::SyntheticName(type.Format->Nodes[type.Format->Root].Key);
-        Text name(type.IsLiteralType ? "const_" : "");
+        Text name(type.IsLiteralType ? "const " : "");
         name.Append(type.Name);
         return name;
     }
@@ -201,7 +202,7 @@ namespace
                     signature.Append(", ");
                 if (field->Flow != VariableDeclaration::Direction::None)
                     signature.Append(field->Flow == VariableDeclaration::Direction::Out ? "out " : "in ");
-                if (field->IsConst)
+                if (field->IsConst && !field->DeclaredType.IsLiteralType)
                     signature.Append("const ");
                 signature.Append(Type(*field));
                 if (field->IsReference)
@@ -516,10 +517,35 @@ namespace
                        const Char* code = TEXT("VS0400"),
                        const Char* severity = TEXT("error"))
     {
+        String diagnosticCode(code);
+        String detail(message);
+        // Lowering can wrap an already coded diagnostic with the node name.
+        // Keep that context and move the specific code into the outer header.
+        const String marker = String(severity) + TEXT(" VS");
+        const int32 markerLength = marker.Length();
+        for (int32 index = 0; index + markerLength < message.Length(); ++index)
+        {
+            if (index && (index < 2 || message[index - 2] != ':' || message[index - 1] != ' '))
+                continue;
+            if (message.Substring(index, markerLength) != marker)
+                continue;
+            const int32 codeStart = index + markerLength - 2;
+            int32 end = index + markerLength;
+            if (message[end] == 'A')
+                ++end;
+            const int32 digits = end;
+            while (end < message.Length() && message[end] >= '0' && message[end] <= '9')
+                ++end;
+            if (end == digits || end + 1 >= message.Length() || message[end] != ':' || message[end + 1] != ' ')
+                continue;
+            diagnosticCode = message.Substring(codeStart, end - codeStart);
+            detail = message.Substring(0, index) + message.Substring(end + 2);
+            break;
+        }
         if (line > 0)
             return String::Format(
-                TEXT("{0}({1},{2}): {3} {4}: {5}"), path, line, column > 0 ? column : 1, severity, code, message);
-        return String::Format(TEXT("{0}: {1} {2}: {3}"), path, severity, code, message);
+                TEXT("{0}({1},{2}): {3} {4}: {5}"), path, line, column > 0 ? column : 1, severity, diagnosticCode, detail);
+        return String::Format(TEXT("{0}: {1} {2}: {3}"), path, severity, diagnosticCode, detail);
     }
     bool MapAnchorPoint(const Source::IAnchor& anchor, size_t wantedLine, size_t wantedColumn, int& line, int& column)
     {
@@ -657,11 +683,27 @@ namespace
                                 const Array<String>& files)
     {
         const auto render =
-            [&](const NodeLowerer::ErrorPosition& position, const String& message, const Char* severity) -> String
+            [&](const NodeLowerer::ErrorPosition& position, const String& message, const Char* severity, bool directLocation) -> String
         {
             if (!position.Declaration || !position.Line)
                 return VisualError(path, 0, 0, message, TEXT("VS0400"), severity);
             const auto* original = position.SourceDeclaration ? position.SourceDeclaration : position.Declaration;
+            if (directLocation && original == position.Declaration && !original->DiagnosticFile.IsEmpty())
+            {
+                int line = 0, column = 0;
+                if (MapAnchorPoint(*original, position.Line, position.Column, line, column))
+                {
+                    const auto file = Host(original->DiagnosticFile);
+                    String normalizedFile = file, normalizedPath = path;
+                    normalizedFile.Replace('\\', '/');
+                    normalizedPath.Replace('\\', '/');
+                    if (normalizedFile.ToLower() == normalizedPath.ToLower())
+                        return VisualError(file, line, Utf16Column(entryText, line, column), message, TEXT("VS0400"), severity);
+                    StringAnsi input;
+                    if (!File::ReadAllText(file, input))
+                        return VisualError(file, line, Utf16Column(Text(input.Get()), line, column), message, TEXT("VS0400"), severity);
+                }
+            }
             const auto qualified = DeclarationNames::Qualified(&module.Symbols(symbols), *original);
             const auto locate =
                 [&](const Source& document, const Text& text, const String& file, String& output) -> bool
@@ -758,7 +800,15 @@ namespace
             String result;
             if (locate(entry, entryText, path, result))
                 return result;
-            for (const auto& file : files)
+            Array<String> diagnosticFiles = files;
+            for (const auto& resource : symbols.NativeResources)
+                if (resource && !resource->DiagnosticSourcePath.IsEmpty())
+                {
+                    const auto file = Host(resource->DiagnosticSourcePath);
+                    if (!diagnosticFiles.Contains(file))
+                        diagnosticFiles.Add(file);
+                }
+            for (const auto& file : diagnosticFiles)
             {
                 if (file.ToLower() == path.ToLower())
                     continue;
@@ -773,17 +823,28 @@ namespace
             }
             return VisualError(path, 0, 0, message, TEXT("VS0400"), severity);
         };
-        String output = render(module.Position, Host(module.Error), TEXT("error"));
-        for (const auto& related : module.Position.Related)
+        String output;
+        const auto append = [&](const Text& message, const NodeLowerer::ErrorPosition& failure)
         {
-            NodeLowerer::ErrorPosition position;
-            position.Declaration = related.Declaration;
-            position.SourceDeclaration = related.SourceDeclaration;
-            position.Line = related.Line;
-            position.Column = related.Column;
-            output += TEXT("\n");
-            output += render(position, Host(related.Message), TEXT("note"));
-        }
+            if (output.HasChars())
+                output += TEXT("\n");
+            output += render(failure, Host(message), TEXT("error"), failure.Related.Count() != 0);
+            for (const auto& related : failure.Related)
+            {
+                NodeLowerer::ErrorPosition position;
+                position.Declaration = related.Declaration;
+                position.SourceDeclaration = related.SourceDeclaration;
+                position.Line = related.Line;
+                position.Column = related.Column;
+                output += TEXT("\n");
+                output += render(position, Host(related.Message), TEXT("note"), true);
+            }
+        };
+        if (module.Issues.Count())
+            for (const auto& issue : module.Issues)
+                append(issue.Message, issue.Position);
+        else
+            append(module.Error, module.Position);
         return output;
     }
     String LocatedParseError(const Text& text, const String& path, const Text& source)
@@ -816,6 +877,8 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
         return finish(false,
                       Diagnostic::Count() ? LocatedParseError(SourceDiagnostics::FirstError(), path, entryText)
                                           : VisualError(path, 0, 0, TEXT("VoidScript parse failed.")));
+    StringAsUTF8<> entryPath(path.Get(), path.Length());
+    SourceImports::SetDeclarationPaths(parsed, Text(entryPath.Get()));
     const Source entrySource = parsed;
     Array<String> files;
     String error;
@@ -829,10 +892,18 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
         if (!VoidScriptHost::ProjectConfiguration::CollectSources(config, files, error))
             return finish(false, error);
         Source dependencies;
-        const auto selected = VoidScriptHost::ProjectConfiguration::Resolve(config, path).ToLower();
+        const auto canonical = [&](const String& value)
+        {
+            String resolved = VoidScriptHost::ProjectConfiguration::Resolve(config, value);
+            resolved.Replace('\\', '/');
+            return resolved.ToLower();
+        };
+        Array<String> loadedSources;
+        loadedSources.Add(canonical(path));
         for (const auto& file : files)
         {
-            if (VoidScriptHost::ProjectConfiguration::Resolve(config, file).ToLower() == selected)
+            const auto selected = canonical(file);
+            if (loadedSources.Contains(selected))
                 continue;
             StringAnsi input;
             if (File::ReadAllText(file, input))
@@ -847,14 +918,35 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
             {
                 Array<String> imported;
                 if (!VoidScriptHost::ProjectConfiguration::LoadSource(
-                        config, String(input), file, dependency, imported, error))
+                        config, String(input), file, dependency, imported, error, &loadedSources))
                     return finish(false, error);
+                for (const auto& importedFile : imported)
+                    loadedSources.Add(canonical(importedFile));
             }
-            dependencies = StandardLibrary::Compose(dependencies, dependency, false);
+            else
+            {
+                StringAsUTF8<> dependencyPath(file.Get(), file.Length());
+                SourceImports::SetDeclarationPaths(dependency, Text(dependencyPath.Get()));
+            }
+            loadedSources.Add(selected);
+            dependencies = StandardLibrary::Compose(dependencies, dependency, false, true);
         }
         if (dependencies.Anchors.Count())
-            parsed = StandardLibrary::Compose(parsed, dependencies, false);
+            parsed = StandardLibrary::Compose(dependencies, parsed, false, true);
     }
+    Array<String> nativeSources;
+    for (const auto& resource : parsed.NativeResources)
+        if (resource && !resource->DiagnosticSourcePath.IsEmpty())
+        {
+            const auto file = Host(resource->DiagnosticSourcePath);
+            if (!nativeSources.Contains(file))
+            {
+                nativeSources.Add(file);
+                if (result.NativeSources.HasChars())
+                    result.NativeSources += TEXT("\n");
+                result.NativeSources += file;
+            }
+        }
     String entryError;
     {
         if (!CheckProgramEntries(entrySource, entryText, path, entryError))
@@ -886,7 +978,8 @@ VECodeCompileResult VECodeTools::CompileBuffer(const String& source, const Strin
     if (!VoidScriptHost::EngineBindings::Project(combined, failure))
         return finish(false, Host(failure));
     auto scheduler = VoidScriptHost::CompilationWorkers::Scheduler();
-    auto module = NodeLowerer::LowerModule(combined, true, &scheduler, config.Executable);
+    // Editor feedback needs validated code quickly; final/native builds optimize separately.
+    auto module = NodeLowerer::LowerModule(combined, false, &scheduler, config.Executable, false);
     if (!module.Success)
         return finish(false, LocatedLoweringError(module, combined, entrySource, entryText, path, files));
     if (config.Revision != VoidScriptHost::ProjectConfiguration::Revision())

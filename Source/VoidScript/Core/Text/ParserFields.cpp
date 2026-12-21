@@ -70,8 +70,22 @@ auto Source::Parser::DescribeFieldType(VariableDeclaration& field) -> bool
     {
         if (field.DeclaredType.IsLiteralType && !field.DeclaredType.IsArray())
             field.IsConst = true;
-        if (!field.Default || CompositeInitializer::Infer(field.DeclaredType, field.Default.Get(), error))
+        if (!field.Default)
             return true;
+        if (field.DeclaredType.Type == TypeInfo::Kind::Bit)
+        {
+            if (CompositeInitializer::PackBits(field.DeclaredType, *field.Default, nullptr, error))
+                return true;
+        }
+        else
+        {
+            // Resolve scalar expressions with the other declarations so independent failures accumulate.
+            if (!field.DeclaredType.Format && !field.DeclaredType.IsArray() &&
+                !field.Default->IsArray && !field.Default->IsGroup)
+                return true;
+            if (CompositeInitializer::Infer(field.DeclaredType, field.Default.Get(), error))
+                return true;
+        }
     }
     size_t location = 0;
     if (tokens.Count())

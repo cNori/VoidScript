@@ -1,7 +1,7 @@
 using VoidScript.Editor;
 static void Need(bool condition,string message){if(!condition)throw new Exception(message);}
-var transported = CodeSymbolTransport.Decode("[{\"Name\":\"Véctor\",\"Signature\":\"get(\\\"quoted\\\")\\nline\",\"StartLine\":12,\"EndLine\":15,\"Global\":true}]");
-Need(transported.Length==1 && transported[0].Name=="Véctor" && transported[0].Signature=="get(\"quoted\")\nline" && transported[0].StartLine==12 && transported[0].EndLine==15 && transported[0].Global,"symbol transport lost names, quotes, lines or flags");
+var transported = CodeSymbolTransport.Decode("[{\"Name\":\"Vï¿½ctor\",\"Signature\":\"get(\\\"quoted\\\")\\nline\",\"StartLine\":12,\"EndLine\":15,\"Global\":true}]");
+Need(transported.Length==1 && transported[0].Name=="Vï¿½ctor" && transported[0].Signature=="get(\"quoted\")\nline" && transported[0].StartLine==12 && transported[0].EndLine==15 && transported[0].Global,"symbol transport lost names, quotes, lines or flags");
 Need(CodeSymbolTransport.Decode("[]").Length==0,"empty symbol payload");
 Console.WriteLine("SYMBOL_TRANSPORT_PASS native symbol payload decoding without custom-struct array marshalling");
 var doc=new CodeDocument();
@@ -126,11 +126,10 @@ foreach(string source in new[]{"namespace UI;\nb","namespace UI {\n b","namespac
 doc.SetText("using UI.Layout;\nnamespace UI.Components;\ngraph G {}");
 Need(doc.Lines[0].Runs.Any(r=>r.Ink==CodeInk.Keyword)&&doc.Lines[1].Runs.Any(r=>r.Ink==CodeInk.Keyword),"namespace/using highlighting missing");
 Console.WriteLine("NAMESPACE_EDITOR_PASS namespace/using highlighting and declaration completion in file/block/nested scopes");
-doc.SetText("graph G { const const_int[n] values=[1,2]; const_bool flag=true; }");
-Need(doc.Lines[0].Runs.Count(r=>r.Ink==CodeInk.Keyword)>=4,"literal primitive keywords missing");
-var literalDoc=new CodeAnalysis{Source="graph G { const_i",Symbols=Array.Empty<VECodeSymbol>(),Tokens=CodeLanguage.Tokenize("graph G { const_i")};
-Need(CodeLanguage.Keywords.Contains("const_int")&&CodeLanguage.Keywords.Contains("const_char8"),"literal type keywords missing");
-Console.WriteLine("LITERAL_TYPE_EDITOR_PASS distinct const_int/const_bool syntax and type completion");
+doc.SetText("graph G { const int[n] values=[1,2]; const bool flag=true; }");
+Need(doc.Lines[0].Runs.Count(r=>r.Ink==CodeInk.Keyword)>=3,"const qualifier highlighting missing");
+Need(CodeLanguage.Keywords.Contains("const") && !CodeLanguage.Keywords.Contains("const_int"),"obsolete literal keyword remains");
+Console.WriteLine("LITERAL_TYPE_EDITOR_PASS distinct const int/const bool syntax and type completion");
 static CodeInk InkAt(CodeDocument model, string marker, int inside = 0)
 {
     int offset=model.Source.IndexOf(marker,StringComparison.Ordinal)+inside;
@@ -322,6 +321,22 @@ Console.WriteLine("TAG_EDITOR_PASS metadata declaration keyword and parameter qu
     Need(CodeLanguage.FindDefinition(snapshot,"example.VoidScript",source.IndexOf("{",StringComparison.Ordinal),bindings)==null,"navigation on punctuation");
 }
 Console.WriteLine("NATIVE_DEFINITION_PASS imported Screen.Width and receiver, generated/file source, punctuation");
+{
+    const string source = "namespace FDOS;\ngraph Breadboard : FlaxEngine.Script {}";
+    var snapshot = new CodeAnalysis { Source = source, Tokens = CodeLanguage.Tokenize(source),
+        Symbols = new[] { new VECodeSymbol { Name = "Breadboard", QualifiedName = "FDOS.Breadboard", Kind = "graph", StartLine = 1, EndLine = 1 } } };
+    var binding = new CodeLanguage.Entry { Path = "VE_Include_script.VoidScript", ReadOnly = true,
+        Symbol = new VECodeSymbol { Name = "Script", QualifiedName = "FlaxEngine.Script", Kind = "struct", StartLine = 13 } };
+    var declaration = CodeLanguage.FindDefinition(snapshot, "Breadboard.VoidScript",
+        source.LastIndexOf("Script", StringComparison.Ordinal), new[] { binding });
+    Need(declaration?.Path == binding.Path && declaration.Line == 13 && declaration.ReadOnly,
+        "qualified imported base navigates to its read-only declaration");
+    var highlighted = new CodeDocument();
+    highlighted.SetTypes(new[] { binding.Symbol.Name });
+    highlighted.SetText(source);
+    Need(InkAt(highlighted, "FlaxEngine.Script", "FlaxEngine.".Length) == CodeInk.Type, "imported base type highlighting");
+}
+Console.WriteLine("NATIVE_BASE_PASS qualified import highlighting and read-only definition");
 
 // A deliberately stalled native operation must never become a tab-close wait.
 EditorBackgroundWork.Initialize();

@@ -104,6 +104,11 @@ namespace
             return Fail(error, "Expected a constant array initializer.");
         for (const auto& item : value.Elements)
         {
+            // [""] is a valid one-row character table with a known NUL cell.
+            // Its empty row supplies no path, option or macro definition.
+            Text row, unused;
+            if (SourceModel::ReadString(*item, row, unused) && row.IsEmpty())
+                continue;
             if (setting.Type == Project::Kind::Defines)
             {
                 Project::Pair pair;
@@ -217,43 +222,19 @@ bool Project::Parse(const Text& text, Text& error)
 }
 bool Project::CreateDefault(Text& output, Text& error)
 {
-    Source source;
-    SourceBuilder::Declaration definition;
-    definition.Kind = IContainer::ContainerKind::Library;
-    definition.Name = Text("VoidProjectInfo");
-    // Keep the compiler's settings schema and generated declaration types in sync.
-    for (const auto& entry : schema)
-    {
-        if (!strcmp(entry.Name, "CppCompiler"))
-            break;
-        if (!strcmp(entry.Name, "VEReflectModule"))
-            break;
-        if (!strcmp(entry.Name, "VEReflectEngineFolder"))
-            break;
-        SourceBuilder::Field field;
-        field.Name = Text(entry.Name);
-        field.IsConst = true;
-        field.Type = Text(TypeInfo::BuiltinName(entry.Type));
-        if (entry.Kind == Kind::String)
-            field.Type.Append("[]");
-        else if (entry.Kind == Kind::Strings || entry.Kind == Kind::Defines)
-            field.Type.Append("[,]");
-        definition.Fields.Add(field);
-    }
-    if (!definition.AddTo(source, error))
-        return false;
-    VE_SourceReflect reflection(source);
-    VE_lib library = reflection.GetLibrary("VoidProjectInfo");
     struct Default
     {
         const char* Name;
         const char* Literal;
     };
+    // Supply complete initializers before creating/parsing any declaration.
+    // Empty string tables use [""]: the terminator supplies a known extent.
+    // Do not emit unknown-sized []/[[]] or parse uninitialized placeholders.
     const Default defaults[] = {{"Type", "u8\"FE_VES_HOST\""},
                                 {"Version", "0"},
                                 {"Info", "0"},
                                 {"SourceFolders", "[u\"Content/\", u\"Plugins/VoidScript/Content/Standard\"]"},
-                                {"VEReflectSourceFolders", "[]"},
+                                {"VEReflectSourceFolders", "[u\"\"]"},
                                 {"VEReflectGlobalNamespaceOverwrite", "u8\"FlaxEngine\""},
                                 {"Enabled", "true"},
                                 {"JustInTimeCompile", "true"},
@@ -262,14 +243,38 @@ bool Project::CreateDefault(Text& output, Text& error)
                                 {"ReflectOutputFolder", "u\"Cache/VE_Reflect/Generated\""},
                                 {"VASMOutputFolder", "u\"Cache/VoidScript/VASM\""},
                                 {"OutputCasheFolder", "u\"Cache/VoidScript\""},
-                                {"Defines", "[]"},
-                                {"CompilerArguments", "[]"}};
+                                {"Defines", "[\"\"]"},
+                                {"CompilerArguments", "[\"\"]"},
+                                {"FlaxCompilerArguments", "u8\"\""}};
+    SourceBuilder::Declaration definition;
+    definition.Kind = IContainer::ContainerKind::Library;
+    definition.Name = Text("VoidProjectInfo");
     for (const auto& value : defaults)
     {
-        auto field = library.GetField(value.Name);
-        if (!field || !field.SetInitializer(Text(value.Literal), error))
-            return false;
+        const Schema* rule = nullptr;
+        for (const auto& entry : schema)
+            if (!strcmp(entry.Name, value.Name))
+            {
+                rule = &entry;
+                break;
+            }
+        if (!rule)
+            return Fail(error, "Default project field is absent from the settings schema.");
+        SourceBuilder::Field field;
+        field.Name = Text(value.Name);
+        field.IsConst = true;
+        field.Type = Text(TypeInfo::BuiltinName(rule->Type));
+        if (rule->Kind == Kind::String)
+            field.Type.Append("[]");
+        else if (rule->Kind == Kind::Strings || rule->Kind == Kind::Defines)
+            field.Type.Append("[,]");
+        field.HasInitializer = true;
+        field.Initializer = Text(value.Literal);
+        definition.Fields.Add(field);
     }
+    Source source;
+    if (!definition.AddTo(source, error))
+        return false;
     Text generated = source.Generate();
     Project validated;
     if (!validated.Parse(generated, error))

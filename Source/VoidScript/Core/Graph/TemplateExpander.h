@@ -68,7 +68,7 @@ private:
     {
         if (type.Format)
             return type.Format->Spelling(type.Format->Root);
-        Text text(type.IsLiteralType ? "const_" : "");
+        Text text(type.IsLiteralType ? "const " : "");
         text.Append(type.Name);
         text.Append(type.ArrayShape);
         return text;

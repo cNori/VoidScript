@@ -117,6 +117,41 @@ auto Source::Parser::ReadMembers(IContainer& container,
             declaration->Parshe();
             if (!declaration->HasExplicitAccessibility)
                 declaration->Accessibility = access;
+            if (container.GetKind() == IContainer::ContainerKind::Struct)
+                if (auto* node = dynamic_cast<NodeDeclaration*>(declaration))
+                {
+                    bool receiver = false, usesThis = false;
+                    for (size_t p = 0; p < node->Pins.Count(); ++p)
+                        receiver = receiver || node->GetPin(p)->Name.Equals(VEUtils::String("this"));
+                    TypeInfo builtin;
+                    if (TypeInfo::TryBuiltin(container.Name.CStr(),builtin))
+                        for (size_t p = 0; p < node->Pins.Count(); ++p)
+                            if (auto* pin = node->GetPin(p))
+                                if (pin->Name.Equals(VEUtils::String("this")))
+                                {
+                                    if (p || pin->DeclaredType.Type != builtin.Type || pin->DeclaredType.IsArray() ||
+                                        pin->Flow != VariableDeclaration::Direction::In)
+                                        Report("The built-in receiver must be the first input and use its own type.",keyword);
+                                    pin->IsReference = true;
+                                }
+                    for (const auto& token : Tokenizer::Tokenize(node->Generate()))
+                        usesThis = usesThis || token.text.Equals(VEUtils::String("this"));
+                    if (!receiver && usesThis)
+                    {
+                        auto pin = Anchor(new VariableDeclaration());
+                        auto* value = static_cast<VariableDeclaration*>(pin.Get());
+                        value->Type = VariableDeclaration::Kind::Parameter;
+                        value->Name.Assign("this");
+                        value->DeclaredType = TypeInfo::FromName(container.Name.CStr());
+                        value->Flow = VariableDeclaration::Direction::In;
+                        value->IsReference = true;
+                        value->IsConst = node->IsPure;
+                        decltype(node->Fields) fields; fields.Add(pin);
+                        for (const auto& field : node->Fields) fields.Add(field);
+                        node->Fields = static_cast<decltype(fields)&&>(fields);
+                        node->RefreshPins();
+                    }
+                }
             _errors = _errors || declaration->HasErrors();
             container.Declarations.Add(child);
             container.Members.Add(child);
@@ -432,7 +467,44 @@ auto Source::Parser::ReadFields(IContainer& container) -> void
                     child->SetLines(Slice(ByteAt(member), ByteAt(next)));
                     auto* declaration = static_cast<IContainer*>(child.Get());
                     declaration->Parshe();
-                    _errors = _errors || declaration->HasErrors();
+                    if (container.GetKind() == IContainer::ContainerKind::Struct)
+                if (auto* node = dynamic_cast<NodeDeclaration*>(declaration))
+                {
+                    bool receiver = false, usesThis = false;
+                    for (size_t p = 0; p < node->Pins.Count(); ++p)
+                        receiver = receiver || node->GetPin(p)->Name.Equals(VEUtils::String("this"));
+                    TypeInfo builtin;
+                    if (TypeInfo::TryBuiltin(container.Name.CStr(),builtin))
+                        for (size_t p = 0; p < node->Pins.Count(); ++p)
+                            if (auto* pin = node->GetPin(p))
+                                if (pin->Name.Equals(VEUtils::String("this")))
+                                {
+                                    if (p || pin->DeclaredType.Type != builtin.Type || pin->DeclaredType.IsArray() ||
+                                        pin->Flow != VariableDeclaration::Direction::In)
+                                        Report("The built-in receiver must be the first input and use its own type.",keyword);
+                                    pin->IsReference = true;
+                                }
+                    for (const auto& token : Tokenizer::Tokenize(node->Generate()))
+                        usesThis = usesThis || token.text.Equals(VEUtils::String("this"));
+                    if (!receiver && usesThis)
+                    {
+                        auto pin = Anchor(new VariableDeclaration());
+                        auto* value = static_cast<VariableDeclaration*>(pin.Get());
+                        value->Type = VariableDeclaration::Kind::Parameter;
+                        value->Name.Assign("this");
+                        value->DeclaredType = TypeInfo::FromName(container.Name.CStr());
+                        value->Flow = VariableDeclaration::Direction::In;
+                        value->IsReference = true;
+                        value->IsConst = node->IsPure;
+                        decltype(node->Fields) fields; fields.Add(pin);
+                        for (const auto& field : node->Fields) fields.Add(field);
+                        node->Fields = static_cast<decltype(fields)&&>(fields);
+                        decltype(node->Pins) pins; pins.Add(pin);
+                        for (const auto& field : node->Pins) pins.Add(field);
+                        node->Pins = static_cast<decltype(pins)&&>(pins);
+                    }
+                }
+            _errors = _errors || declaration->HasErrors();
                     container.Declarations.Add(child);
                     container.Members.Add(child);
                     placements.Add({ByteAt(member), ByteAt(next), child});
@@ -617,15 +689,21 @@ auto Source::Parser::ParseHeader(IContainer& container) -> bool
         structure->HasLiteralBase = false;
         structure->LiteralBase = TypeInfo{};
         structure->BaseTypes.Clear();
+        TypeInfo builtin;
+        if (TypeInfo::TryBuiltin(container.Name.CStr(), builtin) &&
+            (builtin.IsCoreValue() || builtin.Type == TypeInfo::Kind::Boolean || builtin.Type == TypeInfo::Kind::Pointer))
+        {
+            structure->HasLiteralBase = true;
+            structure->LiteralBase = builtin;
+            structure->LiteralBase.IsLiteralType = true;
+        }
         size_t base = Skip(cursor + 1);
         if (structure->IsUnion && Symbol(base, ':'))
         {
             Report("Unions cannot have extensions.", base);
             return false;
         }
-        if (Symbol(base, ':') && (Is(Skip(base + 1), "const") ||
-                                  (_tokens[Skip(base + 1)].text.Length() > 6 &&
-                                   _tokens[Skip(base + 1)].text.Substring(0, 6).Equals(VEUtils::String("const_")))))
+        if (Symbol(base, ':') && Is(Skip(base + 1), "const"))
         {
             base = Skip(base + 1);
             if (Is(base, "const"))
@@ -713,7 +791,7 @@ auto Source::Parser::ParseHeader(IContainer& container) -> bool
 
     if (const auto* structure = dynamic_cast<const StructDeclaration*>(&container))
         if (structure->HasLiteralBase && structure->Fields.Count())
-            Report("Literal-backed structs alias compiler storage; additional instance fields are not allowed.",
+            Report("Scalar-backed structs own fixed built-in storage; additional instance fields are not allowed.",
                    cursor);
     if (const auto* structure = dynamic_cast<const StructDeclaration*>(&container))
         if (structure->IsUnion && structure->BaseTypes.Count())

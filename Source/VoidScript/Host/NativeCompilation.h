@@ -44,6 +44,10 @@ namespace VoidScriptHost
         {
             return Ready() && _api->Invoke(_context, owner, name, args, count);
         }
+        bool InvokeAt(void* receiver, const char* owner, const char* name, void* const* args, size_t count) const
+        {
+            return Ready() && _api->Invoke(receiver ? receiver : _context, owner, name, args, count);
+        }
         size_t StateCount() const
         {
             return Ready() ? _api->StateCount(_context) : 0;

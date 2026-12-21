@@ -75,6 +75,18 @@ namespace VoidScriptRuntime
         bool Configure(const TypeInfo& type, Text& error)
         {
             TypeInfo element = type;
+            if (type.PackedBitCount() > 64)
+            {
+                const size_t count = type.PackedBitCount();
+                const size_t bytes = count / 8 + (count % 8 != 0);
+                auto* words = new uint64_t[bytes / 8 + (bytes % 8 != 0)]();
+                delete[] _words;
+                _words = words;
+                _size = bytes;
+                _count = bytes;
+                _element = TypeInfo::FromName("ubyte");
+                return true;
+            }
             element.ArrayShape.Assign("");
             const auto scalar = Interpreter::ScalarType(element);
             const size_t width = Interpreter::ScalarSize(scalar);
@@ -151,11 +163,11 @@ namespace VoidScriptRuntime
                 }
                 char name[64];
                 snprintf(name, sizeof(name), "__state_element_%zu", i);
-                AssemblyProgram::Slot slot;
-                slot.Name = slot.SourceName = Text(name);
-                slot.Type = _element;
-                slot.IsOutput = true;
-                program.Slots.Add(slot);
+                AssemblyProgram::Parameter parameter;
+                parameter.Name = Text(name);
+                parameter.Type = _element;
+                parameter.IsOutput = true;
+                program.Parameters.Add(parameter);
                 Text instruction("move r0,");
                 for (const auto& token : value.Elements[i]->Tokens)
                     instruction.Append(token.text.CStr());

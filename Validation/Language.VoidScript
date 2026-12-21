@@ -30,10 +30,10 @@ library StructCases
     ValidationPoint Point;
     ValidationTaggedPoint Tagged;
     ValidationPair<int> Pair = {7,11};
-    const const_int[x,y] Rectangle = [[0,1],[2,3]];
-    const const_int[rows][columns] Jagged = [[0,1],[3,4,5]];
-    const const_int[x,y,z] Cube = [[[0,1],[2,3]],[[4,5],[6,7]]];
-    const {const_int Left,const_int Right}[count] Records = [{1,2},{4,6}];
+    const int[x,y] Rectangle = [[0,1],[2,3]];
+    const int[rows][columns] Jagged = [[0,1],[3,4,5]];
+    const int[x,y,z] Cube = [[[0,1],[2,3]],[[4,5],[6,7]]];
+    const {const int Left,const int Right}[count] Records = [{1,2},{4,6}];
 
     // 2 + 3 + 7 + 11 = 23. Defaults and template aliases must retain their types.
     node Defaults(out int result)

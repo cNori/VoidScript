@@ -67,7 +67,7 @@ auto CppGenerator::Backend::Transfer(const I& op, State state) const -> State
         destination = 0;
         {
             const auto t = StorageType(op.Paramiters[1]);
-            type = Mask(t.IsArray() || t.Type == K::Struct ? K::Pointer : RegisterKind(t));
+            type = Mask(t.IsArray() || t.Type == K::Struct || t.PackedBitCount() > 64 ? K::Pointer : RegisterKind(t));
         }
         break;
     case I::New:

@@ -36,59 +36,108 @@ const IContainer* NodeLowerer::FindOwner(const Source& source, const NodeDeclara
         visit(visit, anchor, nullptr);
     return found;
 }
-NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
-                                             bool optimize,
-                                             const CompilationScheduler* scheduler,
-                                             bool executable)
+NodeLowerer::Module NodeLowerer::LowerModule(
+    const Source& source, bool optimize, const CompilationScheduler* scheduler, bool executable, bool deferBodies)
 {
     if (!source.HasErrors())
     {
         AttributeValidation::Issue attributeIssue;
-        if (!AttributeValidation::Validate(source, attributeIssue))
+        VEUtils::Array<AttributeValidation::Issue> attributeIssues;
+        if (!AttributeValidation::Validate(source, attributeIssue, &attributeIssues))
         {
             Module result;
             result.SourceOwners = source.Anchors;
+            for (const auto& issue : attributeIssues)
+            {
+                ErrorPosition position;
+                position.Declaration = issue.Declaration;
+                position.Line = issue.Line;
+                position.Column = issue.Column;
+                result.Issues.Add({issue.Message, position});
+            }
             result.Error = attributeIssue.Message;
             result.Position.Declaration = attributeIssue.Declaration;
             result.Position.Line = attributeIssue.Line;
             result.Position.Column = attributeIssue.Column;
+            if (result.Issues.Count())
+            {
+                result.Error = result.Issues[0].Message;
+                result.Position = result.Issues[0].Position;
+            }
             return result;
         }
         DeclarationValidation::Issue issue;
-        if (!DeclarationValidation::Validate(source, issue))
+        VEUtils::Array<DeclarationValidation::Issue> declarationIssues;
+        if (!DeclarationValidation::Validate(source, issue, &declarationIssues))
         {
             Module result;
             result.SourceOwners = source.Anchors;
-            result.Error = issue.Message;
-            result.Position.Declaration = issue.Declaration;
-            if (issue.Declaration)
+            const auto typeNamePosition = [](const IContainer& declaration, size_t& line, size_t& column)
             {
-                // A qualified name spans several tokens (UI, '.', Component).
-                // Match that sequence so a dependency error keeps its real file.
-                decltype(Tokenizer::Tokenize(issue.Token)) wanted, actual;
-                for (const auto& token : Tokenizer::Tokenize(issue.Token))
-                    if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
-                        wanted.Add(token);
-                for (const auto& token : Tokenizer::Tokenize(issue.Declaration->Generate()))
-                    if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
-                        actual.Add(token);
-                for (size_t n = 0; wanted.Count() && n + wanted.Count() <= actual.Count(); ++n)
+                bool afterKind = false;
+                for (const auto& token : Tokenizer::Tokenize(declaration.Generate()))
                 {
-                    bool matches = true;
-                    for (size_t k = 0; k < wanted.Count(); ++k)
-                        if (!actual[n + k].text.Equals(wanted[k].text))
+                    if (token.IsTrivia())
+                        continue;
+                    if (afterKind && token.text.Equals(declaration.Name))
+                    {
+                        line = size_t(token.line) + 1;
+                        column = size_t(token.col) + 1;
+                        return;
+                    }
+                    const auto& word = token.text;
+                    afterKind = word.Equals(Text("graph")) || word.Equals(Text("struct")) ||
+                                word.Equals(Text("interface")) || word.Equals(Text("blueprint")) ||
+                                word.Equals(Text("library")) || word.Equals(Text("liblary")) ||
+                                word.Equals(Text("enum"));
+                }
+            };
+            for (const auto& issue : declarationIssues)
+            {
+                result.Error = issue.Message;
+                result.Position.Declaration = issue.Declaration;
+                if (issue.PreviousDeclaration)
+                {
+                    typeNamePosition(*issue.Declaration, result.Position.Line, result.Position.Column);
+                    RelatedPosition previous;
+                    previous.Declaration = issue.PreviousDeclaration;
+                    previous.Message = Text("Previous declaration is here.");
+                    typeNamePosition(*previous.Declaration, previous.Line, previous.Column);
+                    result.Position.Related.Add(previous);
+                }
+                else if (issue.Declaration)
+                {
+                    // A qualified name spans several tokens (UI, '.', Component).
+                    // Match that sequence so a dependency error keeps its real file.
+                    decltype(Tokenizer::Tokenize(issue.Token)) wanted, actual;
+                    for (const auto& token : Tokenizer::Tokenize(issue.Token))
+                        if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
+                            wanted.Add(token);
+                    for (const auto& token : Tokenizer::Tokenize(issue.Declaration->Generate()))
+                        if (!token.IsTrivia() && token.kind != Tokenizer::Token::EndOfFile)
+                            actual.Add(token);
+                    for (size_t n = 0; wanted.Count() && n + wanted.Count() <= actual.Count(); ++n)
+                    {
+                        bool matches = true;
+                        for (size_t k = 0; k < wanted.Count(); ++k)
+                            if (!actual[n + k].text.Equals(wanted[k].text))
+                            {
+                                matches = false;
+                                break;
+                            }
+                        if (matches)
                         {
-                            matches = false;
+                            result.Position.Line = actual[n].line + 1;
+                            result.Position.Column = actual[n].col + 1;
                             break;
                         }
-                    if (matches)
-                    {
-                        result.Position.Line = actual[n].line + 1;
-                        result.Position.Column = actual[n].col + 1;
-                        break;
                     }
                 }
+                result.Issues.Add({result.Error, result.Position});
+                result.Position = ErrorPosition();
             }
+            result.Error = result.Issues[0].Message;
+            result.Position = result.Issues[0].Position;
             return result;
         }
     }
@@ -101,7 +150,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
             result.Error = expanded.Error;
             return result;
         }
-        auto result = LowerModule(*expanded.SourceFile, optimize, scheduler, executable);
+        auto result = LowerModule(*expanded.SourceFile, optimize, scheduler, executable, deferBodies);
         result.ExpandedSource = expanded.SourceFile;
         return result;
     }
@@ -109,6 +158,8 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
     Builder::CacheScope bodyScope(source);
     Module result;
     result.SourceOwners = source.Anchors;
+    result.HasDeferredBodies = deferBodies;
+    result.IsOptimized = optimize && !deferBodies;
     struct PendingFunction
     {
         const NodeDeclaration* Node;
@@ -295,7 +346,8 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
             data.Bases = structure->BaseTypes;
             for (auto& base : data.Bases)
                 base = FunctionLookup(source, structure).ResolveType(base);
-            if (structure->HasLiteralBase)
+            TypeInfo builtinStorage;
+            if (structure->HasLiteralBase && !TypeInfo::TryBuiltin(qualified.CStr(), builtinStorage))
             {
                 AssemblyProgram::Field storage;
                 storage.Name = Text("self");
@@ -364,15 +416,16 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
         const Source* Symbols;
         const VEUtils::Array<PendingFunction>* Pending;
         VEUtils::Array<Result>* Results;
-        bool Optimize, Isolated;
-    } batch{&source, &pending, &compiled, optimize, scheduler && scheduler->Run};
+        bool Optimize, Isolated, Deferred;
+    } batch{&source, &pending, &compiled, optimize, scheduler && scheduler->Run, deferBodies};
     const auto compile = [](void* data, size_t n)
     {
         auto& b = *static_cast<Batch*>(data);
         const auto& task = (*b.Pending)[n];
         const auto run = [&]()
         {
-            auto lowered = LowerOwned(*task.Node, task.Owner, b.Optimize, nullptr, b.Symbols, false, true);
+            auto lowered = b.Deferred ? PrepareFunction(*b.Symbols, *task.Node)
+                                      : LowerOwned(*task.Node, task.Owner, b.Optimize, nullptr, b.Symbols, false, true);
             if (lowered.Success)
             {
                 auto& function = lowered.Optimized;
@@ -440,14 +493,35 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
             }
             result.Error.Append(": ");
             result.Error.Append(output.Error);
-            return result;
+            bool duplicate = false;
+            const auto* declaration = result.Position.SourceDeclaration ? result.Position.SourceDeclaration
+                                                                        : result.Position.Declaration;
+            for (const auto& issue : result.Issues)
+            {
+                const auto* previous = issue.Position.SourceDeclaration ? issue.Position.SourceDeclaration
+                                                                       : issue.Position.Declaration;
+                if (previous == declaration && issue.Message.Equals(result.Error) &&
+                    issue.Position.Line == result.Position.Line && issue.Position.Column == result.Position.Column)
+                    duplicate = true;
+            }
+            if (!duplicate)
+                result.Issues.Add({result.Error, result.Position});
+            continue;
         }
         if (result.Functions[n].Name.Length())
             output.Optimized.Name = result.Functions[n].Name;
+        output.Optimized.VersionKey.Clear();
+        output.Optimized.VersionKey = FunctionVersion::CallableKey(output.Optimized);
         result.Functions[n] = static_cast<AssemblyProgram&&>(output.Optimized);
     }
-    // Captured-array callables retain their concrete signature and lexical context.
-    // Materialize their body instead of treating an unbuilt signature as a host event.
+    if (result.Issues.Count())
+    {
+        result.Error = result.Issues[0].Message;
+        result.Position = result.Issues[0].Position;
+        return result;
+    }
+    // Retained calls need real function bodies, including standard ASM with addressable
+    // parameters and captured-array specializations. Never reinterpret them as host events.
     struct CapturedBody
     {
         const NodeDeclaration* Target = nullptr;
@@ -461,7 +535,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
         const auto callees = result.Functions[index].Callees;
         for (const auto& callee : callees)
         {
-            if (!callee.Declaration || callee.Declaration == callee.TargetDeclaration ||
+            if (!callee.Declaration ||
                 callee.Declaration->Type == NodeDeclaration::Event || ExternalSignature::IsCpp(*callee.Declaration))
                 continue;
             bool known = false;
@@ -493,7 +567,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
                             operand.CallableDeclaration = canonical;
                 continue;
             }
-            const auto* owner = callee.TargetDeclaration ? FindOwner(source, *callee.TargetDeclaration) : nullptr;
+            const auto* owner = FindOwner(source, callee.TargetDeclaration ? *callee.TargetDeclaration : *callee.Declaration);
             auto lowered = LowerOwned(
                 *callee.Declaration, owner, optimize, nullptr, &source, false, false, callee.TargetDeclaration);
             if (!lowered.Success)
@@ -502,7 +576,8 @@ NodeLowerer::Module NodeLowerer::LowerModule(const Source& source,
                 result.Position = lowered.Position;
                 return result;
             }
-            lowered.Optimized.SpecializationKey = TypeFormat::SyntheticName(callee.Declaration->Generate());
+            if (callee.Declaration != callee.TargetDeclaration)
+                lowered.Optimized.SpecializationKey = TypeFormat::SyntheticName(callee.Declaration->Generate());
             if (owner)
                 lowered.Optimized.Owner = DeclarationNames::Qualified(&source, *owner);
             CapturedBody body;

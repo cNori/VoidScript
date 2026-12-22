@@ -203,7 +203,7 @@ namespace VoidScriptRuntime
                                  const InterpreterHost& host,
                                  const CallBindings* bindings) -> bool
     {
-        if (program.IsDeferred || !AssemblyValidator::ValidateFinalStorage(program).Success)
+        if (program.IsDeferred || !AssemblyValidator::ValidateFinalStorage(program, host.Symbols && host.Symbols->GeneratedContext ? AssemblyValidator::Storage::NativeCpp : AssemblyValidator::Storage::Vasm).Success)
             return Fail(ExecutionError::InvalidOperand);
         SourceProgram = &program;
         Host = host;

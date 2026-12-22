@@ -4,6 +4,7 @@
 #include "MemoryLayout.h"
 #include "../Graph/Containers.h"
 #include "../Graph/Lookup.h"
+#include "../Graph/ExternalSignature.h"
 #include <stdlib.h>
 #include <errno.h>
 #include <stdint.h>
@@ -1222,6 +1223,11 @@ AssemblyValidator::Result AssemblyValidator::Resolve(AssemblyProgram& input, con
 }
 AssemblyValidator::Result AssemblyValidator::ValidateFinalStorage(const AssemblyProgram& program)
 {
+    return ValidateFinalStorage(program, Storage::Vasm);
+}
+
+AssemblyValidator::Result AssemblyValidator::ValidateFinalStorage(const AssemblyProgram& program, Storage storage)
+{
     AssemblyNameIndex slots(program.Slots.Count());
     for (size_t n = 0; n < program.Slots.Count(); ++n)
         slots.Add(program.Slots[n].Name,n);
@@ -1258,6 +1264,17 @@ AssemblyValidator::Result AssemblyValidator::ValidateFinalStorage(const Assembly
                     for (const auto& formal : program.Parameters)
                         parameter = parameter || formal.Name.Equals(slot.SourceName);
                 if (parameter) continue;
+                if (storage == Storage::NativeCpp && slot.Type.Type == TypeInfo::Kind::Struct &&
+                    !slot.Type.IsArray())
+                {
+                    if (slot.Type.NativeSymbol && slot.Type.NativeSize && slot.Type.NativeAlignment)
+                        continue;
+                    const auto* declaration = reinterpret_cast<const IContainer*>(slot.Type.SymbolId);
+                    MemoryLayout::Info layout;
+                    if (declaration && declaration->GetKind() == IContainer::ContainerKind::Struct &&
+                        MemoryLayout::Get(slot.Type, nullptr, declaration, layout) && layout.Size && layout.Alignment)
+                        continue;
+                }
                 Text message("Local storage has not been lowered to VASM registers or explicit memory: ");
                 message.Append(slot.SourceName); message.Append(" ("); message.Append(slot.Name); message.Append(").");
                 return Failure(program,i,p,Error::UnknownSymbol,message);
@@ -1417,7 +1434,15 @@ AssemblyValidator::Result AssemblyValidator::Validate(const AssemblyProgram& pro
                 }
                 if (expected.Flow == P::Output || (expected.Reference && !expected.ReadOnly))
                 {
-                    if ((actual.Operand != K::Register && actual.Operand != K::Variable) || actual.IsReadOnly)
+                    bool readonlyAlias = false;
+                    if (expected.Flow == P::Output && expected.Reference && expected.ReadOnly &&
+                        op.Paramiters[0].CallableDeclaration &&
+                        ExternalSignature::IsCpp(*op.Paramiters[0].CallableDeclaration))
+                        for (const auto& slot : program.Slots)
+                            readonlyAlias = readonlyAlias || (!slot.IsInput && !slot.IsOutput &&
+                                slot.IsReference && slot.Name.Equals(actual.ParamiterText));
+                    if ((actual.Operand != K::Register && actual.Operand != K::Variable) ||
+                        (actual.IsReadOnly && !readonlyAlias))
                         return Failure(
                             program,
                             i,

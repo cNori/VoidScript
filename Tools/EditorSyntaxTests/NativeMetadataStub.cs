@@ -25,3 +25,11 @@ internal static class VECodeTools
     internal static string[] ParseDiagnostics(string source)=>throw new NotSupportedException();
     internal static VECodeCompileResult CompileBuffer(string source,string path)=>Compile!=null?Compile(source,path):throw new NotSupportedException();
 }
+internal static class CodeEditorTransport
+{
+    internal static string Symbols(string source, int kind) => VECodeTools.GetSymbolsJson(source, kind);
+    internal static string NativeSource() => VECodeTools.GetNativeSource();
+    internal static string[] ProjectFiles() => VECodeTools.GetProjectSourceFiles();
+    internal static string[] Diagnostics(string source) => VECodeTools.ParseDiagnostics(source);
+    internal static VECodeCompileResult Compile(string source, string path) => VECodeTools.CompileBuffer(source, path);
+}

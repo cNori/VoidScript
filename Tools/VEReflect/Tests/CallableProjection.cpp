@@ -14,6 +14,10 @@ using Text=AssemblyProgram::Text;
 extern "C" const VE_Reflect::Module* VE_Reflect_Get_CallableFixture();
 int (*GlobalCallback)(int)=BindingFree;
 const int BindingFixture::Answer=42;
+int AddressValue=37; int* BindingFixture::Address=&AddressValue;
+NativeLockedValue BindingFixture::Global;
+const NativeLockedValue BindingFixture::ReadonlyGlobal;
+const NativeFieldValue BindingFixture::Snapshot;
 const BindingFixture BindingFixture::Preset{};
 std::string read(const char* path){std::ifstream f(path);return std::string((std::istreambuf_iterator<char>(f)),{});}
 const VE_Reflect::Function* resolve(void* ctx,const AssemblyProgram::Callee& callee,Text& error){auto& b=*static_cast<VoidScriptRuntime::NativeBindings*>(ctx);VoidScriptRuntime::NativeBindingDiagnostic d;auto* f=b.Resolve(callee,d);if(!f){error=b.Describe(d);for(size_t n=0;n<callee.Declaration->Pins.Count();++n){const auto* p=callee.Declaration->GetPin(n);printf("PIN %s type=%s kind=%d native=%llu size=%llu const=%d ref=%d out=%d\n",p->Name.CStr(),p->DeclaredType.Name.CStr(),int(p->DeclaredType.Type),(unsigned long long)p->DeclaredType.NativeSymbol,(unsigned long long)p->DeclaredType.NativeSize,p->IsConst,p->IsReference,p->Flow==VariableDeclaration::Direction::Out);}}return f;}
@@ -52,6 +56,13 @@ int main()
  }
  const auto& native=*VE_Reflect_Get_CallableFixture();
  struct Derived:VirtualFixture{int Value(int value)override{return value+40;}} object;
+ bool staticBorrow=false;
+ for(const auto& function:native.Functions)
+  if(!strcmp(function.QualifiedName,"BindingFixture::Global")){
+   void* address=nullptr;function.Invoke(nullptr,nullptr,&address);
+   assert(address==&BindingFixture::Global);staticBorrow=true;
+  }
+ assert(staticBorrow);
  bool virtualCall=false,pointerCall=false;
  for(const auto& f:native.Functions)
  {
@@ -77,6 +88,20 @@ int main()
  text+=R"VS(
 library BindingChecks
 {
+ node Fields(in BindingFieldFixture& item,out int value)
+ {
+   node readonly=BindingFixture.GetReadonlyGlobal();
+   int.Assign(value,readonly.value.Number);
+   node shared=BindingFixture.GetGlobal();
+   int.Assign(shared.value.Number,12);
+   node snapshot=BindingFixture.GetSnapshot();
+   int.Assign(item.Payload.Number,19);
+   node copied=NativeFieldValue.Make(item.Payload);
+   int.Assign(copied.value.Number,23);
+   int.Assign(item.Samples[1],5);
+   int.Assign(value,int.Add(item.Payload.Number,copied.value.Number));
+ }
+ asm PointerCheck(out pointer value) {call BindingFixture.GetAddress,value;ret;}
  node Run(in BindingAlias& item,out int value)
  {
    item.Width.set(11);
@@ -116,6 +141,16 @@ library BindingChecks
   Source cycle;cycle.Parshe(Text("blueprint A : B {} blueprint B : A {}"));
   assert(FunctionLookup(cycle).ResolveType(TypeInfo::FromName("A")).Type==TypeInfo::Kind::Unresolved);
  }
+ {
+  Source readonlySource;
+  std::string readonlyText=read("Cache/VE_Reflect/CallableTests/CallableFixture.VoidScript")+
+   "library ReadonlyCheck {node Bad(){node value=BindingFixture.GetReadonlyGlobal();int.Assign(value.value.Number,9);}}";
+  readonlySource.Parshe(Text(readonlyText.c_str()));
+  assert(!readonlySource.HasErrors());
+  auto readonlyModule=StandardLibrary::Compose(readonlySource,Text(read("Content/Standard/Standard.VoidScript").c_str()));
+  assert(bindings.Project(readonlyModule,error));
+  assert(!NodeLowerer::LowerModule(readonlyModule,false).Success);
+ }
  for(int optimized=0;optimized<2;++optimized)
  {
   puts("LOWERING"); auto module=NodeLowerer::LowerModule(source,optimized!=0);
@@ -124,6 +159,12 @@ library BindingChecks
   puts("EXECUTING"); BindingFixture item;item.Callback=BindingFree;int result=0;void* args[]={&item,&result};
   if(vm.Invoke("BindingChecks","Run",args,2)!=VoidScriptRuntime::ExecutionState::Completed||result!=24||item.Stored!=11){printf("VM Run %d %d %s\n",result,item.Stored,vm.Error().CStr());return 6;}
   if(vm.Invoke("BindingChecks","Pointers",args,2)!=VoidScriptRuntime::ExecutionState::Completed||result!=7){printf("VM Pointers %d %s\n",result,vm.Error().CStr());return 7;}
+  BindingFieldFixture fields; void* fieldArgs[]={&fields,&result};
+  int liveBefore = NativeFieldValue::Live();
+  if(vm.Invoke("BindingChecks","Fields",fieldArgs,2)!=VoidScriptRuntime::ExecutionState::Completed||result!=42||fields.Payload.Number!=19||fields.Samples[1]!=5||BindingFixture::Global.Number!=12){printf("VM fields %d %s\n",result,vm.Error().CStr());return 13;}
+  if(NativeFieldValue::Live()!=liveBefore){puts("Native field copy lifetime mismatch");return 14;}
+  void* address=nullptr;void* pointerArgs[]={&address};
+  assert(vm.Invoke("BindingChecks","PointerCheck",pointerArgs,1)==VoidScriptRuntime::ExecutionState::Completed&&address==BindingFixture::Address);
   void* plainArgs[]={&result};
   if(vm.Invoke("StructFunctionCases","Run",plainArgs,1)!=VoidScriptRuntime::ExecutionState::Completed||result!=22){printf("VM struct %d %s\n",result,vm.Error().CStr());return 9;}
   if(vm.Invoke("BindingChecks","Constants",plainArgs,1)!=VoidScriptRuntime::ExecutionState::Completed||result!=45){printf("VM constants %d %s\n",result,vm.Error().CStr());return 11;}
@@ -133,13 +174,22 @@ library BindingChecks
   std::ofstream out(optimized?"Cache/VE_Reflect/CallableTests/Optimized.cpp":"Cache/VE_Reflect/CallableTests/Raw.cpp");out<<cpp.Source.CStr()<<R"CPP(
 int (*GlobalCallback)(int)=BindingFree;
 const int BindingFixture::Answer=42;
+int AddressValue=37; int* BindingFixture::Address=&AddressValue;
+NativeLockedValue BindingFixture::Global;
+const NativeLockedValue BindingFixture::ReadonlyGlobal;
+const NativeFieldValue BindingFixture::Snapshot;
 const BindingFixture BindingFixture::Preset{};
 int main(){BindingFixture item;item.Callback=BindingFree;int result=0;
 VoidScriptGenerated::BindingChecks_2ERun(item,result);if(result!=24||item.Stored!=11)return 1;
 VoidScriptGenerated::BindingChecks_2EPointers(item,result);if(result!=7)return 2;
 VoidScriptGenerated::StructFunctionCases_2ERun(result);if(result!=22)return 3;
 VoidScriptGenerated::BindingChecks_2EConstants(result);if(result!=45)return 4;
-VoidScriptGenerated::BindingChecks_2EFactory(result);return result==3?0:5;}
+VoidScriptGenerated::BindingChecks_2EFactory(result);if(result!=3)return 5;
+BindingFieldFixture lifetime; void* address=nullptr;VoidScriptGenerated::BindingChecks_2EPointerCheck(address);if(address!=BindingFixture::Address)return 7;
+int liveBefore=NativeFieldValue::Live();
+BindingFieldFixture fields; VoidScriptGenerated::BindingChecks_2EFields(fields,result);
+if(result!=42||fields.Payload.Number!=19||fields.Samples[1]!=5||BindingFixture::Global.Number!=12||NativeFieldValue::Live()!=liveBefore+1)return 6;
+return 0;}
 )CPP";
  }
  puts("CALLABLE_PROJECTION_PASS ordinary nodes, virtual/pointer events, getter/setter properties, raw/optimized VM and C++ generation");

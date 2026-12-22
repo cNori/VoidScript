@@ -15,7 +15,7 @@ namespace VoidScriptHost
                 return nullptr;
             try
             {
-                return ::new (storage) T(static_cast<Args&&>(args)...);
+                return ConstructAt(storage, static_cast<Args&&>(args)...);
             }
             catch (...)
             {
@@ -23,11 +23,19 @@ namespace VoidScriptHost
                 throw;
             }
         }
+        template <class... Args> static T* ConstructAt(void* storage, Args&&... args)
+        {
+            return ::new (storage) T(static_cast<Args&&>(args)...);
+        }
+        static void DestroyAt(T* object)
+        {
+            object->~T();
+        }
         static void Destroy(T* object)
         {
             if (object)
             {
-                object->~T();
+                DestroyAt(object);
                 Allocator::Free(object);
             }
         }

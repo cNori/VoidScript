@@ -1066,7 +1066,7 @@ private:
                             .ResolveType(TypeInfo::FromName(DeclarationNames::Qualified(&_source, owner).CStr()));
             const auto* descriptor = static_cast<const VE_Reflect::Type*>(owner.NativeDescriptor);
             const bool canCopy = !nativeType || (descriptor && (descriptor->Category == VE_Reflect::Kind::Enum ||
-                (descriptor->Flags & (VE_Reflect::CopyConstructible | VE_Reflect::TrivialStorage))));
+                (descriptor->Flags & VE_Reflect::CopyConstructible)));
             if (canCopy && !ValueOperations(type, &owner, nativeType))
                 return false;
         }

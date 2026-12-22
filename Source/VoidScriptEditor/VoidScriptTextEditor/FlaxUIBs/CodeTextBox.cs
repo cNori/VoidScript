@@ -41,6 +41,27 @@ namespace VoidScript.Editor
             ClearMultiple(); _restoring = true; SetText(text); _restoring = false;
             _lastText = Text; _undo.Clear(); _redo.Clear(); SetSelection(0);
         }
+        internal void ApplyExternalText(string text)
+        {
+            if (Text == text) return;
+            var before = Snapshot();
+            int prefix = 0, suffix = 0;
+            while (prefix < before.Text.Length && prefix < text.Length && before.Text[prefix] == text[prefix]) prefix++;
+            while (suffix < before.Text.Length - prefix && suffix < text.Length - prefix &&
+                before.Text[before.Text.Length - suffix - 1] == text[text.Length - suffix - 1]) suffix++;
+            int Map(int offset) => offset <= prefix ? offset : offset >= before.Text.Length - suffix ?
+                offset + text.Length - before.Text.Length : Math.Min(offset, text.Length - suffix);
+            _before = before;
+            ClearMultiple();
+            SetText(text);
+            var selections = (CodeSelection[])before.Selections.Clone();
+            for (int i = 0; i < selections.Length; i++)
+                selections[i] = new CodeSelection(Map(selections[i].Anchor), Map(selections[i].Caret), selections[i].VirtualColumn)
+                    { VirtualAnchor = selections[i].VirtualAnchor };
+            InstallSelections(selections, before.Primary, false);
+            _viewOffset = _targetViewOffset = before.View;
+            HideCompletion?.Invoke();
+        }
         private static void WriteState(System.IO.BinaryWriter writer,State state)
         {
             writer.Write(state.Text ?? "");writer.Write(state.Caret);writer.Write(state.Primary);

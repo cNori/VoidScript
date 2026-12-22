@@ -39,6 +39,13 @@ const IContainer* NodeLowerer::FindOwner(const Source& source, const NodeDeclara
 NodeLowerer::Module NodeLowerer::LowerModule(
     const Source& source, bool optimize, const CompilationScheduler* scheduler, bool executable, bool deferBodies)
 {
+    return LowerModule(source, optimize, scheduler, executable, deferBodies, source.GeneratedContext ? AssemblyValidator::Storage::NativeCpp : AssemblyValidator::Storage::Vasm);
+}
+
+NodeLowerer::Module NodeLowerer::LowerModule(
+    const Source& source, bool optimize, const CompilationScheduler* scheduler, bool executable, bool deferBodies,
+    AssemblyValidator::Storage storage)
+{
     if (!source.HasErrors())
     {
         AttributeValidation::Issue attributeIssue;
@@ -150,7 +157,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(
             result.Error = expanded.Error;
             return result;
         }
-        auto result = LowerModule(*expanded.SourceFile, optimize, scheduler, executable, deferBodies);
+        auto result = LowerModule(*expanded.SourceFile, optimize, scheduler, executable, deferBodies, storage);
         result.ExpandedSource = expanded.SourceFile;
         return result;
     }
@@ -417,7 +424,8 @@ NodeLowerer::Module NodeLowerer::LowerModule(
         const VEUtils::Array<PendingFunction>* Pending;
         VEUtils::Array<Result>* Results;
         bool Optimize, Isolated, Deferred;
-    } batch{&source, &pending, &compiled, optimize, scheduler && scheduler->Run, deferBodies};
+        AssemblyValidator::Storage Storage;
+    } batch{&source, &pending, &compiled, optimize, scheduler && scheduler->Run, deferBodies, storage};
     const auto compile = [](void* data, size_t n)
     {
         auto& b = *static_cast<Batch*>(data);
@@ -425,7 +433,8 @@ NodeLowerer::Module NodeLowerer::LowerModule(
         const auto run = [&]()
         {
             auto lowered = b.Deferred ? PrepareFunction(*b.Symbols, *task.Node)
-                                      : LowerOwned(*task.Node, task.Owner, b.Optimize, nullptr, b.Symbols, false, true);
+                                      : LowerOwned(*task.Node, task.Owner, b.Optimize, nullptr, b.Symbols, false, true,
+                                                   nullptr, b.Storage);
             if (lowered.Success)
             {
                 auto& function = lowered.Optimized;
@@ -569,7 +578,7 @@ NodeLowerer::Module NodeLowerer::LowerModule(
             }
             const auto* owner = FindOwner(source, callee.TargetDeclaration ? *callee.TargetDeclaration : *callee.Declaration);
             auto lowered = LowerOwned(
-                *callee.Declaration, owner, optimize, nullptr, &source, false, false, callee.TargetDeclaration);
+                *callee.Declaration, owner, optimize, nullptr, &source, false, false, callee.TargetDeclaration, storage);
             if (!lowered.Success)
             {
                 result.Error = lowered.Error;

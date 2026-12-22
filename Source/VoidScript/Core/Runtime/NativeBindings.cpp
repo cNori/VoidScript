@@ -118,8 +118,7 @@ namespace VoidScriptRuntime
             const auto kind = native.Layers[layer].Type;
             if (kind == K::Pointer)
                 return (script.Type == TypeInfo::Kind::Pointer || script.Type == TypeInfo::Kind::Event) &&
-                       native.Size == sizeof(void*) && layer + 1 < native.Layers.Count &&
-                       native.Layers[layer + 1].Type == K::Void && layer + 2 == native.Layers.Count;
+                       native.Size == sizeof(void*) && layer + 1 < native.Layers.Count;
             if (kind == K::Boolean)
                 return script.Type == TypeInfo::Kind::Boolean && native.Size == 1;
             if (kind == K::Signed)

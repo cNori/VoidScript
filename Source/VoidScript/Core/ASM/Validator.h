@@ -71,7 +71,9 @@ public:
     static Result Validate(const AssemblyProgram&, const Context&);
     // Final VASM has no implicit local storage. All temporary addresses must
     // already be lowered to registers or explicit memory operations.
+    enum class Storage { Vasm, NativeCpp };
     static Result ValidateFinalStorage(const AssemblyProgram&);
+    static Result ValidateFinalStorage(const AssemblyProgram&, Storage storage);
     static Result ResolveAndValidate(AssemblyProgram&, const Context&);
     static Result ResolveAndValidate(AssemblyProgram& program)
     {

@@ -1,8 +1,13 @@
 #pragma once
+#include "NativeFieldValue.h"
 struct BindingFixture
 {
     int Stored = 3;
     static const int Answer;
+    static int* Address;
+    static NativeLockedValue Global;
+    static const NativeLockedValue ReadonlyGlobal;
+    static const NativeFieldValue Snapshot;
     static const BindingFixture Preset;
     int Add(int amount) { return Stored + amount; }
     int GetWidth() const { return Stored; }
@@ -27,3 +32,5 @@ using ActiveReal = double;
 #else
 using ActiveReal = float;
 #endif
+
+struct BindingFieldFixture { NativeFieldValue Payload; int Samples[3] = {1,2,3}; };

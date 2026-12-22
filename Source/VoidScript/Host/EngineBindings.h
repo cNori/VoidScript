@@ -7,6 +7,7 @@ namespace VoidScriptHost
     {
     public:
         static const char* Source();
+        static ::Source Compose(const ::Source& source, bool compilerDefaults);
         static bool Project(::Source&, AssemblyProgram::Text& error);
         static const VE_Reflect::Function* ResolveNative(const AssemblyProgram::Callee&, AssemblyProgram::Text& error);
         static bool Link(const AssemblyProgram&, VoidScriptRuntime::CallBindings&, AssemblyProgram::Text& error);

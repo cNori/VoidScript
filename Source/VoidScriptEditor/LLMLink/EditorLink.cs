@@ -21,6 +21,7 @@ namespace VoidScript.Editor
         private static bool _reloading;
         private static volatile bool _closing;
         private static int _rpcCompiles;
+        private static readonly LinkDocuments Documents = new LinkDocuments();
         private static readonly string[] Methods={"project.info","editor.status","runtime.status","compiler.compile","file.read","file.write","server.methods","standard.source","source.open","source.inspect","source.addDeclaration","source.addMember","source.setField","source.readField","source.generate","source.lower","node.generate","node.build","node.resolve","node.specialize","node.assembly","graph.open","graph.declare","graph.addNode","graph.inspect","graph.generate","graph.setInput","graph.setAttributes","graph.removeNode","graph.members","graph.assembly","assembly.validate","assembly.preprocess","assembly.inlineAccessors","assembly.registers","assembly.execute","assembly.resume"};
         internal static void Initialize(FlaxEditor.Editor editor, string endpointFile = null)
         {
@@ -46,11 +47,13 @@ namespace VoidScript.Editor
             Directory.CreateDirectory(Path.GetDirectoryName(_marker));File.WriteAllText(_marker,_pipe);
             Directory.CreateDirectory(Path.GetDirectoryName(_endpoint));File.WriteAllText(_endpoint,JsonSerializer.Serialize(new{pipe=_pipe,projectRoot=_root,processId=Environment.ProcessId}));
             _server=new LLMLinkPipeServer(_pipe,Dispatch);_button.Text="VoidScript: Stop MCP Link";
-            FlaxEngine.Debug.Log("VoidScript MCP link started: "+_pipe+". Codex launches LLMLink.exe --mcp --pipe "+_pipe);
+            FlaxEngine.Debug.Write(LogType.Info, "VoidScript MCP link started: "+_pipe+". Codex launches LLMLink.exe --mcp --pipe "+_pipe);
         }
         private static void Update()
         {
             if(_closing)return;
+            while (Documents.TryRead(out var update))
+                VoidScriptCodeWindow.FindOpen(update.Path)?.ReceiveExternalSource(update.Source, update.ExpectedSource, update.Saved);
             if(_server!=null&&_server.Completion.IsCompleted&&!_reloading)
             {
                 string error=_server.LastError;_server.Dispose();_server=null;_button.Text="VoidScript: Start MCP Link";
@@ -79,7 +82,7 @@ namespace VoidScript.Editor
                 foreach(var scene in Level.Scenes)Visit(scene);
                 Volatile.Write(ref _runtimeStatus,JsonSerializer.Serialize(new{ok=true,isPlayMode=FlaxEditor.Editor.IsPlayMode,runtimes}));
             }
-            Volatile.Write(ref _status,JsonSerializer.Serialize(new{ok=true,editorConnected=true,linkRunning=_server!=null,projectRoot=_root,projectFile=VoidScriptProject.FilePath,pipe=_pipe,processId=Environment.ProcessId,isPlayMode=FlaxEditor.Editor.IsPlayMode,isCompilingScripts=ScriptsBuilder.IsCompiling,sourceCompileJobs=CodeCompiler.ActiveCount,rpcCompileJobs=Volatile.Read(ref _rpcCompiles),backgroundJobs=EditorBackgroundWork.Describe(),isReloading=_reloading}));
+            Volatile.Write(ref _status,JsonSerializer.Serialize(new{ok=true,editorConnected=true,linkRunning=_server!=null,projectRoot=_root,projectFile=VoidScriptProject.FilePath,pipe=_pipe,processId=Environment.ProcessId,isPlayMode=FlaxEditor.Editor.IsPlayMode,isCompilingScripts=ScriptsBuilder.IsCompiling,sourceCompileJobs=CodeCompiler.ActiveCount,documents=VoidScriptCodeWindow.DescribeDocuments(),rpcCompileJobs=Volatile.Read(ref _rpcCompiles),backgroundJobs=EditorBackgroundWork.Describe(),isReloading=_reloading}));
         }
         private static string Field(JsonElement parameters,string name,bool required=false)
         {
@@ -122,7 +125,7 @@ namespace VoidScript.Editor
                     string path=ProjectPath(Field(args,"path",true)),source=Field(args,"source",true),expected=Field(args,"expectedSource");
                     if(File.Exists(path)&&(expected==null||File.ReadAllText(path,Encoding.UTF8)!=expected))throw new InvalidDataException("File changed or expectedSource is missing. Read the file again before saving.");
                     Directory.CreateDirectory(Path.GetDirectoryName(path));string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-                    try{File.WriteAllText(temporary,source,new UTF8Encoding(false));File.Move(temporary,path,true);}finally{if(File.Exists(temporary))File.Delete(temporary);}result=new{ok=true,path};
+                    try{File.WriteAllText(temporary,source,new UTF8Encoding(false));File.Move(temporary,path,true);}finally{if(File.Exists(temporary))File.Delete(temporary);}Documents.Saved(path,source,expected);result=new{ok=true,path};
                 }
                 else if(method=="compiler.compile")
                 {
@@ -135,7 +138,32 @@ namespace VoidScript.Editor
                 else
                 {
                     if(Array.IndexOf(Methods,method)<0)throw new InvalidDataException("Unknown LLMLink method: "+method);
-                    return VELLMLinkBridge.Process(request);
+                    string path = method == "source.open" || method == "graph.open" ? Field(args,"path") : null;
+                    if (path != null) path = ProjectPath(path);
+                    string response = VELLMLinkBridge.Process(request);
+                    using var reply = JsonDocument.Parse(response);
+                    if (reply.RootElement.TryGetProperty("result",out var native) &&
+                        native.TryGetProperty("ok",out var success) && success.ValueKind == JsonValueKind.True)
+                    {
+                        if (method == "source.open" || method == "graph.open")
+                            Documents.Open(path,Field(args,"source"));
+                        else if (method == "source.addDeclaration" || method == "source.addMember" || method == "source.setField" || method == "graph.generate")
+                        {
+                            if (native.TryGetProperty("source",out var source) && source.ValueKind == JsonValueKind.String)
+                                Documents.Changed(source.GetString());
+                        }
+                        else if (method == "graph.declare" || method == "graph.addNode" || method == "graph.setInput" || method == "graph.setAttributes" || method == "graph.removeNode")
+                        {
+                            // Mutation replies can contain fragments. Publish the complete document only.
+                            string generated = VELLMLinkBridge.Process(JsonSerializer.Serialize(new{jsonrpc="2.0",id,method="graph.generate",@params=new{}}));
+                            using var full = JsonDocument.Parse(generated);
+                            if (full.RootElement.TryGetProperty("result",out var resultSource) &&
+                                resultSource.TryGetProperty("ok",out var generatedOk) && generatedOk.ValueKind == JsonValueKind.True &&
+                                resultSource.TryGetProperty("source",out var source) && source.ValueKind == JsonValueKind.String)
+                                Documents.Changed(source.GetString());
+                        }
+                    }
+                    return response;
                 }
                 return JsonSerializer.Serialize(new{jsonrpc="2.0",id,result});
             }

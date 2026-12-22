@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using FlaxEditor;
 using FlaxEngine;
 
@@ -11,6 +12,7 @@ namespace VoidScript.Editor
         private static string _folder, _checkpoint, _source;
         private static VoidScriptCodeWindow _window;
         private static DateTime _deadline;
+        private static System.Threading.Tasks.Task<bool> _transport;
         private const string Edited = "library ReloadCheck { node Test() { local { int value = 2; } } }";
         internal static void RunIfRequested()
         {
@@ -26,6 +28,17 @@ namespace VoidScript.Editor
                 _window.Code.GoTo(20);_window.Code.SetZoom(1.3f,Float2.Zero);
                 _window.ShowFloating(new Float2(200,180),new Float2(980,700),WindowStartPosition.Manual);
             }
+            _transport = EditorBackgroundWork.Run(() =>
+            {
+                if (!CodeSymbolTransport.Native().Any() || !CodeSymbolTransport.Instructions().Any() ||
+                    !CodeSymbolTransport.Source(Edited).Any(s => s.Name == "ReloadCheck") ||
+                    !CodeEditorTransport.Diagnostics("library {").Any() || CodeEditorTransport.ProjectFiles().Length == 0)
+                    throw new InvalidOperationException("The editor worker returned incomplete symbol or diagnostic data.");
+                var result = CodeEditorTransport.Compile(Edited, _source);
+                if (!result.Success)
+                    throw new InvalidOperationException("The editor worker could not compile source: " + result.Error);
+                return true;
+            }, operation: "editor transport smoke test");
             FlaxEditor.Editor.Instance.EditorUpdate += Update;
         }
         private static void Update()
@@ -33,6 +46,9 @@ namespace VoidScript.Editor
             try
             {
                 if (DateTime.UtcNow > _deadline) throw new InvalidOperationException("Editor reload timed out.");
+                if (!_transport.IsCompleted) return;
+                _transport.GetAwaiter().GetResult();
+                if (CodeLanguage.Libraries.IsFaulted) CodeLanguage.Libraries.GetAwaiter().GetResult();
                 if (File.Exists(_checkpoint))
                 {
                     if (_window.Analysis == null) return;

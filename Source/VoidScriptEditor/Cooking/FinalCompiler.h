@@ -7,6 +7,9 @@ API_CLASS(Static, Namespace = "VoidScript.Editor") class VOIDSCRIPTEDITOR_API Fi
     DECLARE_SCRIPTING_TYPE_NO_SPAWN(FinalCompiler);
 
 public:
+    /// Set the synchronous preparation callback used before Flax compiles game scripts.
+    API_FUNCTION()
+    static void SetCookPreparation(void* callback);
     /// Generate final, linked C++ using the active project settings; returns all source dependencies.
     API_FUNCTION()
     static bool Prepare(const String& outputFolder,

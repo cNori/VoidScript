@@ -37,7 +37,8 @@ NodeLowerer::Result NodeLowerer::CompileFunction(const Source& source, const Ass
     Builder::CacheScope cache(source);
     const auto* original = signature.SourceDeclaration ? signature.SourceDeclaration : signature.Declaration;
     result = LowerOwned(
-        *signature.Declaration, FindOwner(source, *original), optimize, nullptr, &source, false, false, original);
+        *signature.Declaration, FindOwner(source, *original), optimize, nullptr, &source, false, false, original,
+        source.GeneratedContext ? AssemblyValidator::Storage::NativeCpp : AssemblyValidator::Storage::Vasm);
     if (result.Success)
     {
         auto& body = result.Optimized;

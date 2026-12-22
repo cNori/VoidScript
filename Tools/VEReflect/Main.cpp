@@ -16,7 +16,7 @@ struct Options
          Project, Target, Engine, Executable, Registration, RegistrationNamespace = Text("VE_ReflectGenerated"),
          RegistrationApi;
     Array<Text> Headers, Roots, Flags, Classes, Instantiations, MetadataFields, IncludeRoots, Filters;
-    Json ProjectFields;
+    Json ProjectFields, LifetimeHooks = Json::Arr();
     bool FullProjection = false, FolderScan = false, Instances = true, MetadataOnly = false, Force = false, PrintSettings = false;
 };
 static Text Argument(int& at, int argc, char** argv)
@@ -278,6 +278,7 @@ static Json Configuration(const Options& o)
     j["include_spelling"] = Json::Str(o.IncludeSpelling);
     j["lifetime_policy"] = Json::Str(o.LifetimePolicy);
     j["lifetime_header"] = Json::Str(o.LifetimeHeader);
+    j["lifetime_hooks"] = o.LifetimeHooks;
     j["instances"] = Json::Bool(o.Instances);
     j["metadata_only"] = Json::Bool(o.MetadataOnly);
     const auto array = [](const Array<Text>& list)
@@ -462,7 +463,7 @@ static void CaptureBuildContext(const Options& o)
 static void Help()
 {
     puts(
-        "VE_Reflect native libclang tool\n  VE_Reflect.exe capture-build-context --project Project.VoidProject --flax-build-context Context.json\n  VE_Reflect.exe bind <headers...> --module Name --output Folder [--instance-methods]\n  VE_Reflect.exe reflect <header> --module Name --output Folder\n  VE_Reflect.exe project <metadata.reflect.json> --output Folder\n  VE_Reflect.exe emit <metadata.reflect.json> --output Folder [--metadata-only]\n  VE_Reflect.exe host-bindings [--project Project.VoidProject]\n  VE_Reflect.exe bind [--project Project.VoidProject]\nOptions: --libclang PATH --instantiate TYPE --native-class TYPE=ALIAS\n         --cpp-global-default-namespace NAME --lifetime-policy NAME --lifetime-header PATH\n         --metadata-only-field PATTERN --include-root PATH --root PATH --full --metadata-only\n         --include PATTERN --registrations NAME --registration-namespace NAME --registration-api NAME\n         --flax-build-context PATH (resolved Flax.Build compiler task)\n         --print-settings --force\nWith no input headers, bind discovers the nearest .VoidProject from the working directory, then executable directory.\nNo arguments generates the project settings. Pass compiler arguments after --.");
+        "VE_Reflect native libclang tool\n  VE_Reflect.exe capture-build-context --project Project.VoidProject --flax-build-context Context.json\n  VE_Reflect.exe bind <headers...> --module Name --output Folder [--instance-methods]\n  VE_Reflect.exe reflect <header> --module Name --output Folder\n  VE_Reflect.exe project <metadata.reflect.json> --output Folder\n  VE_Reflect.exe emit <metadata.reflect.json> --output Folder [--metadata-only]\n  VE_Reflect.exe host-bindings [--project Project.VoidProject]\n  VE_Reflect.exe bind [--project Project.VoidProject]\nOptions: --libclang PATH --instantiate TYPE --native-class TYPE=ALIAS\n         --cpp-global-default-namespace NAME --lifetime-policy NAME --lifetime-header PATH\n         --lifetime-hook CPP_BASE=POLICY (exact type or nearest base)\n         --metadata-only-field PATTERN --include-root PATH --root PATH --full --metadata-only\n         --include PATTERN --registrations NAME --registration-namespace NAME --registration-api NAME\n         --flax-build-context PATH (resolved Flax.Build compiler task)\n         --print-settings --force\nWith no input headers, bind discovers the nearest .VoidProject from the working directory, then executable directory.\nNo arguments generates the project settings. Pass compiler arguments after --.");
 }
 int Run(int argc, char** argv)
 {
@@ -512,6 +513,25 @@ int Run(int argc, char** argv)
                 o.Libclang = Argument(at, argc, argv);
             else if (Eq(arg, "--lifetime-policy"))
                 o.LifetimePolicy = Argument(at, argc, argv);
+            else if (Eq(arg, "--lifetime-hook"))
+            {
+                const auto entry = Argument(at, argc, argv);
+                const auto* equal = strchr(entry.CStr(), '=');
+                if (!equal)
+                    throw Text("--lifetime-hook expects CPP_BASE=POLICY");
+                auto base = Trim(entry.Substring(0, size_t(equal - entry.CStr())));
+                if (Starts(base, "::"))
+                    base = base.Substring(2);
+                auto policy = Trim(Text(equal + 1));
+                if (base.IsEmpty() || policy.IsEmpty())
+                    throw Text("--lifetime-hook expects CPP_BASE=POLICY");
+                if (Find(o.LifetimeHooks, "base", base) != SIZE_MAX)
+                    throw Text("Duplicate lifetime hook for ") + base;
+                auto hook = Json::Obj();
+                hook["base"] = Json::Str(base);
+                hook["policy"] = Json::Str(policy);
+                o.LifetimeHooks.Add(hook);
+            }
             else if (Eq(arg, "--lifetime-header"))
                 o.LifetimeHeader = Absolute(Argument(at, argc, argv));
             else if (Eq(arg, "--root"))
@@ -599,6 +619,12 @@ int Run(int argc, char** argv)
         if (One(o.Action, "project|emit"))
         {
             data = Json::Parse(Read(o.Headers[0]));
+            if (o.LifetimeHooks.Items.Count())
+                data["lifetime_hooks"] = o.LifetimeHooks;
+            if (!o.LifetimePolicy.IsEmpty())
+                data["lifetime_policy"] = Json::Str(o.LifetimePolicy);
+            if (!o.LifetimeHeader.IsEmpty())
+                data["lifetime_header"] = Json::Str(Portable(o.LifetimeHeader, o.IncludeRoots));
             if (o.Module.IsEmpty())
                 o.Module = data.S("module");
             DiscoverStaticValues(data);
@@ -672,6 +698,7 @@ int Run(int argc, char** argv)
                 Text instanceFile = o.Output + "/" + o.Module + ".instantiations.h";
                 Instantiate(scanner, o.Instantiations, umbrella, instanceFile, flags);
                 Text lifecycleFile = o.Output + "/" + o.Module + ".lifecycle.h";
+                scanner.CompleteStaticFieldTypes(umbrella, o.Output + "/" + o.Module + ".fieldtypes.h", flags);
                 scanner.CaptureLayoutDependencies();
                 scanner.Lifecycle(umbrella, lifecycleFile, flags);
                 void* target = clang.getTranslationUnitTargetInfo(tu.Handle);
@@ -705,6 +732,7 @@ int Run(int argc, char** argv)
             data["notes"] = notes;
             data["unavailable_sources"] = failed;
             data["lifetime_policy"] = Json::Str(o.LifetimePolicy);
+            data["lifetime_hooks"] = o.LifetimeHooks;
             data["lifetime_header"] =
                 Json::Str(o.LifetimeHeader.IsEmpty() ? Text() : Portable(o.LifetimeHeader, o.IncludeRoots));
             data["metadata_only"] = Json::Bool(o.MetadataOnly);

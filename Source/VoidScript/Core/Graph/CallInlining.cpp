@@ -362,7 +362,7 @@ auto NodeLowerer::Builder::Inline(const NodeInstance& instance, size_t index) ->
         }
         else
         {
-            if (declaration->IsReference)
+            if (declaration->IsReference && !ExternalSignature::IsCpp(node))
                 return Fail("Bind reference-return alias before lowering: ", declaration->Name);
             Text display = instance.Name;
             display.Append(".");

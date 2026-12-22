@@ -23,6 +23,7 @@ public class VoidScript : GameModule
             SetupCooked(options);
             return;
         }
+        options.PrivateIncludePaths.Add(FolderPath);
         foreach (var file in new[] { "FlaxRender2D.reflect.cpp", "FlaxRender2D.source.cpp" })
         {
             var generated = Path.Combine(FolderPath, "Host", "Generated", file);
@@ -86,7 +87,7 @@ public class VoidScript : GameModule
         if ((options.Flags & BuildFlags.GenerateProject) != 0) return;
         var target = options.Target as ProjectTarget;
         if (target == null) throw new Exception("VoidScript cooked builds require a Flax project target.");
-        string root = Path.GetFullPath(target.Project.ProjectFolderPath);
+        string root = Path.GetFullPath(Globals.Root);
         string manifest = Path.Combine(root, "Cache", "VoidScript", "Cooked", "Project.inputs");
         const string remedy = " Run game cooking from the Flax editor to regenerate final VoidScript C++.";
         if (!File.Exists(manifest)) throw new Exception("Missing VoidScript cooking manifest." + remedy);

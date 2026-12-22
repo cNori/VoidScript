@@ -2,19 +2,35 @@
 #include "Host/ProjectConfiguration.h"
 #include "Host/EngineBindings.h"
 #include "Core/Graph/CppGenerator.h"
-#include "Core/StandardLibrary.h"
+
 #include "Engine/Platform/File.h"
 #include "Engine/Platform/FileSystem.h"
+#include "Engine/Platform/CriticalSection.h"
+#include "Engine/Threading/Threading.h"
+#include "Editor/Cooker/GameCooker.h"
 namespace
 {
     using Config = VoidScriptHost::ProjectConfiguration;
     using Text = AssemblyProgram::Text;
+    using CookPreparation = void (*)();
+    CriticalSection cookPreparationLock;
+    CookPreparation cookPreparation = nullptr;
+
+    void PrepareBeforeGameBuild(GameCooker::EventType type)
+    {
+        if (type != GameCooker::EventType::BuildStarted)
+            return;
+        ScopeLock lock(cookPreparationLock);
+        if (cookPreparation)
+            cookPreparation();
+    }
     String Host(const Text& value)
     {
         return String(StringAnsi(value.CStr()));
     }
 } // namespace
-bool FinalCompiler::Prepare(const String& outputFolder, String& cppPath, Array<String>& dependencies, String& error)
+bool FinalCompiler::Prepare(const String& outputFolder, String& cppPath,
+                            Array<String>& dependencies, String& error)
 {
     const auto config = Config::Get();
     dependencies.Clear();
@@ -49,15 +65,22 @@ bool FinalCompiler::Prepare(const String& outputFolder, String& cppPath, Array<S
             source.Anchors.Add(anchor);
         for (const auto& header : unit.CppIncludes)
             source.CppIncludes.Add(header);
+        for (const auto& resource : unit.NativeResources)
+            source.NativeResources.Add(resource);
     }
-    source = StandardLibrary::Compose(source, Text(VoidScriptHost::EngineBindings::Source()), false);
+    source = VoidScriptHost::EngineBindings::Compose(source, false);
+    if (source.HasErrors())
+    {
+        error = TEXT("Could not parse the generated Flax bindings.");
+        return false;
+    }
     Text failure;
     if (!VoidScriptHost::EngineBindings::Project(source, failure))
     {
         error = Host(failure);
         return false;
     }
-    auto module = NodeLowerer::LowerModule(source, true, nullptr, false);
+    auto module = NodeLowerer::LowerModule(source, true, nullptr, false, false, AssemblyValidator::Storage::NativeCpp);
     if (!module.Success)
     {
         error = Host(module.Error);
@@ -108,4 +131,14 @@ bool FinalCompiler::Prepare(const String& outputFolder, String& cppPath, Array<S
         dependencies.Add(folder);
     error = String::Empty;
     return true;
+}
+
+void FinalCompiler::SetCookPreparation(void* callback)
+{
+    ScopeLock lock(cookPreparationLock);
+    if (!cookPreparation && callback)
+        GameCooker::OnEvent.Bind<PrepareBeforeGameBuild>();
+    else if (cookPreparation && !callback)
+        GameCooker::OnEvent.Unbind<PrepareBeforeGameBuild>();
+    cookPreparation = reinterpret_cast<CookPreparation>(callback);
 }

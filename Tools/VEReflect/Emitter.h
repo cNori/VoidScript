@@ -59,6 +59,69 @@ namespace ReflectTool
             return Text("{") + Quote(type.S("spelling")) + "," + Quote(type.S("canonical")) + "," +
                    Num(type.I("size")) + "," + Num(type.I("alignment")) + "," + view + "}";
         }
+        size_t TypeIndex(const Text& name) const
+        {
+            const auto& types = Data["types"].Items;
+            size_t first = 0, end = types.Count();
+            while (first < end)
+            {
+                const size_t middle = first + (end - first) / 2;
+                const int order = strcmp(types[middle].S("name").CStr(), name.CStr());
+                if (order < 0)
+                    first = middle + 1;
+                else if (order > 0)
+                    end = middle;
+                else
+                    return middle;
+            }
+            return SIZE_MAX;
+        }
+        Text LifetimePolicy(const Text& name) const
+        {
+            if (name.IsEmpty())
+                return {};
+            const size_t index = TypeIndex(name);
+            return index == SIZE_MAX ? Data.S("lifetime_policy") : Data["types"].Items[index].S("instance_policy");
+        }
+        void ResolveLifetimePolicies()
+        {
+            const auto& hooks = Data["lifetime_hooks"];
+            auto& types = Data["types"];
+            for (auto& type : types.Items)
+            {
+                if (!Eq(type.S("kind"), "Record"))
+                    continue;
+                Text selected;
+                if (hooks.Items.Count())
+                {
+                    Array<Text> bases;
+                    bases.Add(type.S("name"));
+                    for (size_t first = 0; first < bases.Count() && selected.IsEmpty();)
+                    {
+                        const size_t end = bases.Count();
+                        for (; first < end; ++first)
+                        {
+                            const Text name = bases[first];
+                            const size_t hook = Find(hooks, "base", name);
+                            if (hook != SIZE_MAX)
+                            {
+                                const auto policy = hooks.Items[hook].S("policy");
+                                if (!selected.IsEmpty() && !selected.Equals(policy))
+                                    throw Text("Conflicting lifetime hooks on equally near bases of ") + type.S("name");
+                                selected = policy;
+                            }
+                            if (!selected.IsEmpty())
+                                continue;
+                            const size_t base = TypeIndex(name);
+                            if (base != SIZE_MAX)
+                                for (const auto& parent : types.Items[base]["bases"].Items)
+                                    AddUnique(bases, parent.S("name"));
+                        }
+                    }
+                }
+                type["instance_policy"] = Json::Str(selected.IsEmpty() ? Data.S("lifetime_policy") : selected);
+            }
+        }
         Text Function(const Json& f, size_t index)
         {
             Text invoke("nullptr"), handle("nullptr"), construct("nullptr"), handleSize("0"), resultSize("0"),
@@ -68,6 +131,7 @@ namespace ReflectTool
                    : Eq(kind, "ConversionFunction")                           ? Text("Conversion")
                                                                               : kind;
             Text reason = f.S("reason");
+            const Text policy = LifetimePolicy(f.S("owner"));
             if (Data.B("metadata_only"))
                 reason = Text("Inspection-only metadata; native dispatch disabled");
             const auto& result = f["result"];
@@ -95,19 +159,24 @@ namespace ReflectTool
                 if (f.B("static_value"))
                 {
                     declarations.Append("using R=" + resultType + ";");
-                    body = "::new(result) R(::" + f.S("qualified") + ");";
-                    resultSize = "sizeof(" + resultType + ")"; resultAlign = "alignof(" + resultType + ")";
+                    body = f.B("static_reference") ? "*static_cast<void**>(result)=const_cast<void*>(static_cast<const void*>(&::" + f.S("qualified") + "));" : "::new(result) R(::" + f.S("qualified") + ");";
+                    resultSize = f.B("static_reference") ? Text("sizeof(void*)") : "sizeof(" + resultType + ")"; resultAlign = f.B("static_reference") ? Text("alignof(void*)") : "alignof(" + resultType + ")";
                 }
                 else if (Eq(kind, "Constructor"))
                 {
                     body = "::new(result) " + owner + "(" + args + ");";
                     construct = "construct" + Num(index);
                     Text allocation = "new " + owner + "(" + args + ")";
-                    if (!Data.S("lifetime_policy").IsEmpty())
-                        allocation = "::" + Data.S("lifetime_policy") + "<" + owner + ">::Construct(" + args + ")";
+                    if (!policy.IsEmpty())
+                    {
+                        const Text adapter = "::" + policy + "<" + owner + ">";
+                        allocation = adapter + "::Construct(" + args + ")";
+                        body = "V::ConstructAt<" + owner + "," + adapter + ">(result" +
+                               (args.IsEmpty() ? Text() : "," + args) + ");";
+                    }
                     Text factory = "static void* " + construct + "(void* const* arguments){(void)arguments;" +
                                    declarations + "return " + allocation + ";}";
-                    if (Data.S("lifetime_policy").IsEmpty() &&
+                    if (policy.IsEmpty() &&
                         result.I("alignment") > (Data.I("pointer_bits") == 32 ? 8 : 16))
                         Add("#if defined(__cpp_aligned_new)\n" + factory + "\n#else\nstatic V::ConstructFn " +
                             construct + "=nullptr;\n#endif");
@@ -117,7 +186,8 @@ namespace ReflectTool
                     resultAlign = "alignof(" + owner + ")";
                 }
                 else if (f.B("delegate_event"))
-                    body = "static_cast<" + owner + "*>(object)->" + f.S("delegate_field") + "(" + args + ");";
+                    body = (flags & V::Static ? owner + "::" : "static_cast<" + owner + "*>(object)->") +
+                           f.S("delegate_field") + "(" + args + ");";
                 else if (f.Has("delegate_field"))
                 {
                     Array<Text> pins, values;
@@ -126,12 +196,15 @@ namespace ReflectTool
                         pins.Add(f["callback_types"].Items[n].Value + " p" + Num(n));
                         values.Add("p" + Num(n));
                     }
-                    body = "V::Callback callback(*static_cast<void**>(arguments[0]));static_cast<" + owner +
-                           "*>(object)->" + f.S("delegate_field") + ".Bind([callback](" + Join(pins, ",") +
+                    body = "V::Callback callback(*static_cast<void**>(arguments[0]));" + (flags & V::Static ? owner + "::" : "static_cast<" + owner +
+                           "*>(object)->") + f.S("delegate_field") + ".Bind([callback](" + Join(pins, ",") +
                            "){callback.InvokeValues(" + Join(values,",") + ");});";
                 }
                 else if (Eq(kind, "Destructor"))
-                    body = "static_cast<" + owner + "*>(object)->~" + f.S("name").Substring(1) + "();";
+                    body = policy.IsEmpty()
+                               ? "static_cast<" + owner + "*>(object)->~" + f.S("name").Substring(1) + "();"
+                               : "V::DestroyAt<" + owner + ",::" + policy + "<" + owner + ">>(static_cast<" +
+                                     owner + "*>(object));";
                 else
                 {
                     Text alias = "Result" + Num(index), pointer, call;
@@ -233,12 +306,16 @@ namespace ReflectTool
             if (!Data.B("metadata_only"))
                 Add("#include " +
                     Quote(Data.S("include_spelling").IsEmpty() ? Data.S("header") : Data.S("include_spelling")));
+            Sort(Data["types"], "name");
+            ResolveLifetimePolicies();
+            if (!Data.B("metadata_only") &&
+                (!Data.S("lifetime_policy").IsEmpty() || Data["lifetime_hooks"].Items.Count()))
+                Add("#include \"InstanceLifetime.h\"");
             if (!Data.B("metadata_only") && !Data.S("lifetime_header").IsEmpty())
                 Add("#include " + Quote(Data.S("lifetime_header")));
             Add("namespace {namespace V=VE_Reflect;\nstatic_assert(sizeof(void*)*8==" + Num(Data.I("pointer_bits")) +
                 ",\"VE_Reflect target pointer width mismatch\");");
             Sort(Data["functions"], "signature");
-            Sort(Data["types"], "name");
             Array<Text> functions;
             for (size_t n = 0; n < Data["functions"].Items.Count(); ++n)
                 functions.Add(Function(Data["functions"].Items[n], n));
@@ -349,13 +426,13 @@ namespace ReflectTool
                 {
                     destroy = Unique("delete_object");
                     Text expression = "delete static_cast<" + owner + "*>(object)";
-                    if (!Data.S("lifetime_policy").IsEmpty())
-                        expression = "::" + Data.S("lifetime_policy") + "<" + owner + ">::Destroy(static_cast<" +
-                                     owner + "*>(object))";
+                    const Text selected = t.S("instance_policy");
+                    if (!selected.IsEmpty())
+                        expression = "::" + selected + "<" + owner + ">::Destroy(static_cast<" + owner + "*>(object))";
                     Add("static void " + destroy + "(void* object){" + expression + ";}");
-                    if (!Data.S("lifetime_policy").IsEmpty())
+                    if (!selected.IsEmpty())
                     {
-                        Text policy = "::" + Data.S("lifetime_policy") + "<" + owner + ">";
+                        Text policy = "::" + selected + "<" + owner + ">";
                         observe = Unique("observe_object");
                         unobserve = Unique("unobserve_object");
                         Add("static void* " + observe + "(void* object,void* context,V::DeletedFn deleted){return " +

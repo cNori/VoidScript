@@ -1,7 +1,7 @@
 // Compiler/backend contracts used by the default toolchain.
 // Library metadata schemas belong to the library that consumes them.
 // A tag may overload by parameter count; defaults remain prohibited.
-#tag [type,blueprint,library,node] Export()
+#tag [type,blueprint,library,node,field] Export()
 #tag [library] ProgramEnttry()
 #tag [node] External(const char8[] Backend, const char8[] Signature)
 #tag [type,blueprint] NativeCppType(const char8[] Name)

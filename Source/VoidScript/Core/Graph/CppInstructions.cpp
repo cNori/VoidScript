@@ -17,8 +17,15 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
             return false;
         for (const auto& layer : native->Result.Layers)
             if (layer.Type == VE_Reflect::Kind::LValueReference || layer.Type == VE_Reflect::Kind::RValueReference)
-                return Fail(
-                    "Native reference returns require alias lowering; copying the referent would change semantics.");
+            {
+                bool alias = false;
+                if (layer.Type == VE_Reflect::Kind::LValueReference && op.Paramiters.Count())
+                    for (const auto& slot : Current->Slots)
+                        alias = alias || (slot.IsReference && slot.Type.NativeSymbol &&
+                            slot.Name.Equals(op.Paramiters[op.Paramiters.Count() - 1].ParamiterText));
+                if (!alias)
+                    return Fail("Native reference return requires an addressable alias destination.");
+            }
 
         if (native->Kind != VE_Reflect::FunctionKind::Free && native->Kind != VE_Reflect::FunctionKind::Method &&
             native->Kind != VE_Reflect::FunctionKind::Constructor)
@@ -276,7 +283,7 @@ auto CppGenerator::Backend::EmitCall(const I& op, const State& state, Text& body
                 slot.Name.Equals(op.Paramiters[outIndex].ParamiterText))
             {
                 body.Append(Name(slot.Name).CStr());
-                body.Append(".Construct(");
+                body.Append(slot.IsReference ? ".Bind(" : ".Construct(");
                 construct = true;
                 break;
             }
@@ -824,7 +831,9 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
             else
             {
                 output.Append("=vs_default_value<");
-                output.Append(Type(slot.Type));
+                if (slot.IsReference && slot.IsReadOnly)
+                output.Append("const ");
+            output.Append(Type(slot.Type));
                 output.Append(">(0)");
             }
             output.Append(";\n");
@@ -836,6 +845,8 @@ auto CppGenerator::Backend::Body(Text& output) -> bool
             output.Append("    ");
             if (slot.Type.NativeSymbol)
                 output.Append("vs_native_slot<");
+            if (slot.IsReference && slot.IsReadOnly)
+                output.Append("const ");
             output.Append(Type(slot.Type));
             if (slot.Type.NativeSymbol)
                 output.Append(">");

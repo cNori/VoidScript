@@ -70,17 +70,17 @@ namespace VoidScript.Editor
         {
             if (_stopping) return;
             _stopping = true;
-            FlaxEngine.Debug.Log("VoidScript shutdown: stop accepting work.");
+            FlaxEngine.Debug.Write(LogType.Info, "VoidScript shutdown: stop accepting work.");
             LLMLinkEditor.BeginShutdown();
             TextEditorHost.BeginShutdown();
         }
         private static void Phase(string name, Action action)
         {
             var elapsed = Stopwatch.StartNew();
-            FlaxEngine.Debug.Log("VoidScript shutdown: begin " + name);
+            FlaxEngine.Debug.Write(LogType.Info, "VoidScript shutdown: begin " + name);
             try { action(); }
             catch (Exception error) { FlaxEngine.Debug.LogException(error); }
-            finally { FlaxEngine.Debug.Log("VoidScript shutdown: finished " + name + " (" + elapsed.ElapsedMilliseconds + " ms)"); }
+            finally { FlaxEngine.Debug.Write(LogType.Info, "VoidScript shutdown: finished " + name + " (" + elapsed.ElapsedMilliseconds + " ms)"); }
         }
     }
     

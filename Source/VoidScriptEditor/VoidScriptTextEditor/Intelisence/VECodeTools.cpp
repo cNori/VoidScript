@@ -9,6 +9,9 @@
 #include "Host/CompilationScheduler.h"
 #include "Diagnostic.h"
 #include "Engine/Utilities/StringConverter.h"
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 namespace
 {
     using Text = decltype(TypeInfo().Name);
@@ -1011,4 +1014,107 @@ String VECodeTools::GetSymbolsJson(const String& source, int kind)
         json.Append(symbol.Global ? ",\"Global\":true}" : ",\"Global\":false}");
     }
     json.Append("]"); return Host(json);
+}
+
+namespace
+{
+    enum class EditorCodeRequest : int
+    {
+        SourceSymbols,
+        NativeSymbols,
+        Instructions,
+        NativeSource,
+        ProjectFiles,
+        Diagnostics,
+        Compile
+    };
+
+    void JsonString(Text& json, const String& value)
+    {
+        StringAsUTF8<> utf8(value.Get(), value.Length());
+        LLMLink::String(json, Text(utf8.Get()));
+    }
+
+    Text JsonStrings(const Array<String>& values)
+    {
+        Text json("[");
+        for (int32 n = 0; n < values.Count(); ++n)
+        {
+            if (n)
+                json.Append(",");
+            JsonString(json, values[n]);
+        }
+        json.Append("]");
+        return json;
+    }
+}
+
+// Editor workers exchange bytes with the DLL. In particular these exports never
+// allocate a managed string or touch Flax's managed type cache from a worker.
+extern "C" VOIDSCRIPTEDITOR_API char* VE_EditorCodeRequest(int request, const char* text, const char* path,
+                                                          int* length) noexcept
+{
+    if (!length)
+        return nullptr;
+    *length = 0;
+    try
+    {
+        const auto source = Host(Text(text));
+        Text json;
+        switch (static_cast<EditorCodeRequest>(request))
+        {
+        case EditorCodeRequest::SourceSymbols:
+        case EditorCodeRequest::NativeSymbols:
+        case EditorCodeRequest::Instructions:
+        {
+            const auto response = VECodeTools::GetSymbolsJson(source, request);
+            StringAsUTF8<> utf8(response.Get(), response.Length());
+            json = Text(utf8.Get());
+            break;
+        }
+        case EditorCodeRequest::NativeSource:
+            JsonString(json, VECodeTools::GetNativeSource());
+            break;
+        case EditorCodeRequest::ProjectFiles:
+            json = JsonStrings(VECodeTools::GetProjectSourceFiles());
+            break;
+        case EditorCodeRequest::Diagnostics:
+            json = JsonStrings(VECodeTools::ParseDiagnostics(source));
+            break;
+        case EditorCodeRequest::Compile:
+        {
+            const auto result = VECodeTools::CompileBuffer(source, Host(Text(path)));
+            json.Append(result.Success ? "{\"Success\":true" : "{\"Success\":false");
+            json.Append(",\"Error\":");
+            JsonString(json, result.Error);
+            json.Append(",\"Assembly\":");
+            JsonString(json, result.Assembly);
+            json.Append(",\"NativeSources\":");
+            JsonString(json, result.NativeSources);
+            json.Append(",\"Microseconds\":");
+            LLMLink::Number(json, result.Milliseconds > 0 ? static_cast<unsigned long long>(result.Milliseconds * 1000) : 0);
+            json.Append("}");
+            break;
+        }
+        default:
+            return nullptr;
+        }
+        if (!json.Length() || json.Length() > INT_MAX)
+            return nullptr;
+        auto* output = static_cast<char*>(malloc(json.Length()));
+        if (!output)
+            return nullptr;
+        memcpy(output, json.CStr(), json.Length());
+        *length = static_cast<int>(json.Length());
+        return output;
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+extern "C" VOIDSCRIPTEDITOR_API void VE_EditorCodeFree(void* bytes) noexcept
+{
+    free(bytes);
 }

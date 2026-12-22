@@ -110,6 +110,8 @@ public:
                               const CompilationScheduler* scheduler = nullptr,
                               bool executable = true,
                               bool deferBodies = false);
+    static Module LowerModule(const Source&, bool optimize, const CompilationScheduler*, bool executable,
+                              bool deferBodies, AssemblyValidator::Storage storage);
     // Preparation parses/resolves module structure; bodies compile independently.
     static Result PrepareFunction(const Source&, const NodeDeclaration&, const NodeDeclaration* original = nullptr);
     static Result CompileFunction(const Source&, const AssemblyProgram& signature, bool optimize);
@@ -141,5 +143,6 @@ private:
                              const Source* = nullptr,
                              bool retainRaw = true,
                              bool deferValidation = false,
-                             const NodeDeclaration* sourceRoot = nullptr);
+                             const NodeDeclaration* sourceRoot = nullptr,
+                             AssemblyValidator::Storage storage = AssemblyValidator::Storage::Vasm);
 };

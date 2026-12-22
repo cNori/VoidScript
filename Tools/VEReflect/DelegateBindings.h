@@ -29,7 +29,7 @@ namespace ReflectTool
             if (record.B("accessible"))
                 for (const auto& field : record["fields"].Items)
                 {
-                    if (field.I("access") != 1 || field.I("flags") & V::Static)
+                    if (field.I("access") != 1)
                         continue;
                     if (!field.Has("callback_params")) continue;
                     const auto& callbackParams = field["callback_params"];
@@ -50,7 +50,7 @@ namespace ReflectTool
                     f["scope"] = record["name"];
                     f["cpp_namespace"] = record["cpp_namespace"];
                     f["kind"] = Json::Str(Text("CXXMethod"));
-                    f["flags"] = Json::Int(V::DelegateBinding);
+                    f["flags"] = Json::Int(V::DelegateBinding | (field.I("flags") & V::Static));
                     f["access"] = Json::Int(1);
                     f["cc"] = Json::Int(1);
                     f["ref"] = Json::Int(0);
@@ -73,7 +73,7 @@ namespace ReflectTool
                     Json invoke = f;
                     invoke["name"] = field["name"]; invoke["qualified"] = field["qualified"];
                     invoke["signature"] = Json::Str(field.S("qualified") + "(" + Join(cppTypes,",") + ") -> void [cc=1] [delegate-invoke]");
-                    invoke["flags"] = Json::Int(V::DelegateEvent);
+                    invoke["flags"] = Json::Int(V::DelegateEvent | (field.I("flags") & V::Static));
                     invoke["delegate_event"] = Json::Bool(true);
                     invoke["params"] = Json::Arr();
                     for (size_t n = 0; n < callbackParams.Items.Count(); ++n)

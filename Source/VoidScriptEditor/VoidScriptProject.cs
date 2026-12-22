@@ -43,7 +43,7 @@ namespace VoidScript.Editor
                         try
                         {
                             File.Move(temporary, path);
-                            Debug.Log("Created VoidScript project settings: " + path);
+                            Debug.Write(LogType.Info, "Created VoidScript project settings: " + path);
                         }
                         catch (IOException) when (File.Exists(path))
                         {
@@ -67,7 +67,7 @@ namespace VoidScript.Editor
                 LastError = null;
                 if (previous != null)
                     FlaxEngine.Object.Destroy(previous);
-                Debug.Log("Loaded VoidScript project settings: " + path);
+                Debug.Write(LogType.Info, "Loaded VoidScript project settings: " + path);
                 return true;
             }
             catch (Exception exception)

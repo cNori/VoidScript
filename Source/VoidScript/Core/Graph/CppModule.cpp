@@ -264,17 +264,6 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
 #endif
     if (!Module.Success)
         return Fail("The input module has not lowered successfully.");
-    for (const auto& function : Module.Functions)
-    {
-        if (function.IsDeferred) continue; // Selection below rejects a deferred reachable body.
-        const auto storage = AssemblyValidator::ValidateFinalStorage(function);
-        if (!storage.Success)
-        {
-            Text message = function.Owner; message.Append("."); message.Append(function.Name); message.Append(": ");
-            message.Append(storage.Failure.Message);
-            return Fail(message.CStr());
-        }
-    }
     if (!Select())
         return false;
     if (Options.BorrowedNativeState)
@@ -291,6 +280,9 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
         {
             Current = &Programs[i];
             PC = 0;
+            const auto storage = AssemblyValidator::ValidateFinalStorage(*Current, AssemblyValidator::Storage::NativeCpp);
+            if (!storage.Success)
+                return Fail(storage.Failure.Message.CStr());
             for (const auto& op : Current->Code)
                 if (op.Kind == I::Link)
                     return Fail("Expand links during module lowering before C++ generation.");
@@ -702,7 +694,7 @@ auto CppGenerator::Backend::Generate(Text& output) -> bool
     output.Append(
         "#ifndef VS_DEBUGBREAK\n#if defined(_MSC_VER)\n#define VS_DEBUGBREAK() __debugbreak()\n#else\n#define VS_DEBUGBREAK() __builtin_trap()\n#endif\n#endif\n\nnamespace VoidScriptGenerated\n{\ntemplate<class To, class From> inline To vs_bitcast(const From& value)\n{ static_assert(sizeof(To)==sizeof(From), \"recast requires equal sizes\"); To result; memcpy(&result,&value,sizeof(result)); return result; }\n\n");
     output.Append(
-        "template<class T> inline T vs_min(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? a : b) : a<b ? a : b; }\ntemplate<class T> inline T vs_max(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? b : a) : a>b ? a : b; }\ntemplate<class T> struct vs_native_slot\n{\n    union Storage { T Value; Storage() {} ~Storage() {} } Data;\n    bool Live=false;\n    ~vs_native_slot() { if(Live) Data.Value.~T(); }\n    template<class... A> T& Construct(A&&... args) { if(Live) Data.Value.~T(); new(&Data.Value) T(static_cast<A&&>(args)...); Live=true; return Data.Value; }\n    T& Get() { return Data.Value; }\n};\n\n");
+        "template<class T> inline T vs_min(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? a : b) : a<b ? a : b; }\ntemplate<class T> inline T vs_max(T a,T b) { return (isnan(a)||isnan(b)) ? a+b : a==b ? (signbit(a) ? b : a) : a>b ? a : b; }\ntemplate<class T> struct vs_native_slot\n{\n    union Storage { T Value; Storage() {} ~Storage() {} } Data;\n    bool Live=false;\n    T* Borrowed=nullptr;\n    T& Bind(T& value) { if(Live) { Data.Value.~T(); Live=false; } Borrowed=&value; return value; }\n    ~vs_native_slot() { if(Live) Data.Value.~T(); }\n    template<class... A> T& Construct(A&&... args) { if(Live) Data.Value.~T(); Borrowed=nullptr; new(&Data.Value) T(static_cast<A&&>(args)...); Live=true; return Data.Value; }\n    T& Get() { return Borrowed ? *Borrowed : Data.Value; }\n};\n\n");
     if (NeedsGraphReferences)
         output.Append(
             "struct vs_null_graph_t {};\nconstexpr vs_null_graph_t vs_null_graph{};\nstatic VoidScriptRuntime::GraphObjectStorage vs_graph_storage;\ntemplate<class T> const VE_TypeInfo& vs_graph_type();\ntemplate<class T> auto vs_graph_get(const T& object)->typename T::Data*{return VoidScriptRuntime::GraphObjectStorage::Get(object.__Object);}\ntemplate<class T> T vs_graph_retain(const T& source){T object(vs_null_graph);object.__Object=VoidScriptRuntime::GraphObjectStorage::Retain(source.__Object);return object;}\n");

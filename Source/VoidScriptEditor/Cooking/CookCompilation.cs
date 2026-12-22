@@ -1,18 +1,19 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using FlaxEditor;
 using FlaxEngine;
 
 namespace VoidScript.Editor
 {
-    // BuildStarted is raised before CompileScriptsStep. Publication of the
-    // manifest is last, so a failed generation cannot compile stale output.
+    // The native cook-start delegate runs synchronously on the cooker thread.
+    // The public C# event is dispatched to the main thread without waiting.
     internal static class CookCompilation
     {
-        internal static void Initialize() => GameCooker.Event += OnBuild;
-        internal static void Dispose() => GameCooker.Event -= OnBuild;
+        internal static unsafe void Initialize() => FinalCompiler.SetCookPreparation((IntPtr)(delegate* unmanaged<void>)&OnBuildStarted);
+        internal static void Dispose() => FinalCompiler.SetCookPreparation(IntPtr.Zero);
         private static string Digest(string path, bool directory)
         {
             // Freshness fingerprint only; this is not an authenticity check.
@@ -33,19 +34,24 @@ namespace VoidScript.Editor
             }
             return hash.ToString("X16");
         }
-        private static void OnBuild(GameCooker.EventType type)
+        [UnmanagedCallersOnly]
+        private static void OnBuildStarted()
         {
-            if (type != GameCooker.EventType.BuildStarted) return;
-            string root = Path.GetFullPath(Globals.ProjectFolder);
-            string folder = Path.Combine(root, "Cache", "VoidScript", "Cooked");
-            string manifest = Path.Combine(folder, "Project.inputs");
+            string manifest = null;
             try
             {
+                string root = Path.GetFullPath(Globals.ProjectFolder);
+                string folder = Path.Combine(root, "Cache", "VoidScript", "Cooked");
+                manifest = Path.Combine(folder, "Project.inputs");
                 Directory.CreateDirectory(folder);
                 File.Delete(manifest);
-                GameCooker.GetCurrentPlatform(out var platform, out var buildPlatform, out var configuration);
+                var cooking = GameCooker.CurrentData;
+                if (cooking == null)
+                    throw new InvalidOperationException("VoidScript cook preparation requires an active cooking job.");
+                var buildPlatform = cooking.Platform;
+                var configuration = cooking.Configuration;
                 // Native reflection is captured from the active editor ABI.
-                if (platform != PlatformType.Windows || IntPtr.Size != 8 || buildPlatform.ToString() != "Windows64")
+                if (IntPtr.Size != 8 || buildPlatform != BuildPlatform.Windows64)
                     throw new InvalidOperationException("Final VoidScript cooking currently supports Windows x64 only; cross-target reflection must be generated for the requested ABI first.");
                 if (!FinalCompiler.Prepare(folder, out var cpp, out var dependencies, out var error))
                     throw new InvalidOperationException(error);
@@ -61,13 +67,17 @@ namespace VoidScript.Editor
                     .Concat(inputs.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                         .Select(x => (Directory.Exists(x) ? "D" : "F") + "\t" + Digest(x, Directory.Exists(x)) + "\t" + x));
                 File.WriteAllLines(manifest, lines);
-                Debug.Log("VoidScript final C++ generated for cooking: " + cpp);
+                Debug.Write(LogType.Info, "VoidScript final C++ generated for cooking: " + cpp);
             }
             catch (Exception error)
             {
-                File.Delete(manifest);
-                Debug.LogError("VoidScript cooking failed: " + error.Message);
                 GameCooker.Cancel(false);
+                Debug.LogError("VoidScript cooking failed: " + error.Message);
+                if (manifest != null)
+                {
+                    try { File.Delete(manifest); }
+                    catch (Exception cleanupError) { Debug.LogError(cleanupError.Message); }
+                }
             }
         }
     }

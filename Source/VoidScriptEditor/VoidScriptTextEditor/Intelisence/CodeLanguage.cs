@@ -143,7 +143,7 @@ namespace VoidScript.Editor
                     cancellation.ThrowIfCancellationRequested();
                     if (_nativeEntries == null)
                     {
-                        string source = VECodeTools.GetNativeSource();
+                        string source = CodeEditorTransport.NativeSource();
                         _nativeEntries = CodeSymbolTransport.Native().Select(symbol => new Entry { Symbol = symbol, Source = source })
                             .Concat(CodeSymbolTransport.Instructions().Select(symbol => new Entry { Symbol = symbol })).ToArray();
                     }
@@ -153,7 +153,7 @@ namespace VoidScript.Editor
                         _instructions = new HashSet<string>(_nativeEntries.Where(e => e.Symbol.Kind == "instruction").Select(e => e.Symbol.Name), StringComparer.Ordinal);
                         Interlocked.Increment(ref _syntaxRevision);
                     }
-                    var files = VECodeTools.GetProjectSourceFiles();
+                    var files = CodeEditorTransport.ProjectFiles();
                     cancellation.ThrowIfCancellationRequested();
                     var result = new List<Entry>(_nativeEntries);
                     foreach (var path in files)
@@ -193,7 +193,7 @@ namespace VoidScript.Editor
         }
         internal static CodeAnalysis Analyze(string source)
         {
-            return new CodeAnalysis { Source = source, Symbols = CodeSymbolTransport.Source(source), Diagnostics = VECodeTools.ParseDiagnostics(source), Tokens = Tokenize(source) };
+            return new CodeAnalysis { Source = source, Symbols = CodeSymbolTransport.Source(source), Diagnostics = CodeEditorTransport.Diagnostics(source), Tokens = Tokenize(source) };
         }
         internal static List<CodeToken> Tokenize(string source)
         {

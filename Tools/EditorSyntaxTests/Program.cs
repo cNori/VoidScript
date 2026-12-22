@@ -1,5 +1,25 @@
 using VoidScript.Editor;
 static void Need(bool condition,string message){if(!condition)throw new Exception(message);}
+var linked = new LinkDocuments();
+linked.Open("a.VoidScript", "graph A {}\r\n");
+linked.Changed("graph A { int X; }\n");
+Need(linked.TryRead(out var received) && received.Path == "a.VoidScript" && !received.Saved,
+    "link changes were not delivered to the matching document");
+Need(LinkDocuments.CanApply("graph A {}\n", received.ExpectedSource, received.Source), "link newline normalization");
+Need(!LinkDocuments.CanApply("graph A { int Unsaved; }", received.ExpectedSource, received.Source),
+    "link update would overwrite an unsaved user edit");
+linked.Changed("graph A { int X; int Y; }\n");
+Need(linked.TryRead(out var next) && next.ExpectedSource == received.Source, "successive link edits lost their baseline");
+linked.Saved(next.Path, next.Source, "old disk contents");
+Need(linked.TryRead(out var saved) && saved.Saved && LinkDocuments.CanApply(next.Source, saved.ExpectedSource, saved.Source),
+    "saving linked edits failed to recognize the current buffer");
+linked.Open(next.Path, "graph A {}\n");
+Need(linked.TryRead(out var reopened) && reopened.ExpectedSource == next.Source && !reopened.Saved,
+    "reopened linked source did not refresh its prior snapshot");
+linked.Open(null, "graph Detached {}");
+linked.Changed("graph Detached { int X; }");
+Need(!linked.TryRead(out _), "pathless link document changed an unrelated editor");
+Console.WriteLine("LINK_DOCUMENTS_PASS ordered updates, saved state and unsaved-edit conflicts");
 var transported = CodeSymbolTransport.Decode("[{\"Name\":\"V�ctor\",\"Signature\":\"get(\\\"quoted\\\")\\nline\",\"StartLine\":12,\"EndLine\":15,\"Global\":true}]");
 Need(transported.Length==1 && transported[0].Name=="V�ctor" && transported[0].Signature=="get(\"quoted\")\nline" && transported[0].StartLine==12 && transported[0].EndLine==15 && transported[0].Global,"symbol transport lost names, quotes, lines or flags");
 Need(CodeSymbolTransport.Decode("[]").Length==0,"empty symbol payload");

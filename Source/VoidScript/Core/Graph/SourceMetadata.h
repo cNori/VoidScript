@@ -59,6 +59,7 @@ class SourceMetadata
 public:
     static void Copy(const IContainer& from, IContainer& to)
     {
+        to.DiagnosticFile = from.DiagnosticFile;
         to.HasLexicalNamespace = from.HasLexicalNamespace;
         to.LexicalNamespace = from.LexicalNamespace;
         to.LexicalUsings = from.LexicalUsings;

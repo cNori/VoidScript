@@ -83,6 +83,12 @@ namespace VoidScriptHost
             if (FileSystem::FileExists(stringViews))
                 process.Arguments += TEXT(" --root ") + Quote(stringViews);
         }
+        const String nativePolicyRoot = plugin / TEXT("Source");
+        const String nativePolicyHeader = nativePolicyRoot / TEXT("VoidScript/Host/NativeLifetime.h");
+        if (FileSystem::FileExists(nativePolicyHeader))
+            process.Arguments += TEXT(" --lifetime-hook ") + Quote(TEXT("Object=VoidScriptHost::NativeLifetime")) +
+                                 TEXT(" --lifetime-header ") + Quote(nativePolicyHeader) +
+                                 TEXT(" --include-root ") + Quote(nativePolicyRoot);
         if (config.Path.HasChars())
             process.Arguments += TEXT(" --project ") + Quote(config.Path);
         process.Arguments += TEXT(" --");
@@ -125,6 +131,7 @@ namespace VoidScriptHost
         auto nativeConfig = config;
         nativeConfig.OutputCasheFolder = folder;
         nativeConfig.IncludeFolders.Add(plugin / TEXT("Source/VE_Reflect"));
+        nativeConfig.IncludeFolders.Add(nativePolicyRoot);
         Source::NativeOwner owner(new HeaderModule());
         auto* resource = static_cast<HeaderModule*>(owner.Get());
         if (!resource->Library.Build(nativeConfig, code, error) || !resource->Library.OpenLibrary(error))

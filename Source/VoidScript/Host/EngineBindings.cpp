@@ -1,4 +1,5 @@
 #include "EngineBindings.h"
+#include "../Core/StandardLibrary.h"
 extern "C" const VE_Reflect::Module* VE_Reflect_Get_FlaxRender2D();
 extern "C" const char* VE_VoidScript_Source_FlaxRender2D();
 extern "C" const VE_Reflect::Module* VE_Reflect_Get_RuntimeReflection();
@@ -33,6 +34,31 @@ namespace VoidScriptHost
         }();
         return source.CStr();
     }
+    ::Source EngineBindings::Compose(const ::Source& source, bool compilerDefaults)
+    {
+        ::Source declarations;
+        declarations.Parshe(AssemblyProgram::Text(Source()));
+        auto& catalogue = Catalogue();
+        const auto mark = [&](auto&& self, const ::Source::Anchor& anchor) -> void
+        {
+            if (auto* declaration = dynamic_cast<IContainer*>(anchor.Get()))
+            {
+                declaration->NativeCatalogue = &catalogue;
+                for (const auto& child : declaration->Declarations)
+                    self(self, child);
+                for (const auto& member : declaration->Properties)
+                    if (const auto* property = dynamic_cast<const PropertyDeclaration*>(member.Get()))
+                    {
+                        self(self, property->Getter);
+                        self(self, property->Setter);
+                    }
+            }
+        };
+        for (const auto& anchor : declarations.Anchors)
+            mark(mark, anchor);
+        return StandardLibrary::Compose(source, declarations, compilerDefaults);
+    }
+
     bool EngineBindings::Project(::Source& source, AssemblyProgram::Text& error)
     {
         return Catalogue().Project(source, error);

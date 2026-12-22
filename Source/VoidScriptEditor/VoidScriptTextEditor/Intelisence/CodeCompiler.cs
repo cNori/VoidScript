@@ -33,7 +33,7 @@ namespace VoidScript.Editor
                 Interlocked.Increment(ref _activeCount);
                 try
                 {
-                    var result = VECodeTools.CompileBuffer(source, _path);
+                    var result = CodeEditorTransport.Compile(source, _path);
                     var imports = new List<CodeLanguage.Entry>();
                     foreach (var file in (result.NativeSources ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     {

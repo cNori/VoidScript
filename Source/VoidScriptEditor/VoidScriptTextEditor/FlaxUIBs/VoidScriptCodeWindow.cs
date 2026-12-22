@@ -33,6 +33,9 @@ namespace VoidScript.Editor
         private readonly Button _open, _save, _refresh, _zoomOut, _zoomReset, _zoomIn;
         private readonly CompletionView _completion;
         private string _path, _diskText = "", _baseline = "", _newline = "\n";
+        private string _externalNotice = "", _observedDiskText;
+        private DateTime _nextDiskCheck, _diskWriteTime;
+        private long _diskLength = -1;
         private Encoding _encoding = Encoding.UTF8;
         private byte[] _preamble = new byte[0];
         private CodeAnalysis _analysis, _completionAnalysis;
@@ -197,7 +200,62 @@ namespace VoidScript.Editor
                 string recovery = File.ReadAllText(RecoveryPath);
                 if (recovery != _baseline) _code.SetText(recovery);
             }
+            RememberDiskStamp();
             UpdateTitle(); QueueAnalysis();
+        }
+        // Called on the editor thread, never by the pipe worker.
+        internal void ReceiveExternalSource(string source, string expectedSource, bool saved)
+        {
+            if (_destroyed) return;
+            string normalized = LinkDocuments.Normalize(source);
+            if (!LinkDocuments.CanApply(_code.Text, expectedSource, source))
+            {
+                _externalNotice = "Incoming changes conflict with this document. Your edits were preserved. Read the latest file before saving.";
+                ShowInfo();
+                return;
+            }
+            _externalNotice = "";
+            _code.ApplyExternalText(normalized);
+            if (saved)
+            {
+                _diskText = _observedDiskText = source;
+                _baseline = normalized;
+                _newline = source.Contains("\r\n") ? "\r\n" : source.Contains('\r') ? "\r" : "\n";
+                try { if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            UpdateTitle();
+            ShowInfo();
+        }
+        internal static object[] DescribeDocuments() => Windows.Values.Select(window => (object)new
+        {
+            path = window._path, dirty = window.Dirty, version = window._version,
+            externalConflict = window._externalNotice.Length > 0
+        }).ToArray();
+        private void RememberDiskStamp()
+        {
+            var info = new FileInfo(_path);
+            _diskWriteTime = info.LastWriteTimeUtc;
+            _diskLength = info.Length;
+        }
+        private void CheckExternalFile()
+        {
+            if (_path == null || DateTime.UtcNow < _nextDiskCheck) return;
+            _nextDiskCheck = DateTime.UtcNow.AddSeconds(1);
+            try
+            {
+                var info = new FileInfo(_path);
+                if (!info.Exists || info.LastWriteTimeUtc == _diskWriteTime && info.Length == _diskLength) return;
+                string source = File.ReadAllText(_path);
+                _diskWriteTime = info.LastWriteTimeUtc;
+                _diskLength = info.Length;
+                if (source == (_observedDiskText ?? _diskText)) return;
+                _observedDiskText = source;
+                ReceiveExternalSource(source, _diskText, true);
+            }
+            catch (IOException) { } // An atomic replacement may briefly make the file unavailable.
+            catch (UnauthorizedAccessException) { }
         }
         private string DiskVersion => _code.Text.Replace("\n", _newline);
         private bool Dirty => _path != null && _code.Text != _baseline;
@@ -211,7 +269,7 @@ namespace VoidScript.Editor
                 if (File.Exists(_path) && File.ReadAllText(_path) != _diskText && MessageBox.Show("The file changed on disk. Overwrite it with this document?", "VoidScript", MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
                 string text = DiskVersion; File.WriteAllBytes(temporary, _preamble.Concat(_encoding.GetBytes(text)).ToArray());
                 if (File.Exists(_path)) File.Replace(temporary, _path, null); else File.Move(temporary, _path);
-                _diskText = text; _baseline = _code.Text; if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath); CodeLanguage.RefreshLibraries(); UpdateTitle(); _info.Text = "Saved " + _path; return true;
+                _diskText = _observedDiskText = text; RememberDiskStamp(); _externalNotice = ""; _baseline = _code.Text; if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath); CodeLanguage.RefreshLibraries(); UpdateTitle(); _info.Text = "Saved " + _path; return true;
             }
             catch (Exception e) { _info.Text = "Save failed: " + e.Message; return false; }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -336,7 +394,7 @@ namespace VoidScript.Editor
             }
             string detail = _completion.Active && _completion.Items.Count > 0 ? _completion.Items[_completion.Selected].Detail : CodeLanguage.Signature(_analysis, _path, _code.Caret);
             string compile = !AutoCompileEnabled ? "Auto compile: off" : _compileJob != null ? "Auto compile: compiling..." : Compilation != null ? Compilation.Success ? "Auto compile: OK (" + Math.Round(Compilation.Milliseconds) + " ms)" : "Auto compile: " + _info.Items.Count(d => d.Severity == "error") + " error(s)" : _analysis.Diagnostics.Length > 0 ? "Auto compile: waiting for valid syntax" : "Auto compile: waiting for edits...";
-            _info.SetText(compile + "\n" + detail + (detail.Length > 0 ? "\n" : "") + (_analysis.Diagnostics.Length > 0 ? string.Join("\n", _analysis.Diagnostics.Take(5)) : "Parser: OK") + "\nCtrl+S save | Ctrl+Space complete | Tab accept | F12 declaration | Ctrl+Z undo | F5 compile" + (!CodeLanguage.Libraries.IsCompleted ? " | Indexing project..." : ""));
+            _info.SetText((_externalNotice.Length > 0 ? _externalNotice + "\n" : "") + compile + "\n" + detail + (detail.Length > 0 ? "\n" : "") + (_analysis.Diagnostics.Length > 0 ? string.Join("\n", _analysis.Diagnostics.Take(5)) : "Parser: OK") + "\nCtrl+S save | Ctrl+Space complete | Tab accept | F12 declaration | Ctrl+Z undo | F5 compile" + (!CodeLanguage.Libraries.IsCompleted ? " | Indexing project..." : ""));
         }
         private CodeLanguage.Entry[] SymbolSnapshot()
         {
@@ -387,7 +445,7 @@ namespace VoidScript.Editor
         }
         public override void OnUpdate()
         {
-            base.OnUpdate(); if (_destroyed || EditorBackgroundWork.IsStopping) return; LayoutControls();
+            base.OnUpdate(); if (_destroyed || EditorBackgroundWork.IsStopping) return; CheckExternalFile(); LayoutControls();
             // Dismiss navigation changes before applying fresh analysis: typing moves the caret too.
             if (_lastCaret != _code.Caret) { _lastCaret = _code.Caret; _showCompletion = _completion.Active = _completion.Visible = false; ShowInfo(); }
             if (_libraryTask != CodeLanguage.Libraries) { _libraryTask = CodeLanguage.Libraries; _libraryReady = false; _version++; _compileAttemptedVersion = -1; _compileAt = DateTime.UtcNow.AddMilliseconds(650); }

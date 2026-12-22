@@ -99,14 +99,16 @@ NodeLowerer::Result NodeLowerer::LowerInstance(const NodeInstance& instance, boo
 }
 NodeLowerer::Result NodeLowerer::Lower(const Source& source, const NodeDeclaration& declaration, bool optimize)
 {
-    return LowerOwned(declaration, FindOwner(source, declaration), optimize, nullptr, &source);
+    return LowerOwned(declaration, FindOwner(source, declaration), optimize, nullptr, &source, true, false, nullptr,
+        source.GeneratedContext ? AssemblyValidator::Storage::NativeCpp : AssemblyValidator::Storage::Vasm);
 }
 NodeLowerer::Result NodeLowerer::Lower(const Source& source,
                                        const NodeDeclaration& declaration,
                                        const Specialization& specialization,
                                        bool optimize)
 {
-    return LowerOwned(declaration, FindOwner(source, declaration), optimize, &specialization, &source);
+    return LowerOwned(declaration, FindOwner(source, declaration), optimize, &specialization, &source, true, false, nullptr,
+        source.GeneratedContext ? AssemblyValidator::Storage::NativeCpp : AssemblyValidator::Storage::Vasm);
 }
 NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
                                             const IContainer* owner,
@@ -115,7 +117,8 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
                                             const Source* source,
                                             bool retainRaw,
                                             bool deferValidation,
-                                            const NodeDeclaration* sourceRoot)
+                                            const NodeDeclaration* sourceRoot,
+                                            AssemblyValidator::Storage storage)
 {
 #ifdef VOIDSCRIPT_COMPILE_PROFILE
     clock_t profileLast = clock();
@@ -348,7 +351,7 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
         result.Position = ValidationPosition(declaration, result.Optimized, finalValid.Failure);
         return result;
     }
-    const auto storageValid = AssemblyValidator::ValidateFinalStorage(result.Optimized);
+    const auto storageValid = AssemblyValidator::ValidateFinalStorage(result.Optimized, storage);
     if (!storageValid.Success)
     {
         result.Error = storageValid.Failure.Message;
@@ -357,7 +360,7 @@ NodeLowerer::Result NodeLowerer::LowerOwned(const NodeDeclaration& declaration,
     }
     if (retainRaw && optimize)
     {
-        const auto rawStorage = AssemblyValidator::ValidateFinalStorage(result.Raw);
+        const auto rawStorage = AssemblyValidator::ValidateFinalStorage(result.Raw, storage);
         if (!rawStorage.Success)
         {
             result.Error = rawStorage.Failure.Message;

@@ -7,9 +7,9 @@ namespace VoidScript.Editor
     // while managed type metadata is being recreated after a script reload.
     internal static class CodeSymbolTransport
     {
-        internal static VECodeSymbol[] Source(string source) => Decode(VECodeTools.GetSymbolsJson(source, 0));
-        internal static VECodeSymbol[] Native() => Decode(VECodeTools.GetSymbolsJson("", 1));
-        internal static VECodeSymbol[] Instructions() => Decode(VECodeTools.GetSymbolsJson("", 2));
+        internal static VECodeSymbol[] Source(string source) => Decode(CodeEditorTransport.Symbols(source, 0));
+        internal static VECodeSymbol[] Native() => Decode(CodeEditorTransport.Symbols("", 1));
+        internal static VECodeSymbol[] Instructions() => Decode(CodeEditorTransport.Symbols("", 2));
         internal static VECodeSymbol[] Decode(string json)
         {
             using var document = JsonDocument.Parse(json);

@@ -40,6 +40,11 @@ namespace VoidScriptRuntime
         op.Signature[n] = expected;
         if (arg.Kind == OperandKind::Discard && !expected.Discardable)
             return false;
+        if (expected.Pass == Passing::ReferenceResult && arg.Kind == OperandKind::Cell)
+        {
+            out = {&arg.Constant.Bits, sizeof(uintptr_t), false};
+            return true;
+        }
         const Scalar expectedType = NativeScalar(expected);
         if (expectedType != Scalar::Unset)
             arg.Hint = expectedType;
@@ -155,7 +160,9 @@ namespace VoidScriptRuntime
         {
             auto& operand = op.Args[p];
             const auto& signature = op.Signature[p - 1];
-            RuntimeStorage storage = Storage(operand);
+            RuntimeStorage storage = signature.Pass == Passing::ReferenceResult && operand.Kind == OperandKind::Cell
+                ? RuntimeStorage{&operand.Constant.Bits, sizeof(uintptr_t), Scalar::Pointer, false}
+                : Storage(operand);
             if (!ArrayArgument(operand, signature, storage))
                 return Fail(ExecutionError::InvalidArguments, p);
             if (!storage.Address || storage.Size < signature.Size ||
@@ -204,7 +211,7 @@ namespace VoidScriptRuntime
         const auto executor = Host.AssemblyExecutor ? Host.AssemblyExecutor : Interpreter::ExecuteAssembly;
         Cell* constructed = nullptr;
         const auto* native = op.Call.NativeFunction();
-        if (native && native->Kind == VE_Reflect::FunctionKind::Constructor && op.Count > 1 &&
+        if (native && native->Result.Layers.Count && native->Result.Layers[0].Type == VE_Reflect::Kind::Record && op.Count > 1 &&
             op.Args[op.Count - 1].Kind == OperandKind::Cell)
         {
             auto& cell = Cells[op.Args[op.Count - 1].Index];
@@ -256,6 +263,14 @@ namespace VoidScriptRuntime
         {
             auto& arg = op.Args[p];
             const auto& signature = op.Signature[p - 1];
+            if (signature.Pass == Passing::ReferenceResult && arg.Kind == OperandKind::Cell)
+            {
+                if (!arg.Constant.Bits)
+                    return Fail(ExecutionError::InvalidArguments, p);
+                auto& cell = Cells[arg.Index];
+                cell.Storage.Address = reinterpret_cast<void*>(static_cast<uintptr_t>(arg.Constant.Bits));
+                cell.NativeLive = false;
+            }
             if (arg.Kind == OperandKind::Reg && signature.Writable)
             {
                 const auto type = NativeScalar(signature);

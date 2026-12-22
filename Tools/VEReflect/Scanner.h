@@ -531,7 +531,7 @@ namespace ReflectTool
                 for (const auto& field : PhysicalFields(type))
                     pending.Add(C.getCursorType(field));
                 for (const auto& member : C.Children(record))
-                    if (Eq(C.Kind(member), "CXXBaseSpecifier"))
+                    if (One(C.Kind(member), "CXXBaseSpecifier|VarDecl"))
                         pending.Add(C.getCursorType(member));
             };
             for (const auto& record : Records)
@@ -561,7 +561,7 @@ namespace ReflectTool
                 record["size"] = Json::Int(C.Type_getSizeOf(type));
                 record["alignment"] = Json::Int(C.Type_getAlignOf(type));
                 record["accessible"] = Json::Bool(Accessible(cursor));
-                record["bridge_reason"] = Json::Str(Text("Layout dependency outside the selected API roots"));
+                record["bridge_reason"] = Json::Str(strstr(name.CStr(), "(anonymous ") || strstr(name.CStr(), "(unnamed ") ? Text("Anonymous native layout") : Text());
                 AddMissingPhysicalFields(record, type);
                 for (const auto& member : C.Children(cursor))
                     if (Eq(C.Kind(member), "CXXBaseSpecifier"))
@@ -704,6 +704,29 @@ namespace ReflectTool
                     PutType(item);
                 }
             }
+        }
+        void CompleteStaticFieldTypes(const Text& umbrella, const Text& path, const Array<Text>& flags)
+        {
+            Text source = "#include " + Quote(umbrella) + "\n";
+            size_t count = 0;
+            for (const auto& owner : Types.Items)
+                for (const auto& field : owner["fields"].Items)
+                    if (owner.I("size") >= 0 && (field.I("flags") & V::Static) && field.B("accessible") &&
+                        field["type"].I("size") < 0 && !field.S("name").IsEmpty())
+                    {
+                        source.Append("static_assert(sizeof(::" + field.S("qualified") +
+                                      ")>0,\"Native field requires a complete type\");\n");
+                        ++count;
+                    }
+            if (!count) return;
+            Write(path, source);
+            TranslationUnit probe(C, path, flags);
+            Scanner complete(C, probe.Handle, Roots);
+            complete.Walk(C.getTranslationUnitCursor(probe.Handle));
+            complete.CaptureLayoutDependencies();
+            for (const auto& type : complete.Types.Items) PutType(type);
+            for (const auto& function : complete.Functions.Items) AddFunction(function);
+            for (const auto& dependency : complete.Dependencies) AddUnique(Dependencies, dependency);
         }
         void Lifecycle(const Text& umbrella, const Text& path, const Array<Text>& flags)
         {

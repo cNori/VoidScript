@@ -137,8 +137,7 @@ namespace ReflectTool
         {
             if (!ref["layers"].Items.Count())
                 return Text();
-            if (ref["layers"].Items.Count() == 2 && Eq(ref["layers"].Items[0].S("kind"), "Pointer") &&
-                Eq(ref["layers"].Items[1].S("kind"), "Void"))
+            if (Eq(ref["layers"].Items[0].S("kind"), "Pointer"))
                 return Text("pointer");
             for (const auto& layer : ref["layers"].Items)
                 if (One(layer.S("kind"), "Pointer|MemberPointer|Array|Function|Unknown|RValueReference") ||
@@ -323,8 +322,8 @@ namespace ReflectTool
         }
         Text CopyPropertyResult(const Json& type) const
         {
-            const Text projected = Type(type);
-            return projected + Text(One(type["layers"].Items[0].S("kind"),"Boolean|Signed|Unsigned|Float") ? ".Assign" : ".Copy") + "(value,result.value);";
+            const Text projected = Eq(type["layers"].Items[0].S("kind"),"Pointer") ? Text("Pointer") : Type(type);
+            return projected + Text(One(type["layers"].Items[0].S("kind"),"Boolean|Signed|Unsigned|Float|Pointer") ? ".Assign" : ".Copy") + "(value,result.value);";
         }
         Text PropertyBody(const PropertyPair& pair) const
         {
@@ -366,7 +365,7 @@ namespace ReflectTool
                     append("[External(\"C++\", " + Quote(f.S("signature")) + ")]\nnode " + reader + "(out " + type + " value) pure;");
                     // Preserve the native reader for Flax string view constants.
                     // A property wrapper would require an unsupported record temporary.
-                    if (!One(BaseType(f["result"]), "StringAnsiView|StringView"))
+                    if (!f.B("static_reference") && !One(BaseType(f["result"]), "StringAnsiView|StringView"))
                         append(type + " " + f.S("name") + "\n{\n    [External(\"C++\", " + Quote(f.S("signature")) + ")]\n    get\n    {\n        node result = " + reader + "();\n        " + CopyPropertyResult(f["result"]) + "\n    }\n}");
                 }
                 else append(Replace(Accepted[n].Body,Text("& nativeThis"),Text("& this")));
@@ -391,6 +390,34 @@ namespace ReflectTool
                     if ((function.B("function_pointer") || function.B("static_value") || function.B("delegate_event")) && function.S("qualified").Equals(f.S("qualified"))) callableField = true;
                 if (callableField) continue;
                 Text value = Type(f["type"], true), kind = f["type"]["layers"].Items[0].S("kind");
+                if (Eq(kind, "Array"))
+                {
+                    Json element = f["type"];
+                    element["layers"] = Json::Arr();
+                    Text dimensions;
+                    int64_t count = 1;
+                    bool fixed = true;
+                    for (const auto& layer : f["type"]["layers"].Items)
+                    {
+                        if (Eq(layer.S("kind"), "Array"))
+                        {
+                            if (layer.I("count") <= 0) fixed = false;
+                            else count *= layer.I("count");
+                            dimensions.Append("[" + Num(layer.I("count")) + "]");
+                        }
+                        else element["layers"].Add(layer);
+                    }
+                    Text native = element.S("canonical");
+                    const char* bracket = strchr(native.CStr(), '[');
+                    if (bracket) native = Trim(native.Substring(0, size_t(bracket - native.CStr())));
+                    element["canonical"] = Json::Str(native);
+                    if (fixed)
+                    {
+                        element["size"] = Json::Int(f["type"].I("size") / count);
+                        Text scalar = Type(element, true);
+                        if (!scalar.IsEmpty()) value = scalar + dimensions;
+                    }
+                }
                 if (Eq(kind, "Pointer"))
                     value = Text("pointer");
                 if (UsableEnum(BaseType(f["type"])))
@@ -702,7 +729,7 @@ namespace ReflectTool
             for (size_t n = 0; n < groups.Keys.Count(); ++n)
             {
                 const auto& logical = groups.Keys[n];
-                SourceText.Append(OpenNamespace(NamespaceOf(logical)) + "library " + ShortName(logical) + "\n{\n");
+                SourceText.Append(OpenNamespace(NamespaceOf(logical)) + "library " + ShortName(logical) + "NativeCalls\n{\n");
                 for (const auto& declaration : groups.Items[n].Items)
                     SourceText.Append("    " + Replace(declaration.Value, Text("\n"), Text("\n    ")) + "\n\n");
                 SourceText.Append("}\n\n" + CloseNamespace(NamespaceOf(logical)));
